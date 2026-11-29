@@ -3,8 +3,8 @@
    2) 加速打开：带版本号的程序文件（app.js?v=…）和依赖库存在手机里，第二次打开不用再下载；
       页面本身先联网取，2.5 秒取不到才用手机里存的（所以新版本照样第一次打开就生效，网不好时也能秒开）；
    3) 聊天和朋友圈的图片存在手机里（最多 300 张），看过的图再打开不用重新下载。 */
-const SW_BUILD = '4.4';
-const SHELL = 'chatter-shell-v1', IMG = 'chatter-img-v1', IMG_MAX = 300;
+const SW_BUILD = '4.5';
+const SHELL = 'chatter-shell-v1', IMG_MAX = 300;
 const IMG_PREFIX = 'https://uaoiqbxptnbrvkzjwguc.supabase.co/storage/v1/object/public/chat-media/';
 
 self.addEventListener('install', e => e.waitUntil((async () => {
@@ -18,7 +18,7 @@ self.addEventListener('install', e => e.waitUntil((async () => {
   await self.skipWaiting();
 })()));
 self.addEventListener('activate', e => e.waitUntil((async () => {
-  try { const ks = await caches.keys(); await Promise.all(ks.filter(k => /^chatter-(shell|img)-/.test(k) && k !== SHELL && k !== IMG).map(k => caches.delete(k))); } catch (x) {}   // 只清旧版本留下的缓存
+  try { const ks = await caches.keys(); await Promise.all(ks.filter(k => (/^chatter-shell-/.test(k) && k !== SHELL) || /^chatter-img-v\d+$/.test(k)).map(k => caches.delete(k))); } catch (x) {}   // 只清旧版本留下的缓存
   await self.clients.claim();
 })()));
 
@@ -31,7 +31,7 @@ self.addEventListener('fetch', e => {
     return;
   }
   if (url.indexOf(IMG_PREFIX) === 0) {   // 图片（不碰视频/语音：它们要分段加载）
-    if (req.destination === 'image' && !req.headers.get('range')) e.respondWith(imgFirst(req));
+    if (req.destination === 'image' && !req.headers.get('range')) e.respondWith(imgFirst(req, e.clientId, e.clientId ? performance.timeOrigin + e.timeStamp : 0));
     return;
   }
   let u; try { u = new URL(url); } catch (x) { return; }
@@ -103,15 +103,35 @@ async function keepFirst(req) {   // 带版本号的文件内容不会变：有�
   if (r && r.ok) { try { await c.put(req, r.clone()); } catch (x) {} }
   return r;
 }
+// 每次由发起请求的页面确认本次登录。后台进程休眠、重启后也无需沿用上次的账号。
+async function clientImageCache(clientId, at) {
+  if (!clientId) return null;
+  const client = await self.clients.get(clientId);
+  if (!client) return null;
+  const name = await new Promise(resolve => {
+    const channel = new MessageChannel();
+    const finish = value => { clearTimeout(timer); channel.port1.close(); resolve(value); };
+    const timer = setTimeout(() => finish(''), 1500);
+    channel.port1.onmessage = e => finish(e.data);
+    try { client.postMessage({ t: 'image-cache', at }, [channel.port2]); } catch (e) { finish(''); }
+  });
+  if (typeof name !== 'string' || !/^chatter-img-v2-[0-9a-f-]{36}$/.test(name) || !await caches.has(name)) return null;
+  const cache = await caches.open(name);
+  if (await cache.match(new URL('.chatter-media-ready', self.registration.scope))) return cache;
+  // has 与 open 之间正好退出：此名称已经作废，收走可能重新打开的空库。
+  await caches.delete(name);
+  return null;
+}
 let imgPuts = 0;
-async function imgFirst(req) {
+async function imgFirst(req, clientId, at) {
   let c, hit;
   const key = req.url.replace(/[?&]r=\d+$/, '');
-  try { c = await caches.open(IMG); hit = await c.match(key); } catch { return fetch(req); }
+  try { c = await clientImageCache(clientId, at); if (c) hit = await c.match(key); } catch {}
+  if (!c) return fetch(req, { cache: 'no-store' });
   if (hit) return hit;
   let r;
-  try { r = await fetch(req.url, { mode: 'cors', credentials: 'omit' }); }
-  catch (x) { return fetch(req); }   // 跨域取不了就按原样取（不存）
+  try { r = await fetch(req.url, { mode: 'cors', credentials: 'omit', cache: 'no-store' }); }
+  catch (x) { return fetch(req, { cache: 'no-store' }); }   // 跨域取不了就按原样取（不存）
   if (r && r.ok) {
     try { await c.put(key, r.clone()); } catch (x) {}
     if (++imgPuts % 20 === 0) await trimImgs(c);
@@ -119,7 +139,7 @@ async function imgFirst(req) {
   return r;
 }
 async function trimImgs(c) {   // 超过 300 张就删最早存的
-  try { const ks = await c.keys(); for (let i = 0; i < ks.length - IMG_MAX; i++) await c.delete(ks[i]); } catch (x) {}
+  try { const ks = (await c.keys()).filter(k => k.url.startsWith(IMG_PREFIX)); for (let i = 0; i < ks.length - IMG_MAX; i++) await c.delete(ks[i]); } catch (x) {}
 }
 
 function readPush(e) {
