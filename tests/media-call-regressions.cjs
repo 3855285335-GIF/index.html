@@ -93,8 +93,9 @@ test('F10 大文件回包丢失每次最多写一遍，下次确认已有原件�
 test('U09 离线保存已看过的原件，准备后再点系统分享，保留名称、格式和字节',async()=>{
   const e=fixture();try{
     await e.login();let shared, network=0;
-    e.w.caches={match:async(src,o)=>{assert.equal(src,url);assert.equal(o.cacheName,'chatter-img-v1');return {ok:true,blob:async()=>new e.w.Blob(['image-bytes'],{type:'image/png'})};}};
-    e.w.fetch=async()=>{network++;throw Error('offline');};
+    e.w.caches={match:async(src,o)=>{assert.equal(src,url);assert.equal(o.cacheName,JSON.parse(e.w.localStorage.getItem('ch2imgSession')).name);return {ok:true,blob:async()=>new e.w.Blob(['image-bytes'],{type:'image/png'})};}};
+    const originalFetch=e.w.fetch;
+    e.w.fetch=async(src,opts)=>{if(src!==url)return originalFetch(src,opts);network++;throw Error('offline');};
     Object.defineProperty(e.w.navigator,'userActivation',{value:{isActive:false}});
     e.w.navigator.canShare=()=>true;e.w.navigator.share=async({files})=>{shared=files[0];};
     await e.T.saveToPhone(url+'#w=2&h=2','照片.png');

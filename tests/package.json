@@ -5,7 +5,7 @@
   "scripts": {
     "test": "node run.js",
     "quick": "node run.js --quick",
-    "repair": "node --test --test-concurrency=2 background-notification.cjs chat-background-review.cjs chat-reliability.cjs chat-time.cjs media-call-regressions.cjs mobile-resume.cjs sw-notification-delivery.cjs && node chat-touch-ui.cjs"
+    "repair": "node --test --test-concurrency=2 background-notification.cjs chat-background-review.cjs chat-reliability.cjs chat-time.cjs media-call-regressions.cjs mobile-resume.cjs sw-notification-delivery.cjs export-privacy.cjs recall-cache-privacy.cjs logout-media-cache.cjs && node chat-touch-ui.cjs && node export-download.cjs"
   },
   "devDependencies": {
     "eslint": "9.39.5",

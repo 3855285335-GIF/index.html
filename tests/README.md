@@ -152,3 +152,12 @@ npm run repair
 ```
 
 请在隔离环境中运行。最后一条覆盖发送端和收件端、网页前后台切换、待发媒体重启、多设备通话信号、通知点击、输入框横幅、移动视口和语音手势。数据库、系统推送和部分设备行为使用替身。iPhone 主屏幕锁屏投递和照片应用中的实际文件仍需真机验收。
+
+同一条 `npm run repair` 也检查聊天缓存和导出。单独复测可运行以下命令。
+
+```sh
+node --test export-privacy.cjs recall-cache-privacy.cjs logout-media-cache.cjs
+node export-download.cjs
+```
+
+导出测试从“我”的导出菜单生成文件，读取 HTML 和 JSON 正文，检查删除、清空、撤回和中途切号。缓存测试覆盖已确认撤回、旧消息副本、退出后的离线图片及程序缓存保留。真实手机应使用两个测试账号和无敏感内容的测试图片。

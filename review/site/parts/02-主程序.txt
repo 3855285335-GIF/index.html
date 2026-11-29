@@ -121,7 +121,7 @@ function addSkew(ms) {
 }
 const stampAfterClr = conv => new Date(Math.max(now() + skewMs, clrOf(conv) + 1)).toISOString();
 function loadHidden() { hidden = new Set(LS.get('ch2del:' + (S.uid || ''), []) || []); }
-function saveHidden() { const a = Array.from(hidden).slice(-3000); LS.set('ch2del:' + (S.uid || ''), a); }
+function saveHidden() { LS.set('ch2del:' + (S.uid || ''), Array.from(hidden)); }
 const peerReadOf = conv => (S.peerRead && S.peerRead[conv]) || 0;
 function loadPeerRead() { S.peerRead = LS.get('ch2rd:' + (S.uid || ''), {}) || {}; }
 function isRead(m) { return m.from_acc === ME() && !m._st && m.type !== 'call' && m.type !== 'recalled' && !isGroupKey(m.conv) && peerReadOf(m.conv) >= Date.parse(m.created_at); }
@@ -342,10 +342,100 @@ async function idbClear(uid, includeOutbox) {
     return true;
   } catch (e) { IDB.bad = true; return false; }
 }
-const MSG = { mem: new Map(), uid: null, revision: 0 };
+const MSG = { mem: new Map(), recalls: new Map(), uid: null, revision: 0 };
 let accountGeneration = 0, chatGeneration = 0;
 const msgKey = c => (S.uid || '') + ':' + c;
-function msgCacheClear() { MSG.mem.clear(); MSG.uid = null; MSG.revision++; }
+let recallUid = null, recallRevision;
+function msgCacheClear() { MSG.mem.clear(); MSG.recalls.clear(); MSG.uid = null; recallUid = null; MSG.revision++; }
+const recallPrefix = conv => 'ch2mrecall:' + S.uid + ':' + encodeURIComponent(conv) + ':';
+function recallMap(conv, refresh = false) {
+  const ownerChanged = recallUid !== S.uid;
+  const version = (ownerChanged || refresh) ? LS.get('ch2mrecallRev:' + S.uid) : recallRevision;
+  if (ownerChanged || version !== recallRevision) {
+    if (ownerChanged) MSG.recalls.clear();
+    const prefix = 'ch2mrecall:' + S.uid + ':';
+    try {
+      for (const k of Object.keys(localStorage)) {
+        if (!k.startsWith(prefix)) continue;
+        const part = k.slice(prefix.length), split = part.indexOf(':');
+        if (split < 1) continue;
+        const key = decodeURIComponent(part.slice(0, split));
+        if (!MSG.recalls.has(key)) MSG.recalls.set(key, Object.create(null));
+        MSG.recalls.get(key)[part.slice(split + 1)] = LS.get(k);
+      }
+    } catch (e) {}
+    recallUid = S.uid; recallRevision = version;
+  }
+  if (!MSG.recalls.has(conv)) MSG.recalls.set(conv, Object.create(null));
+  return MSG.recalls.get(conv);
+}
+function redactRecalled(m) {
+  if (m.type !== 'recalled' && !recallMap(m.conv)[m.id]) return m;
+  return { id: m.id, conv: m.conv, from_acc: m.from_acc, to_acc: m.to_acc, created_at: m.created_at,
+    type: 'recalled', body: '', cover: null, mentions: null, edited_at: null, dur: null };
+}
+// 只在数据库返回已撤回的行后登记。先同步拦住旧快照，再在同一事务内替换磁盘上的那条消息。
+function confirmedMessage(row) {
+  const m = rowToMsg(row);
+  if (m.type !== 'recalled' || !S.uid || !m.conv) return redactRecalled(m);
+  const recalls = recallMap(m.conv);
+  if (!recalls[m.id]) {
+    recalls[m.id] = m.created_at;
+    LS.set(recallPrefix(m.conv) + m.id, m.created_at);
+    LS.set('ch2mrecallRev:' + S.uid, uuid());
+    refreshRecallCopies(m.conv);
+  }
+  return redactRecalled(m);
+}
+function refreshRecallCopies(conv) {
+  const uid = S.uid, key = msgKey(conv), revision = MSG.revision, marks = recallMap(conv, true);
+  const matches = m => !!marks[m.id];
+  const replace = list => list.map(m => matches(m) ? redactRecalled(m) : m);
+  const mem = MSG.mem.get(key), legacyKey = mk(uid, conv), old = LS.get(legacyKey);
+  if (mem && mem.some(matches)) MSG.mem.set(key, replace(mem));
+  if (Array.isArray(old) && old.some(matches)) LS.set(legacyKey, replace(old));
+  if (S.conv === conv && S.msgs.some(matches)) { S.msgs = replace(S.msgs); chatRender(S.stick); }
+  repairHiddenPreview(conv, mem || old);
+  if (window.indexedDB) idbOpen().then(db => {
+    if (uid !== S.uid || revision !== MSG.revision) return;
+    const tx = db.transaction('msgs', 'readwrite'), store = tx.objectStore('msgs'), read = store.get(key);
+    read.onsuccess = () => {
+      if (uid !== S.uid || revision !== MSG.revision) return;
+      const list = read.result;
+      if (Array.isArray(list)) {
+        if (list.some(matches)) store.put(replace(list), key);
+        repairHiddenPreview(conv, list);
+      }
+    };
+    tx.onabort = () => logErr('撤回缓存', tx.error);
+  }).catch(e => logErr('撤回缓存', e));
+  sched('list'); saveCache();
+}
+window.addEventListener('storage', e => {
+  if (!S.uid || !e.key || !e.newValue) return;
+  const prefix = 'ch2mrecall:' + S.uid + ':';
+  if (e.key === 'ch2pvh:' + S.uid) { pvhUid = null; sched('list'); }
+  if (e.key.startsWith(prefix)) {
+    const [encoded, id] = e.key.slice(prefix.length).split(':');
+    if (encoded && id) {
+      const conv = decodeURIComponent(encoded);
+      recallMap(conv)[id] = LS.get(e.key);
+      refreshRecallCopies(conv);
+    }
+  }
+});
+// 在排入写事务之后再取一次本账号的撤回标记，其他标签页正在写回的旧快照也能正确排序。
+async function writeMessageCache(conv, list, uid, revision) {
+  const db = await idbOpen();
+  if (uid !== S.uid || revision !== MSG.revision) return;
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('msgs', 'readwrite');
+    recallMap(conv, true);
+    tx.objectStore('msgs').put(list.map(redactRecalled), msgKey(conv));
+    tx.oncomplete = resolve;
+    tx.onabort = tx.onerror = () => reject(tx.error);
+  });
+}
 async function clearLocalMessageCache(uid) {
   const generation = accountGeneration;
   clearTimeout(saveMT);
@@ -353,9 +443,10 @@ async function clearLocalMessageCache(uid) {
   let legacyCleared = false;
   try {
     const prefix = 'ch2m:' + uid + ':';
-    Object.keys(localStorage).filter(k => k.startsWith(prefix)).forEach(k => localStorage.removeItem(k));
+    Object.keys(localStorage).filter(k => k.startsWith(prefix) || k.startsWith('ch2mrecall:' + uid + ':')).forEach(k => localStorage.removeItem(k));
     localStorage.removeItem('ch2midx:' + uid);
     localStorage.removeItem('ch2mgi:' + uid);
+    localStorage.removeItem('ch2mrecallRev:' + uid);
     legacyCleared = true;
   } catch (e) { logErr('cache-clear', e); }
   const cleared = await idbClear(uid);
@@ -366,25 +457,36 @@ async function msgCacheGet(conv) {
   if (!S.uid || !conv) return [];
   if (MSG.uid !== S.uid) { MSG.mem.clear(); MSG.uid = S.uid; }
   const uid = S.uid, generation = accountGeneration, revision = MSG.revision, k = msgKey(conv);
-  if (MSG.mem.has(k)) return MSG.mem.get(k);
+  recallMap(conv, true);
+  if (MSG.mem.has(k)) return MSG.mem.get(k).map(redactRecalled);
   let list = IDB.bad ? null : await idbGet(k);
   if (generation !== accountGeneration || revision !== MSG.revision) return [];
-  if (MSG.mem.has(k)) return MSG.mem.get(k);
+  recallMap(conv, true);
+  if (MSG.mem.has(k)) return MSG.mem.get(k).map(redactRecalled);
   if (!Array.isArray(list)) {
     list = LS.get(mk(uid, conv), []) || [];          // 旧版 localStorage 缓存：读一次就搬过去
-    if (list.length && !IDB.bad) idbSet(k, list).catch(function () {});
-    if (list.length && !IDB.bad) LS.del(mk(uid, conv));
+    if (list.length && !IDB.bad) writeMessageCache(conv, list, uid, revision).then(() => {
+      if (uid === S.uid && revision === MSG.revision) LS.del(mk(uid, conv));
+    }).catch(() => {});
   }
-  MSG.mem.set(k, list || []);
-  return list || [];
+  list = list.map(redactRecalled);
+  MSG.mem.set(k, list);
+  repairHiddenPreview(conv, list);
+  return list;
 }
 function msgCacheSave(conv, list) {
   if (!S.uid || !conv) return;
   const uid = S.uid, revision = MSG.revision, k = msgKey(conv);
+  recallMap(conv, true);
+  list = list.map(redactRecalled);
   MSG.mem.set(k, list);
   if (IDB.bad) { LS.set(mk(uid, conv), list); return; }
-  idbSet(k, list).catch(function () {
-    if (uid === S.uid && revision === MSG.revision) LS.set(mk(uid, conv), list);
+  writeMessageCache(conv, list, uid, revision).catch(function () {
+    IDB.bad = true;
+    if (uid === S.uid && revision === MSG.revision) {
+      recallMap(conv, true);
+      const current = MSG.mem.get(k); if (current) LS.set(mk(uid, conv), current.map(redactRecalled));
+    }
   });
   try {                                              // 最多留 80 个会话的缓存，太久的删掉
     let idx = LS.get('ch2mgi:' + S.uid, []) || [];
@@ -397,12 +499,14 @@ function msgCacheSave(conv, list) {
 async function msgMigrate() {
   if (!S.uid || IDB.bad) return;
   try {
-    const uid = S.uid, pre = 'ch2m:' + uid + ':';
+    const uid = S.uid, revision = MSG.revision, pre = 'ch2m:' + uid + ':';
     const keys = [];
     for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf(pre) === 0) keys.push(k); }
     for (const k of keys) {
+      if (uid !== S.uid || revision !== MSG.revision) return;
       const conv = k.slice(pre.length), old = LS.get(k, []);
-      if (Array.isArray(old) && old.length) await idbSet(msgKey(conv), old);
+      if (Array.isArray(old) && old.length) await writeMessageCache(conv, old, uid, revision);
+      if (uid !== S.uid || revision !== MSG.revision) return;
       LS.del(k);
     }
     LS.del('ch2midx:' + uid);
@@ -411,7 +515,7 @@ async function msgMigrate() {
 let saveT = 0, saveMT = 0;
 function saveCache() {
   clearTimeout(saveT);
-  saveT = setTimeout(() => { if (S.uid && S.me) LS.set(ck(S.uid), { me: S.me, friends: S.friends, profiles: S.profiles, convs: S.convs, requests: S.requests }); }, 500);
+  saveT = setTimeout(() => { if (S.uid && S.me) LS.set(ck(S.uid), { me: S.me, friends: S.friends, profiles: S.profiles, convs: S.convs.map(c => Object.assign({}, c, { last_body: recalledListPreview(c) ?? c.last_body })), requests: S.requests }); }, 500);
 }
 function hydrate(c) {
   S.me = c.me; S.friends = c.friends || []; S.profiles = c.profiles || {}; S.convs = c.convs || []; S.requests = c.requests || [];
@@ -507,23 +611,63 @@ function hiddenLastPreview(c) {   // 服务器记的最后一句，我在这边�
   if (!list || !list.length) return null;
   const last = list[list.length - 1], lt = Date.parse(c.last_ts || 0) || 0;
   if (!last || !hidden.has(last.id) || (Date.parse(last.created_at) || 0) + 3000 < lt) return null;   // 最新一条没删、或者本机记录比服务器旧：照旧显示
-  for (let i = list.length - 2; i >= 0; i--) { const m = list[i]; if (m && !isHidden(m)) { const p = previewOf(m); if (p) return p; } }
+  for (let i = list.length - 2; i >= 0; i--) { const m = list[i]; if (m && !isHidden(m)) { const p = previewOf(redactRecalled(m)); if (p) return p; } }
   return '';
 }
 let pvh = null, pvhUid = null;   // 删了最后一句的会话：预览该显示什么（存在手机里，App 重开、聊天记录还没读进来时也不会冒出被删的话）
 function pvhMap() { if (pvhUid !== S.uid) { pvh = LS.get('ch2pvh:' + (S.uid || ''), {}) || {}; pvhUid = S.uid; } return pvh; }
+function previousPreview(list, end) {
+  for (let i = end - 1; i >= 0; i--) {
+    const m = list[i];
+    if (!isHidden(m)) {
+      const p = previewOf(redactRecalled(m));
+      if (p) return { id: m.id, p };
+    }
+  }
+  return { id: null, p: '' };
+}
 function notePreview(conv) {
   if (!conv || conv !== S.conv) return;
   const map = pvhMap(), last = S.msgs[S.msgs.length - 1];
-  if (last && hidden.has(last.id)) {
-    let p = ''; for (let i = S.msgs.length - 2; i >= 0; i--) { const m = S.msgs[i]; if (m && !isHidden(m)) { p = previewOf(m) || ''; if (p) break; } }
-    map[conv] = { t: Date.parse(last.created_at) || 0, p: p };
-  } else delete map[conv];
-  LS.set('ch2pvh:' + (S.uid || ''), map);
+  if (last && hidden.has(last.id)) map[conv] = Object.assign({ t: ts(last) }, previousPreview(S.msgs, S.msgs.length - 1));
+  else delete map[conv];
+  LS.set('ch2pvh:' + S.uid, map);
+}
+function repairHiddenPreview(conv, list) {
+  const map = pvhMap(), ov = map[conv], marks = recallMap(conv);
+  if (!ov) return;
+  if (ov.id) {
+    if (!marks[ov.id] || ov.p === PREV.recalled) return;
+    ov.p = PREV.recalled;
+  } else {
+    // 旧版只存预览文字。用当时被删除的最后一条定位来源，查清前隐藏可能已经撤回的文字。
+    if (!Object.values(marks).some(t => Date.parse(t) <= ov.t)) return;
+    let end = (list || []).length - 1;
+    while (end >= 0 && (ts(list[end]) !== ov.t || !hidden.has(list[end].id))) end--;
+    if (end >= 0) Object.assign(ov, previousPreview(list, end));
+    else if (ov.p) ov.p = '';
+    else return;
+  }
+  LS.set('ch2pvh:' + S.uid, map);
+}
+function recalledListPreview(c) {
+  if (!c.last_ts || !Object.values(recallMap(c.convKey)).includes(c.last_ts)) return null;
+  const key = msgKey(c.convKey);
+  const list = (S.conv === c.convKey && S.msgs.length ? S.msgs : MSG.mem.get(key)) || LS.get(mk(S.uid, c.convKey));
+  const last = list && list[list.length - 1];
+  if (last && last.created_at === c.last_ts) return previewOf(redactRecalled(last));
+  if (!MSG.mem.has(key)) msgCacheGet(c.convKey).then(() => sched('list'));
+  return '[消息]';   // 会话摘要没有消息编号，同一时间可能还有另一条，读到本机消息后再判定。
 }
 function convPreview(c) {
   const hp = hiddenLastPreview(c); if (hp !== null) return hp;
-  const ov = pvhMap()[c.convKey]; if (ov && (Date.parse(c.last_ts || 0) || 0) <= ov.t + 3000) return ov.p;   // 之后来了新消息就不再用
+  const ov = pvhMap()[c.convKey];
+  if (ov && (Date.parse(c.last_ts || 0) || 0) <= ov.t + 3000) {
+    repairHiddenPreview(c.convKey, MSG.mem.get(msgKey(c.convKey)));
+    return ov.p;
+  }
+  const recalledPreview = recalledListPreview(c);
+  if (recalledPreview !== null) return recalledPreview;
   let t = parseQ(c.last_body).text.replace(/(?:https?:\/\/)?\S*#g=[0-9a-f-]{36}\S*/ig, '[群链接]');
   if (/^t:[a-z0-9]{1,8}$/.test(t)) { const st = TMAP[t.slice(2)]; return st ? ('[表情] ' + st[1]) : '[表情]'; }
   if (/^e:[^\s]{1,16}$/u.test(t)) return '[表情]';
@@ -1188,6 +1332,7 @@ function isStaleMessage(current, next) {
   );
 }
 function upsertMsg(m) {
+  m = redactRecalled(m);
   const i = S.msgs.findIndex(x => x.id === m.id);
   if (i > -1) {
     const o = S.msgs[i];
@@ -1217,6 +1362,7 @@ async function checkConvMention(key) {
   } catch (e) {}
 }
 function onIncoming(m, noInc) {
+  m = redactRecalled(m);
   const first = !S.seen.has(m.id); S.seen.add(m.id);
   if (S.seen.size > 800) S.seen = new Set(Array.from(S.seen).slice(-400));
   const open = S.conv === m.conv;
@@ -1252,7 +1398,7 @@ function inAppBanner(m) {
 }
 function onDbMsg(row, kind) {
   if (kind === 'upd' && row && row.edited_at && row.type === 'text' && row.from_acc !== ME()) { onEditedRow(row); return; }   // 对方改了消息：实时到达就提示
-  const m = rowToMsg(row);
+  const m = confirmedMessage(row);
   if (kind === 'ins') {
     if (m.from_acc !== ME()) onIncoming(m);
     else if (S.conv === m.conv && !S.out.has(m.id)) upsertMsg(m);
@@ -1265,20 +1411,22 @@ async function readBroadcastMessage(p) {
   if (p.conv !== convKeyOf(p.from, me)) return null;
   const { data, error } = await sb.from('messages').select('*').eq('id', p.id).maybeSingle();
   if (generation !== accountGeneration || error || !data) return null;
-  if (data.from_acc !== p.from || data.to_acc !== me || data.conv_key !== p.conv) return null;
-  return rowToMsg(data);
+  if (String(data.id) !== p.id || data.from_acc !== p.from || data.to_acc !== me || data.conv_key !== p.conv) return null;
+  return confirmedMessage(data);
 }
 async function onFastMsg(p) {
+  const generation = accountGeneration;
   if (!p || p.to !== ME()) return;
   try {
     const m = await readBroadcastMessage(p);
-    if (m) onIncoming(m);
+    if (generation === accountGeneration && m) onIncoming(m);
   } catch (e) { logErr('fast', e); }
 }
 async function onFastRecall(p) {
+  const generation = accountGeneration;
   try {
     const m = await readBroadcastMessage(p);
-    if (!m || m.type !== 'recalled') return;
+    if (generation !== accountGeneration || !m || m.type !== 'recalled') return;
     S.seen.add(m.id);
     if (S.conv === m.conv) upsertMsg(m);
     touchConv(m.conv, previewOf(m), m.created_at, false);
@@ -2195,7 +2343,7 @@ async function doRecall() {
       .eq('id', id).eq('from_acc', ME()).neq('type', 'recalled').select('*').maybeSingle();
     if (generation !== accountGeneration) return;
     if (error || !data) { toast(/recall window passed/i.test(error && error.message) ? '超过 2 分钟，无法撤回' : '撤回失败，请检查网络或消息状态后重试'); return; }
-    const committed = rowToMsg(data);
+    const committed = confirmedMessage(data);
     if (S.conv === m.conv) upsertMsg(committed);
     touchConv(m.conv, previewOf(committed), committed.created_at, false);
     if (S.token && !isGroupKey(m.conv)) bcast('u:' + m.to_acc, 'r', { id, from: ME(), conv: m.conv });
@@ -2211,10 +2359,12 @@ function beforeMessage(query, cursor) {
 }
 let olderCursor = null, syncGeneration = -1;
 async function fetchMsgs(conv, before) {
+  const generation = accountGeneration;
   const q = sb.from('messages').select('*').eq('conv_key', conv)
     .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(PAGE);
   const { data, error } = await beforeMessage(q, before); if (error) throw error;
-  return (data || []).reverse().map(rowToMsg);
+  if (generation !== accountGeneration) return [];
+  return (data || []).reverse().map(confirmedMessage);
 }
 async function warmConvs() {   // 启动后先把最近几个会话的消息拉进内存缓存：点进去立刻有气泡，不用再等一个来回
   if (!sb || !S.token || !S.me) return;
@@ -2224,7 +2374,7 @@ async function warmConvs() {   // 启动后先把最近几个会话的消息拉�
     if (document.hidden || generation !== accountGeneration) return;
     try {
       const rows = await fetchMsgs(list[i].convKey);
-      if (generation === accountGeneration && rows && rows.length && !((MSG.mem.get(msgKey(list[i].convKey))) || []).length) MSG.mem.set(msgKey(list[i].convKey), rows);
+      if (generation === accountGeneration && rows && rows.length && !((MSG.mem.get(msgKey(list[i].convKey))) || []).length) MSG.mem.set(msgKey(list[i].convKey), rows.map(redactRecalled));
     } catch (e) {}
   }
 }
@@ -2262,8 +2412,9 @@ async function openConv(key, peer) {
   grpChatMode();
   renderChatTitle();
   renderGrpNotice();
+  recallMap(key, true);
   const mem = MSG.mem.get(msgKey(key));
-  if (mem && mem.length) { S.msgs = mem.slice(); S.out.forEach(m => { if (m.conv === key && !S.msgs.some(x => x.id === m.id)) S.msgs.push(m); }); chatRender(true); }
+  if (mem && mem.length) { S.msgs = mem.map(redactRecalled); S.out.forEach(m => { if (m.conv === key && !S.msgs.some(x => x.id === m.id)) S.msgs.push(m); }); chatRender(true); }
   else $('chat-messages').innerHTML = '<div class="empty">正在打开…</div>';
   markReadSoon(key); sendReadAck(key, true);
   if (S.token && !isGroupKey(key)) bcast('u:' + S.peer, 'rq', { from: ME(), conv: key });
@@ -2272,8 +2423,8 @@ async function openConv(key, peer) {
   const pCache = msgCacheGet(key), pRows = fetchMsgs(key).catch(function (e) { return { __err: e }; });   // 缓存和网络并行，不等缓存读完再发请求
   const cachedMsgs = await pCache;
   if (generation !== chatGeneration) return;
-  const byId = new Map(cachedMsgs.map(m => [m.id, m]));
-  S.msgs.forEach(m => byId.set(m.id, m));
+  const byId = new Map(cachedMsgs.map(m => [m.id, redactRecalled(m)]));
+  S.msgs.forEach(m => byId.set(m.id, redactRecalled(m)));
   S.msgs = Array.from(byId.values()).sort(compareMessages);
   chatRender(true);                                // 缓存先显示，网络结果再补
   try {
@@ -2297,7 +2448,7 @@ async function openConv(key, peer) {
       S.msgs = S.msgs.filter(m => m._st || !have.has(m.id));
     }   // 接不上旧缓存就直接丢，只显示最新一页，避免 40 次查询还缺一段
     rows.forEach(r => S.seen.add(r.id));
-    const map = new Map(); rows.forEach(r => map.set(r.id, r));
+    const map = new Map(); rows.forEach(r => map.set(r.id, redactRecalled(r)));
     S.msgs.forEach(m => {
       const found = map.get(m.id);
       if ((!found || isStaleMessage(m, found)) && !isHidden(m)) map.set(m.id, m);
@@ -2345,7 +2496,7 @@ function closeChat() {
   clearTimeout(chatBackTimer); chatBackTimer = 0;
   closeNavigation(false);
   ++chatGeneration; cancelMediaPreviews(); olderCursor = null; S.loadingOlder = false;
-  const generation = accountGeneration;
+  const generation = accountGeneration, revision = MSG.revision;
   if (S.conv) lastChat = { key: S.conv, peer: S.peer };
   recAbort(); stopAudio();
   clearTimeout(saveMT);
@@ -2353,7 +2504,7 @@ function closeChat() {
   if (_ck) draftSave(_ck, $('chat-input') ? $('chat-input').value : '');
   closeSearch(); closeActs(); exitMulti();
   // 原来这里当场把整段聊天写进 IndexedDB：会话一长（200 条）就要卡几秒。现在页面先切走，写盘延后一帧。
-  setTimeout(function () { try { if (_ck && generation === accountGeneration) msgCacheSave(_ck, _cms); } catch (e) {} }, 0);
+  setTimeout(function () { try { if (_ck && generation === accountGeneration && revision === MSG.revision) msgCacheSave(_ck, _cms); } catch (e) {} }, 0);
   clearInterval(GRP.chatT); GRP.chatT = 0;
   clearInterval(GRP.muteT); GRP.muteT = 0;
   clearInterval(GC.tipT); GC.tipT = 0; gcTipHide();
@@ -2373,7 +2524,7 @@ async function pollConv(conv) {
     if (error) throw error;
     if (generation !== chatGeneration || S.conv !== conv) return;
     (data || []).forEach(function (r) {
-      const m = rowToMsg(r);
+      const m = confirmedMessage(r);
       if (m.from_acc !== ME() && !S.msgs.some(function (x) { return x.id === m.id; })) onIncoming(m);
       else upsertMsg(m);
     });
@@ -2413,7 +2564,8 @@ async function syncEdited() {
     let changed = false, peerEdited = null;
     data.forEach(function (r) {
       const m = S.msgs.find(function (x) { return x.id === String(r.id); });
-      if (m && r.body !== m.body) { if (m.from_acc !== ME()) peerEdited = m.id; m.body = r.body; m.edited_at = r.edited_at; changed = true; }
+      if (r.type === 'recalled') { upsertMsg(confirmedMessage(r)); }
+      else if (m && m.type !== 'recalled' && r.body !== m.body) { if (m.from_acc !== ME()) peerEdited = m.id; m.body = r.body; m.edited_at = r.edited_at; changed = true; }
       S.editSince = r.edited_at;
     });
     if (changed) { chatRender(S.stick); if (peerEdited) { try { toast('对方修改了一条消息'); } catch (e) {} try { const el = msgElOf(peerEdited); if (el) el.classList.add('just-edited'); setTimeout(function () { try { el.classList.remove('just-edited'); } catch (e) {} }, 2200); } catch (e) {} } }
@@ -2434,6 +2586,7 @@ async function editWatch() {   // 别人改了消息：不管你在不在那个�
 }
 function onEditedRow(row) {   // 一条“别人改过的消息”：轮询查到的、实时通道推来的都走这里，用 id@编辑时间 去重，只提示一次
   if (!row || row.from_acc === ME() || !row.edited_at || row.type !== 'text') return;
+  if (recallMap(row.conv_key)[row.id]) return;
   const sig = String(row.id) + '@' + String(row.edited_at);
   if (editSeen.has(sig)) return;
   editSeen.add(sig);
@@ -3654,7 +3807,7 @@ function handleSigRows(rows) {
 }
 function handleMsgRows(rows, base) {
   rows.forEach(r => {
-    const m = rowToMsg(r); const t = Date.parse(m.created_at) || 0; if (t > msgCursor) msgCursor = t;
+    const m = confirmedMessage(r); const t = Date.parse(m.created_at) || 0; if (t > msgCursor) msgCursor = t;
     if (pollTypes.get(m.id) === m.type) return;
     pollTypes.set(m.id, m.type); if (pollTypes.size > 500) pollTypes.delete(pollTypes.keys().next().value);
     if (base && t <= base) { S.seen.add(m.id); return; }   // 第一次：会话列表里已有的消息，只登记、不当新消息提醒
@@ -3731,8 +3884,8 @@ function startTimers() {
 function teardown() {
   closeNavigation(false);
   navTrips.clear(); navEnds.clear();
-  const outgoingUid = S.uid;
-  ++accountGeneration; ++chatGeneration; ++friendSearchSequence;
+  const outgoingUid = S.uid, imageCleanup = endImageSession();
+  ++accountGeneration; ++chatGeneration; ++friendSearchSequence; exporting = false;
   iceConfigRequest = null;
   clearTimeout(searchT); clearTimeout(saveMT); clearTimeout(csT);
   pendingFriendRequests.clear(); pendingMomentLikes.clear(); cancelMediaPreviews(); olderCursor = null;
@@ -3770,13 +3923,13 @@ function teardown() {
   clearInterval(GRP.chatT); GRP.chatT = 0; clearInterval(GRP.muteT); GRP.muteT = 0; GRP.list = []; GRP.members = {}; GRP.membersAt = {}; GRP.count = {}; GRP.cursor = {}; GRP.done = new Set(); GRP.loadAt = 0; GRP.invAt = 0; GRP.invLoaded = false;
   S.gInvites = [];
   msgCacheClear();
-  if (outgoingUid) return idbClear(outgoingUid, true);
+  return Promise.all([imageCleanup, outgoingUid && idbClear(outgoingUid, true)]);
 }
 
 /* ================= 登录 / 启动 ================= */
 async function start(user) {
   const generation = accountGeneration;
-  S.started = true; S.uid = user.id;
+  S.started = true; S.uid = user.id; beginImageSession(user.id);
   if (!S.me) { const c = LS.get(ck(user.id)); if (c && c.me) hydrate(c); }
   S.stk = LS.get(stkKey(), null); stkOk = false; S.remarks = LS.get(rmkKey(), {}) || {}; S.mperm = LS.get(mpKey(), {}) || {};
   showApp(); renderAll();                       // 有缓存就先显示（秒开）
@@ -4887,6 +5040,7 @@ async function grpLeave(key) {
   } catch (e) { logErr('grpLeave', e); toast('操作失败：' + grpErr(e)); }
 }
 async function grpPoll() {
+  const generation = accountGeneration;
   if (!sb || !S.me || document.hidden) return;
   const keys = S.convs.filter(function (c) { return isGroupKey(c.convKey); }).map(function (c) { return c.convKey; }).slice(0, 50);
   if (!keys.length) return;
@@ -4900,13 +5054,14 @@ async function grpPoll() {
       .in('conv_key', keys).gt('created_at', new Date(since - 5000).toISOString())
       .order('created_at', { ascending: true }).limit(200);
     if (error) throw error;
+    if (generation !== accountGeneration) return;
     let fresh = 0;
     (data || []).forEach(function (r) { if (grpRow(r)) fresh++; });
     if (fresh) resyncSoon();
   } catch (e) { logErr('grpPoll', e); }
 }
 function grpRow(r) {   // 一条群消息：轮询查到的、实时通道推来的都走这里（GRP.done 去重）；返回 true = 是别人发的新消息
-  const m = rowToMsg(r), t = Date.parse(m.created_at) || 0;
+  const m = confirmedMessage(r), t = Date.parse(m.created_at) || 0;
   if (GRP.done.has(m.id)) return false;
   GRP.done.add(m.id); if (GRP.done.size > 1600) GRP.done = new Set(Array.from(GRP.done).slice(-800));
   const cur = GRP.cursor[m.conv] || 0;
@@ -4928,9 +5083,9 @@ function startGrpRealtime() {   // 订阅“我所在的群”的新消息；连
   if (!keys.length) return;
   const gen = S.rtGen, filt = 'conv_key=in.(' + keys.join(',') + ')';
   S.chGrp = sb.channel('grp-' + ME() + '-' + (++grpRtN))
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: filt }, function (p) { try { grpRow(p.new); } catch (e) { logErr('grp-ins', e); } })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: filt }, function (p) { try { if (gen === S.rtGen) grpRow(p.new); } catch (e) { logErr('grp-ins', e); } })
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages', filter: filt }, function (p) {
-      try { const r = p.new; if (!r) return; if (r.edited_at && r.type === 'text' && r.from_acc !== ME()) onEditedRow(r); else if (S.conv === r.conv_key) upsertMsg(rowToMsg(r)); } catch (e) { logErr('grp-upd', e); }
+      try { if (gen === S.rtGen && p.new) onDbMsg(p.new, 'upd'); } catch (e) { logErr('grp-upd', e); }
     })
     .subscribe(function (st, err) {
       if (gen !== S.rtGen) return;
@@ -6301,8 +6456,8 @@ async function saveToPhone(url, name) {
     const src = disp(url).split('#')[0];
     let r = null;
     // 看大图时后台小助手已经下载的原件可以直接保存；缩略图不能充作原图。
-    if (isStoreUrl(canon(src)) && window.caches) {
-      try { r = await caches.match(src, { cacheName: 'chatter-img-v1' }); } catch (e) {}
+    if (isStoreUrl(canon(src)) && currentImageSession(imageSession)) {
+      try { r = await caches.match(src, { cacheName: imageSession.name }); } catch (e) {}
     }
     if (!r || !r.ok) r = await fetch(src);
     if (!r.ok) { const e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
@@ -6508,7 +6663,7 @@ async function logout() {
   const messageCleanup = teardown();
   showAuth();
   try { Object.keys(localStorage).forEach(k => {
-    if (/^ch2ws(?:Hist|Seen|Pos)?:/.test(k)) return; // 本账号已单独清理
+    if (k === 'ch2imgSession' || k.startsWith('ch2imgDrop:') || /^ch2ws(?:Hist|Seen|Pos)?:/.test(k)) return; // 本账号已单独清理
     if (k.startsWith('ch2') && !/^ch2(?:theme|font|lib4:|lastV|imgq|ice)/.test(k)) localStorage.removeItem(k);
   }); } catch (e) {}
   // GoTrue may leave a local token after a network failure during sign-out.
@@ -6948,9 +7103,36 @@ async function checkStorage(force) {
 
 /* ---- 导出聊天记录：当前聊天的全部消息存成一个网页文件 ---- */
 let exporting = false;
+function visibleExportRows(rows, uid) {
+  // 在生成文件的这一刻读取本账号的删除记录，涵盖冷启动和其他标签页的操作。
+  let ids, cleared;
+  try {
+    ids = JSON.parse(localStorage.getItem('ch2del:' + uid) || '[]');
+    cleared = JSON.parse(localStorage.getItem('ch2clr:' + uid) || '{}');
+    if (!Array.isArray(ids) || !ids.every(id => typeof id === 'string') ||
+        !cleared || typeof cleared !== 'object' || Array.isArray(cleared) ||
+        !Object.values(cleared).every(value => Number.isFinite(value) && value >= 0)) throw Error();
+  } catch (e) { throw Error('无法读取这台设备的删除记录，请稍后重试'); }
+  const deleted = new Set([...hidden, ...ids]);
+  const recalls = new Map(), visible = [];
+  for (const r of rows) {
+    const conv = r.conv_key;
+    const cutoff = Math.max(clrOf(conv), cleared[conv] || 0);
+    if (deleted.has(String(r.id)) || (cutoff > 0 && Date.parse(r.created_at) <= cutoff)) continue;
+    if (!recalls.has(conv)) recalls.set(conv, recallMap(conv, true));
+    if (r.type === 'recalled' || Object.prototype.hasOwnProperty.call(recalls.get(conv), r.id)) {
+      const clean = { ...r, type: 'recalled', body: '' };
+      for (const field of ['dur', 'cover', 'mentions', 'edited_at']) {
+        if (field in clean) clean[field] = null;
+      }
+      visible.push(clean);
+    } else visible.push(r);
+  }
+  return visible;
+}
 async function exportChat(conv) {
-  if (exporting || !conv) return; exporting = true;
-  const generation = accountGeneration, peer = peerOf(conv, ME()), MAX = 20000;
+  if (exporting || !S.uid || !S.me || !conv) return; exporting = true;
+  const uid = S.uid, generation = accountGeneration, peer = peerOf(conv, ME()), MAX = 20000;
   toast('正在导出聊天记录…');
   try {
     const all = []; let cur = null, truncated = false;
@@ -6968,17 +7150,18 @@ async function exportChat(conv) {
       cur = rows[rows.length - 1];
       if (page % 4 === 3) { toast('正在导出… 已读取 ' + all.length + ' 条'); await new Promise(r => setTimeout(r, 0)); }   // 让手机有机会喘口气、把提示画出来
     }
-    const list = all.map(r => rowToMsg(r)).filter(m => !isHidden(m)).reverse();
-    if (!list.length) { toast('这个聊天还没有可导出的消息'); return; }
-    toast('正在整理 ' + list.length + ' 条消息…');
+    toast('正在整理聊天记录…');
     await new Promise(r => setTimeout(r, 30));
+    if (generation !== accountGeneration) return;
+    const list = visibleExportRows(all, uid).map(rowToMsg).reverse();
+    if (!list.length) { toast('这个聊天还没有可导出的消息'); return; }
     const f = new File([exportHTML(peer, list, truncated)], 'Chatter聊天记录_' + peerName(peer).replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 20) + '_' + stampName().slice(8) + '.html', { type: 'text/html' });
     let can = false; try { can = !!(navigator.canShare && navigator.share && navigator.canShare({ files: [f] })); } catch (e) {}
     const more = truncated ? '，只导出了最近 ' + MAX + ' 条' : '';
-    if (can) openActs('导出好了：一共 ' + list.length + ' 条消息（' + fmtSize(f.size) + '）' + more, [{ label: '保存 / 分享', fn: () => shareFile(f, true) }, { label: '取消', fn: null }]);
+    if (can) openActs('导出好了：一共 ' + list.length + ' 条消息（' + fmtSize(f.size) + '）' + more, [{ label: '保存 / 分享', fn: () => shareFile(f, true, generation) }, { label: '取消', fn: null }]);
     else { dlFile(f); toast('已开始下载（' + list.length + ' 条' + more + '）'); }
-  } catch (e) { logErr('export', e); toast(isNetErr(e) ? NET_MSG : '导出失败：' + ((e && e.message) || '请重试')); }
-  finally { exporting = false; }
+  } catch (e) { if (generation === accountGeneration) { logErr('export', e); toast(isNetErr(e) ? NET_MSG : '导出失败：' + ((e && e.message) || '请重试')); } }
+  finally { if (generation === accountGeneration) exporting = false; }
 }
 function exportHTML(peer, list, truncated) {
   const gp = isGroupKey(peer), titleName = gp ? grpName(peer) : peerName(peer);
@@ -7558,6 +7741,58 @@ function goLink(u) {
   }, 1500);
   if (m[1] === 'call' && sb && !S.noSigDb) pollSignals().catch(() => {});
 }
+// 图库名称只在本机传递。同一次登录的多个窗口和离线重开复用它，退出再登录会换新名称。
+let imageSession = null;
+const imageClock = () => performance.timeOrigin + performance.now();
+function savedImageSession() {
+  const s = LS.get('ch2imgSession', null);
+  return s && typeof s.uid === 'string' && /^chatter-img-v2-[0-9a-f-]{36}$/.test(s.name) ? s : null;
+}
+async function deleteImageCache(name) {
+  if (!('caches' in window)) return;
+  const key = 'ch2imgDrop:' + name;
+  // 如果退出时设备暂时拒绝磁盘操作，下次启动仍知道要删除哪个图库。
+  if (name !== 'chatter-img-v1') LS.set(key, true);
+  try { await caches.delete(name); LS.del(key); }
+  catch (e) { logErr('image-cache-clear', e); }
+}
+function retryImageCleanup() {
+  deleteImageCache('chatter-img-v1');
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (/^ch2imgDrop:chatter-img-v2-[0-9a-f-]{36}$/.test(key)) deleteImageCache(key.slice('ch2imgDrop:'.length));
+    }
+  } catch (e) {}
+}
+function beginImageSession(uid) {
+  if (imageSession && imageSession.uid === uid) return;
+  const previous = savedImageSession();
+  const name = previous && previous.uid === uid ? previous.name : 'chatter-img-v2-' + uuid();
+  if (previous && previous.uid !== uid) deleteImageCache(previous.name);
+  LS.set('ch2imgSession', { uid, name });
+  imageSession = { uid, name, since: imageClock(), ready: null };
+}
+function currentImageSession(s) {
+  return !!s && imageSession === s && s.uid === S.uid && !logoutPending && !kickedOut && savedImageSession()?.name === s.name;
+}
+async function imageCacheForRequest(at) {
+  const s = imageSession;
+  if (!currentImageSession(s) || !(at >= s.since)) return '';
+  try {
+    if (!window.caches) return '';
+    // 仅页面能建立有效图库。退出时删除整个图库，下载中的请求只持有已经脱离的旧缓存对象。
+    if (!s.ready) s.ready = caches.open(s.name).then(c => c.put(new URL('.chatter-media-ready', document.baseURI), new Response('1')));
+    await s.ready;
+    return currentImageSession(s) ? s.name : '';
+  } catch (e) { s.ready = null; return ''; }
+}
+function endImageSession() {
+  const previous = savedImageSession();
+  const s = imageSession || (!peekUid() && previous);
+  imageSession = null;
+  if (s && previous && previous.name === s.name) LS.del('ch2imgSession');
+  return Promise.all([deleteImageCache('chatter-img-v1'), s && deleteImageCache(s.name)]);
+}
 function bindSW() {
   const h = location.hash;
   if (/^#(c=|call=|req$|inv$|g=)/.test(h)) { linkWait = h; try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {} }
@@ -7565,7 +7800,10 @@ function bindSW() {
   try {
     navigator.serviceWorker.addEventListener('message', e => {
       const d = e.data || {};
-      if (d.t === 'open') goLink(d.url);
+      if (d.t === 'image-cache' && e.ports[0] && e.source === navigator.serviceWorker.controller) {
+        const port = e.ports[0];
+        imageCacheForRequest(d.at).then(name => { port.postMessage(name); port.close(); });
+      } else if (d.t === 'open') goLink(d.url);
       else if (d.t === 'resub') pushSync();
       else if (d.t === 'pushed' && !document.hidden && d.from && S.me && S.conv === convKeyOf(ME(), d.from)) closeNotes(t => t === d.tag);   // 正看着这个聊天：推送来的通知直接收起
       else if (d.t === 'pushed' && !document.hidden && d.kind === 'gmsg' && d.tag && S.conv === d.tag) closeNotes(t => t === d.tag);            // 正看着这个群：群通知收起
@@ -8459,25 +8697,29 @@ $('ie-panel-stk').addEventListener('click', function (e) {
 
   bindPull(document.querySelector('main'), pullRefresh);
 async function exportAll() {
-  if (!sb || !S.me) return;
+  if (exporting || !sb || !S.uid || !S.me) return; exporting = true;
+  const generation = accountGeneration, uid = S.uid, account = ME();
   toast('正在整理…');
   try {
     const rows = [];
     for (let from = 0; ; from += 1000) {
-      const r = await sb.from('messages').select('id,conv_key,from_acc,to_acc,type,body,created_at').order('created_at', { ascending: true }).range(from, from + 999);
+      const r = await sb.from('messages').select('id,conv_key,from_acc,to_acc,type,body,created_at').order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, from + 999);
+      if (generation !== accountGeneration) return;
       if (r.error) throw r.error;
       const d = r.data || []; rows.push.apply(rows, d);
       if (d.length < 1000 || rows.length >= 20000) break;
     }
-    const out = { app: 'Chatter', account: ME(), exported_at: new Date().toISOString(), count: rows.length, messages: rows };
+    const messages = visibleExportRows(rows, uid);
+    const out = { app: 'Chatter', account, exported_at: new Date().toISOString(), count: messages.length, messages };
     const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = 'chatter-backup-' + new Date().toISOString().slice(0, 10) + '.json';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { try { URL.revokeObjectURL(a.href); } catch (e) {} }, 5000);
-    toast('已导出 ' + rows.length + ' 条（含图片/语音链接）');
-  } catch (e) { toast('导出失败：' + ((e && e.message) || '请重试')); }
+    toast('已导出 ' + messages.length + ' 条（含图片/语音链接）');
+  } catch (e) { if (generation === accountGeneration) toast('导出失败：' + ((e && e.message) || '请重试')); }
+  finally { if (generation === accountGeneration) exporting = false; }
 }
 try { if (window.matchMedia('(hover:hover) and (pointer:fine)').matches) { const b = $('msg-menu-save'); if (b) b.textContent = '💾 保存到电脑'; } } catch (e) {}
 $('btn-export').onclick = () => {
@@ -8747,7 +8989,7 @@ function boot() {
     logErr('lib', e);
     var why = (window.__libErr || []).join('；'); if (!S.me) { showAuth(); msgAuth('❌ 程序组件没下载下来（网络不好），请换个网络或稍后刷新页面再试'); LOG && LOG.push && LOG.push('lib: ' + why.slice(0, 300)); } else showBanner('依赖库未加载，当前为离线缓存');
   });
-  bindSW(); bindUI(); bindViewport(); setupManifest();
+  retryImageCleanup(); bindSW(); bindUI(); bindViewport(); setupManifest();
   try {
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1'))
       window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
@@ -8755,7 +8997,7 @@ function boot() {
   const uid = peekUid();
   if (uid) {
     const c = LS.get(ck(uid));
-    if (c && c.me) { S.uid = uid; hydrate(c); }
+    if (c && c.me) { S.uid = uid; beginImageSession(uid); hydrate(c); }
     showApp(); renderAll();            // 已登录过：直接进主界面，不闪登录页
   } else { showAuth(); msgAuth('⏳ 正在加载依赖库…（首次约需几秒到几十秒）'); requestAnimationFrame(hideSplash); }
   try { verBoot(); } catch (e) {}
