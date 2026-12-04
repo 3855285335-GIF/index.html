@@ -522,6 +522,7 @@
   function show(v, push = true) {
     if (push && viewNow !== v && viewNow !== 'nav') stack.push(viewNow);
     viewNow = v;
+    $('sheet').classList.remove('sheet-peek');
     VIEWS.forEach((x) => { $('v-' + x).hidden = x !== v; });
     document.body.classList.toggle('navigating', v === 'nav');
     $('guide').hidden = v !== 'nav';
@@ -710,7 +711,8 @@
     const top = (viewNow === 'nav' ? $('guide') : $('top')).getBoundingClientRect().bottom + 16;
     const bottom = $('sheet').getBoundingClientRect().height + 16;
     if (pts.length === 1) { V.setView(pts[0][0], pts[0][1], Math.min(maxZoom || 16, 17), true); return; }
-    V.fit(pts, { top, bottom, left: 30, right: 60 }, maxZoom || 17);
+    const desk = window.innerWidth >= 768;
+    V.fit(pts, desk ? { top: 80, bottom: 30, left: 424, right: 60 } : { top, bottom, left: 30, right: 60 }, maxZoom || 17);
   }
 
   /* ---------- 地点卡片 ---------- */
@@ -1013,6 +1015,8 @@
     $('g-ic').innerHTML = stepIcon({ type: 'arrive' });
     $('g-dist').textContent = '已到达';
     $('g-text').textContent = nav.rt.to.name || '目的地';
+    if ($('n-left')) $('n-left').textContent = '已到达';
+    if ($('n-eta')) $('n-eta').textContent = '';
     speak('已到达目的地，导航结束');
     const to = nav.rt.to;
     setTimeout(() => { if (nav && nav.arrived) { stopNav(''); clearRoute(); show('home', false); openPlace(to); banner('已到达' + esc(to.name || '目的地')); } }, 4000);
@@ -1218,6 +1222,8 @@
   function openFromHash() {
     if (!location.hash) return false;
     const q = new URLSearchParams(location.hash.slice(1));
+    const kw = (q.get('q') || '').trim();
+    if (kw) { $('q').value = kw; $('q-clear').hidden = false; setTimeout(() => { try { runSearch(kw, false); } catch (e) {} }, 250); return true; }
     const num = (k) => { const v = q.get(k); return v != null && /^[+-]?\d+(\.\d+)?$/.test(v.trim()) ? +v : NaN; };
     const p = { name: (q.get('name') || '').slice(0, 80), addr: (q.get('addr') || '').slice(0, 120), lat: num('lat'), lon: num('lon') };
     if (!validPlace(p)) return false;
@@ -1226,6 +1232,7 @@
     return true;
   }
   addEventListener('hashchange', openFromHash);
+  window.handleChatterBack = () => { if (nav) { banner('正在导航中，点底部「结束」可退出导航'); return true; } if (viewNow !== 'home') { back(); return true; } return false; };
   show('home', false);
   openFromHash();
   startGPS();

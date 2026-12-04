@@ -126,6 +126,7 @@ const CSS = `
 .mu-bar{display:flex;align-items:center;gap:6px;padding:10px max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left));padding-top:calc(10px + env(safe-area-inset-top));flex-shrink:0;background:var(--glass);backdrop-filter:blur(16px) saturate(1.3);-webkit-backdrop-filter:blur(16px) saturate(1.3);border-bottom:1px solid var(--line);position:relative;z-index:64;max-width:none!important;margin:0!important}
 .mu-ib{width:44px;height:44px;border-radius:14px;padding:0;background:transparent;color:var(--ink);display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .mu-ib:active,.mu-chip:active,.mu-btn:active{opacity:.55}
+.mu-ib:disabled{opacity:.32;pointer-events:none}
 .mu-field{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:46px;padding:0 6px 0 14px;background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);margin:0}
 .mu-field>svg{color:var(--accent);flex-shrink:0}
 .mu-field input{flex:1;min-width:0;border:0;padding:0;height:44px;background:transparent;box-shadow:none;border-radius:0;font-size:16px;color:var(--ink)}
@@ -190,14 +191,15 @@ const CSS = `
 #mu-mini.on{display:flex}
 #mu-mini .mu-art{width:40px;height:40px;border-radius:9px}
 #mu-mini .mu-rt{font-size:14px}
-#mu-mini .mu-ib{width:44px;height:44px}
+#mu-mini .mu-ib{width:36px;height:36px}
 #mu-mini i{position:absolute;left:12px;bottom:2px;height:2.5px;border-radius:2px;background:var(--accent);width:0}
 .mu-src{border:1px solid var(--line)}
 #mu-in-mini{display:none;position:fixed;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));max-width:736px;margin:0 auto;z-index:65;align-items:center;gap:10px;padding:7px 8px 7px 8px;border-radius:16px;background:var(--glass);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid var(--line);box-shadow:var(--shadow);cursor:pointer}
 #mu-in-mini.on{display:flex}
 #mu-in-mini .mu-art{width:40px;height:40px;border-radius:9px}
 #mu-in-mini .mu-rt{font-size:14px}
-#mu-in-mini .mu-ib{width:44px;height:44px}
+#mu-in-mini .mu-ib{width:36px;height:36px}
+.mu.has-mini .mu-sc{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
 @media (max-width:979px){body.chat-open #mu-mini{display:none}}
 .mu-src{display:flex;gap:4px;margin:2px 12px 10px;background:var(--surface);padding:4px;border-radius:14px;box-shadow:var(--shadow)}
 .mu-src button{flex:1;height:36px;border-radius:10px;background:transparent;color:var(--muted);font-size:14px;padding:0 6px}
@@ -208,7 +210,7 @@ const CSS = `
 .mu-bv .mu-state{text-align:center;max-width:420px;line-height:1.55}
 #mu-bili{position:fixed;z-index:63;left:-9999px;top:0;width:320px;height:180px;border-radius:14px;overflow:hidden;background:#000}
 #mu-bili iframe{width:100%;height:100%;border:0;display:block}
-body.chat-open:not(.mu-open) #mu-bili{left:-9999px!important}
+body.chat-open:not(.mu-open) #mu-bili,body.ws-open:not(.mu-open) #mu-bili{left:-9999px!important}
 `;
 
 /* ---------- 页面 ---------- */
@@ -563,7 +565,7 @@ function paintState() {
 }
 function paintProg() {
   const t = cur(); if (!t || !audio) return;
-  const d = isFinite(audio.duration) && audio.duration ? audio.duration : t.d, c = audio.currentTime || 0, f = d ? Math.min(1, c / d) : 0;
+  const d = isFinite(audio.duration) && audio.duration ? audio.duration : t.d, c = (!audio.src && M.resumeAt) ? M.resumeAt : (audio.currentTime || 0), f = d ? Math.min(1, c / d) : 0;
   if (root && M.on && top() && top().v === 'now' && !M.seeking) {
     const sk = R('seek'); if (sk) sk.value = String(Math.round(f * 1000));
     const a = R('t0'), b = R('t1'); if (a) a.textContent = mmss(c); if (b && d) b.textContent = mmss(d);
@@ -583,6 +585,21 @@ function paint() {   // 播放 / 暂停按钮、列表里正在放的那首、�
   try { window.dispatchEvent(new CustomEvent('chatter-music')); } catch (e) { /* 应用页的小组件跟着变 */ }
 }
 
+function stopAudio() {
+  clearTimeout(saveT);
+  if (M.bili) stopBili();
+  if (audio) { try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (e) {} }
+  M.q = []; M.i = -1; M.order = null; M.nextUp = null; M.upList = [];
+  M.wait = false; M.resumeAt = 0; M.failRow = 0;
+  if (B.uid()) LSs(uidKey('ch2muNow'), null);
+  try { if (navigator.mediaSession) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none'; } } catch (e) {}
+  if (mini) { mini.dataset.k = ''; mini.classList.remove('on'); }
+  const im = root && root.querySelector('#mu-in-mini');
+  if (im) { im.dataset.k = ''; im.classList.remove('on'); }
+  if (root) root.classList.remove('has-mini');
+  if (M.on && top() && top().v === 'now') back();
+  paint();
+}
 /* ---------- 迷你播放条：在主界面底部（聊天里不显示） ---------- */
 function paintMini() {
   const t = cur();
@@ -596,6 +613,7 @@ function paintMini() {
       if (b && b.dataset.act === 'mini-pp') { e.stopPropagation(); toggle(); return; }
       if (b && b.dataset.act === 'mini-next') { e.stopPropagation(); step(1); return; }
       if (b && b.dataset.act === 'mini-stop') { e.stopPropagation(); stopBili(); return; }
+      if (b && b.dataset.act === 'mini-close') { e.stopPropagation(); stopAudio(); return; }
       open(M.bili ? 'bili' : 'now');
     });
     mini.addEventListener('error', e => { const im = e.target; if (im && im.tagName === 'IMG') artFallback(im); }, true);
@@ -603,15 +621,35 @@ function paintMini() {
   if (M.bili) {   // 在放 B 站的：显示它，能点回去或者停掉（没法暂停）
     const x = M.bili.item, k = 'b|' + x.bv;
     if (mini.dataset.k !== k) { mini.dataset.k = k; mini.innerHTML = bimg(x, 'mu-art') + '<div class="mu-tx"><div class="mu-rt">' + esc(x.t) + '</div><div class="mu-rs">B 站 · ' + esc(x.a || '') + '</div></div><button type="button" class="mu-ib" data-act="mini-stop" aria-label="停止">' + ico(I.x, 22) + '</button>'; }
-    mini.classList.toggle('on', !M.on); return;
+    mini.classList.toggle('on', !M.on);
+    if (root) {
+      let im = root.querySelector('#mu-in-mini');
+      const curV = (top() || {}).v, showIn = M.on && (curV === 'home' || curV === 'list');
+      if (im) {
+        im.classList.toggle('on', !!showIn);
+        if (showIn && im.dataset.k !== k) {
+          im.dataset.k = k;
+          im.innerHTML = bimg(x, 'mu-art') + '<div class="mu-tx"><div class="mu-rt">' + esc(x.t) + '</div><div class="mu-rs">B 站 · ' + esc(x.a || '') + '</div></div><button type="button" class="mu-ib" data-act="mini-stop" aria-label="关闭播放器">' + ico(I.x, 18) + '</button>';
+        }
+      }
+      root.classList.toggle('has-mini', !!(im && showIn));
+    }
+    return;
   }
-  if (!t) { mini.classList.remove('on'); return; }
+  if (!t) {
+    mini.classList.remove('on');
+    const im = root && root.querySelector('#mu-in-mini');
+    if (im) im.classList.remove('on');
+    if (root) root.classList.remove('has-mini');
+    return;
+  }
   const playing = audio && !audio.paused, tid = 'a|' + t.id;
   if (mini.dataset.k !== tid) {
     mini.dataset.k = tid;
     mini.innerHTML = art(t, 's', 'mu-art') + '<div class="mu-tx"><div class="mu-rt">' + esc(t.t) + '</div><div class="mu-rs">' + esc(t.a) + '</div></div>' +
       '<button type="button" class="mu-ib" data-act="mini-pp" aria-label="' + (playing ? '暂停' : '播放') + '">' + ico(playing ? I.pause : I.play, 24) + '</button>' +
-      '<button type="button" class="mu-ib" data-act="mini-next" aria-label="下一首">' + ico(I.next, 22) + '</button><i></i>';
+      '<button type="button" class="mu-ib" data-act="mini-next" aria-label="下一首">' + ico(I.next, 20) + '</button>' +
+      '<button type="button" class="mu-ib" data-act="mini-close" aria-label="关闭播放器">' + ico(I.x, 18) + '</button><i></i>';
   } else {
     const ppb = mini.querySelector('[data-act="mini-pp"]');
     if (ppb) { ppb.setAttribute('aria-label', playing ? '暂停' : '播放'); ppb.innerHTML = ico(playing ? I.pause : I.play, 24); }
@@ -625,18 +663,23 @@ function paintMini() {
         const b = e.target.closest('[data-act]');
         if (b && b.dataset.act === 'mini-pp') { e.stopPropagation(); toggle(); return; }
         if (b && b.dataset.act === 'mini-next') { e.stopPropagation(); step(1); return; }
+        if (b && b.dataset.act === 'mini-close') { e.stopPropagation(); stopAudio(); return; }
+        if (b && b.dataset.act === 'mini-stop') { e.stopPropagation(); stopBili(); return; }
         open(M.bili ? 'bili' : 'now');
       });
+      im.addEventListener('error', e => { const ig = e.target; if (ig && ig.tagName === 'IMG') artFallback(ig); }, true);
       root.appendChild(im);
     }
     const curV = (top() || {}).v;
     const showIn = M.on && (curV === 'home' || curV === 'list') && (t || M.bili);
     im.classList.toggle('on', !!showIn);
+    root.classList.toggle('has-mini', !!showIn);
     if (showIn && im.dataset.k !== tid) {
       im.dataset.k = tid;
       im.innerHTML = art(t, 's', 'mu-art') + '<div class="mu-tx"><div class="mu-rt">' + esc(t.t) + '</div><div class="mu-rs">' + esc(t.a) + '</div></div>' +
         '<button type="button" class="mu-ib" data-act="mini-pp" aria-label="' + (playing ? '暂停' : '播放') + '">' + ico(playing ? I.pause : I.play, 24) + '</button>' +
-        '<button type="button" class="mu-ib" data-act="mini-next" aria-label="下一首">' + ico(I.next, 22) + '</button>';
+        '<button type="button" class="mu-ib" data-act="mini-next" aria-label="下一首">' + ico(I.next, 20) + '</button>' +
+        '<button type="button" class="mu-ib" data-act="mini-close" aria-label="关闭播放器">' + ico(I.x, 18) + '</button>';
     } else if (showIn) {
       const ppb = im.querySelector('[data-act="mini-pp"]');
       if (ppb) { ppb.setAttribute('aria-label', playing ? '暂停' : '播放'); ppb.innerHTML = ico(playing ? I.pause : I.play, 24); }
@@ -688,7 +731,7 @@ function onClick(e) {
     case 'likes': go('list', { key: 'likes' }); break;
     case 'recent': go('list', { key: 'recent' }); break;
     case 'row': { const L = rowList(el.dataset.from), i = +el.dataset.i, t = L && L[i]; if (!t) break;
-      if (cur() && cur().id === t.id) { if (audio && audio.paused) toggle(); go('now'); break; }
+      if (cur() && cur().id === t.id) { if (audio && audio.paused) toggle(); if (!top() || top().v !== 'now') go('now'); break; }
       if (el.dataset.from === 'up') { const k = M.q.findIndex(x => x.id === t.id); if (k >= 0) { M.i = k; startCur(true); } break; }
       playAt(L, i, el.dataset.from); go('now'); break; }
     case 'row-more': e.stopPropagation(); { const L = rowList(el.dataset.from), t = L && L[+el.dataset.i]; if (t) trackActs(t, el.dataset.from, +el.dataset.i); } break;
@@ -728,7 +771,8 @@ function resetAccount() {
 window.ChatterMusic = {
   open: open, onPop: onPop, isOpen: () => M.on, closeNow: close, resetAccount: resetAccount, restore: () => { restore(); },
   toggle: () => { if (M.bili) stopBili(); else toggle(); }, next: () => { if (M.bili) biliStep(1); else step(1); },
-  pause: () => { if (audio && !audio.paused) audio.pause(); stopBili(); },   // 来电、打电话、录语音：B 站的没法暂停，只能停掉
+  pause: () => { if (audio && !audio.paused) audio.pause(); stopBili(); },
+  stop: stopAudio,   // 来电、打电话、录语音：B 站的没法暂停，只能停掉
   now: () => { if (M.bili) { const x = M.bili.item; return { t: x.t, a: 'B 站 · ' + (x.a || ''), art: x.pic ? x.pic + '@160w_100h_1c.jpg' : '', playing: true, bili: true }; } const t = cur(); return t ? { t: t.t, a: t.a, art: t.s, playing: !!(audio && !audio.paused) } : null; },
   _m: M, _toTrack: toTrack, _au: AU, _play: (list, i) => playAt(list, i), _next: t => playNext(t), _bili: (list, i) => playBili(list, i)
 };

@@ -7,7 +7,7 @@
 :root[data-dark] { color-scheme: dark; --paper: #12101c; --surface: #1c1a2b; --ink: #f1eefb; --muted: #9c97b3; --line: rgba(255,255,255,.12); --accent: #8b7cf6; --accent-soft: rgba(139,124,246,.18); --shadow: 0 6px 24px rgba(0,0,0,.5); --route: #5b9cff; --route-edge: #2c66c7; }   /* 深色：和 Chatter 的深色一样（在 Chatter 里打开时用 Chatter 传来的颜色） */
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { height: 100%; margin: 0; overflow: hidden; background: var(--paper); color: var(--ink); font: 16px/1.45 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; -webkit-text-size-adjust: 100%; }
+html, body { height: 100%; margin: 0; overflow: hidden; background: var(--paper); color: var(--ink); font: 16px/1.45 ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; -webkit-text-size-adjust: 100%; }
 button, input { font: inherit; color: inherit; }
 button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; cursor: pointer; border: 1px solid var(--line); background: var(--surface); border-radius: 12px; min-height: 42px; padding: 8px 14px; font-weight: 600; }
 button:active { filter: brightness(.94); }
@@ -41,7 +41,7 @@ svg .fill { fill: currentColor; stroke: none; }
 #q { flex: 1; min-width: 0; border: 0; outline: 0; background: none; padding: 0 8px; height: 100%; font-size: 16px; }
 #q::-webkit-search-cancel-button { display: none; }
 
-#guide { position: fixed; z-index: 520; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 14px; padding: calc(env(safe-area-inset-top) + 12px) max(18px, env(safe-area-inset-right)) 14px max(18px, env(safe-area-inset-left)); background: linear-gradient(135deg, #4c3fb5 0%, #6c5ce7 100%); color: #fff; box-shadow: var(--shadow); }
+#guide { position: fixed; z-index: 520; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 14px; padding: calc(env(safe-area-inset-top) + 12px) max(18px, env(safe-area-inset-right)) 14px max(18px, env(safe-area-inset-left)); background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 78%, #000) 0%, var(--accent) 100%); color: #fff; box-shadow: var(--shadow); }
 :root[data-dark] #guide { background: linear-gradient(135deg, #2d255e 0%, #453799 100%); }
 #g-ic { width: 52px; height: 52px; flex: none; display: grid; place-items: center; }
 #g-ic svg { width: 48px; height: 48px; stroke-width: 2.4; }

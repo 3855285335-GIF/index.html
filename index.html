@@ -59,7 +59,7 @@
 })();
 </script>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="preload" as="script" href="app.js?v=20261204i">
+<link rel="preload" as="script" href="app.js?v=20261204j">
 <link rel="preconnect" href="https://uaoiqbxptnbrvkzjwguc.supabase.co" crossorigin>
 <link rel="dns-prefetch" href="https://uaoiqbxptnbrvkzjwguc.supabase.co">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2264%22 height=%2264%22 viewBox=%220 0 512 512%22%3E%3Crect width=%22512%22 height=%22512%22 rx=%22115%22 fill=%22%235B3BD8%22/%3E%3Cg transform=%22translate%28256 256%29 scale%281.0%29 translate%28-256 -256%29%22%3E%0A%3Cg fill=%22%23fff%22%3E%3Crect x=%2296%22 y=%22120%22 width=%22320%22 height=%22236%22 rx=%2296%22/%3E%3Cpath d=%22M158 340 L132 416 L236 350 Z%22/%3E%3C/g%3E%0A%3Ccircle cx=%22180%22 cy=%22238%22 r=%2220%22 fill=%22%236C4DF0%22 fill-opacity=%22.45%22/%3E%3Ccircle cx=%22256%22 cy=%22238%22 r=%2227%22 fill=%22%236C4DF0%22 fill-opacity=%22.75%22/%3E%3Ccircle cx=%22342%22 cy=%22238%22 r=%2235%22 fill=%22%23FF4F8B%22/%3E%0A%3C/g%3E%3C/svg%3E">
@@ -541,7 +541,7 @@
   body.kb #chat-input-bar { padding-bottom: 8px; }
   #chat-mute-tip { display: none; padding: 7px 14px; font-size: 12px; line-height: 1.45; color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, var(--surface)); border-top: 1px solid var(--line); text-align: center; flex-shrink: 0; }
   #chat-mute-tip.show { display: block; }
-  #chat-mute-tip::before { content: "🔇"; margin-right: 6px; }
+  #chat-mute-tip::before { content: "禁言中 · "; font-weight: 600; }
   #chat-input-bar.muted #chat-input, #chat-input-bar.muted #btn-send, #chat-input-bar.muted #btn-img, #chat-input-bar.muted #btn-audio-toggle, #chat-input-bar.muted #btn-audio, #chat-input-bar.muted #btn-emoji { opacity: .42; pointer-events: none; }
   #chat-input-bar .icon-btn { width: 40px; height: 40px; flex-shrink: 0; color: var(--muted); padding: 0; }
   #chat-input-bar .icon-btn:active { color: var(--accent); }
@@ -962,7 +962,7 @@
   #splash .sp-line::after { content: ""; position: absolute; top: 0; bottom: 0; width: 40%; border-radius: 3px; background: var(--accent); animation: splbar 1.1s ease-in-out infinite; }
   @keyframes splbar { 0% { transform: translateX(-130%); } 100% { transform: translateX(300%); } }
 
-  /* ===== 20261204i 体验与功能样式 ===== */
+  /* ===== 20261204j 体验与功能样式 ===== */
   html[data-theme="dark"] #banner { color: #ffd27d; }
   @media (prefers-color-scheme: dark) { html:not([data-theme="light"]) #banner { color: #ffd27d; } }
   #msg-menu-backdrop.active { animation: fadein .16s ease; }
@@ -1216,7 +1216,7 @@
         <button type="submit">注册</button>
       </form>
       <div id="auth-msg" class="auth-message"></div>
-      <button id="auth-install" type="button" class="auth-install">📲 添加到桌面，像手机应用一样用</button>
+      <button id="auth-install" type="button" class="auth-install">添加到桌面，像手机应用一样用</button>
       <div class="build">build 4.0</div>
     </div>
   </div>
@@ -1304,7 +1304,7 @@
               <button id="btn-devices" type="button">登录设备</button>
               <button id="btn-blocks" type="button">黑名单</button>
               <button id="btn-hide-banner" type="button">横幅藏正文：关</button>
-              <button id="btn-priv-blur" type="button">切回前台防窥锁：关</button>
+              <button id="btn-priv-blur" type="button">离开自动毛玻璃：关</button>
             </div>
           </div>
 
@@ -1313,7 +1313,7 @@
             <div class="btns me-grid">
               <button id="btn-theme" type="button">主题：跟随系统</button>
               <button id="btn-bubble" type="button">气泡颜色：紫</button>
-              <button id="btn-font" type="button">字体大小：系统</button>
+              <button id="btn-font" type="button">字体：系统</button>
               <button id="btn-night" type="button">夜间免打扰：关</button>
               <button id="btn-bg" type="button">聊天背景</button>
               <button id="btn-bg-clear" type="button">恢复默认背景</button>
@@ -1390,14 +1390,14 @@
         <button id="btn-video-call" type="button" class="icon-btn" title="视频通话" aria-label="视频通话"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="6.5" width="12.5" height="11" rx="3"/><path d="m15.5 11 5-3v8l-5-3z"/></svg></button>
       </div>
     </header>
-    <div id="chat-pin-bar" role="button"><span class="cp-ic">📌</span><span class="cp-tx" id="chat-pin-text"></span><button type="button" class="cp-x" id="chat-pin-x" aria-label="取消置顶">×</button></div>
+    <div id="chat-pin-bar" role="button"><span class="cp-ic"><svg class="ic" viewBox="0 0 24 24" style="width:15px;height:15px;color:var(--accent)"><path d="M12 17v5M9 4h6l-1 6 3 3H7l3-3z"/></svg></span><span class="cp-tx" id="chat-pin-text"></span><button type="button" class="cp-x" id="chat-pin-x" aria-label="取消置顶">×</button></div>
     <button type="button" id="chat-jump-unread" aria-label="跳到未读"></button>
     <div id="chat-search"><div class="cs-bar"><input id="cs-input" type="text" placeholder="搜索聊天记录" autocomplete="off" enterkeyhint="search"><button id="cs-close" type="button">取消</button></div><div id="cs-list"></div></div>
     <div id="chat-messages"></div>
     <button id="voice-speed" type="button" style="display:none">1.0x</button>
     <div id="emoji-panel">
       <div class="ep-top"><input id="ep-search" type="search" placeholder="搜索表情（比如：笑、猫、加油）" autocomplete="off" enterkeyhint="search"></div>
-      <div class="ep-tabs"><button type="button" data-ep="emoji" class="on">😀 表情</button><button type="button" data-ep="lib">🎭 表情库</button><button type="button" data-ep="mine">⭐ 我的</button></div>
+      <div class="ep-tabs"><button type="button" data-ep="emoji" class="on">表情</button><button type="button" data-ep="lib">表情库</button><button type="button" data-ep="mine">我的</button></div>
       <div id="ep-emoji" class="ep-pane on"><span>😀</span><span>😂</span><span>😢</span><span>😍</span><span>😊</span><span>😎</span><span>🥺</span><span>😭</span><span>😡</span><span>👍</span><span>🙏</span><span>❤️</span><span>🎉</span><span>🔥</span><span>✨</span><span>👀</span><span>🤔</span><span>👋</span><span>💔</span><span>🐶</span><span>🍔</span><span>🌙</span></div>
       <div id="ep-lib" class="ep-pane"></div>
       <div id="ep-mine" class="ep-pane"></div>
@@ -1466,7 +1466,7 @@
     <textarea id="moment-text" maxlength="1000" placeholder="这一刻的想法…"></textarea>
     <div id="moment-imgs" class="mo-imgs-edit"></div>
     <div id="moment-video-preview" class="mo-video-preview" style="display:none"></div>
-    <div class="mo-tools"><button id="moment-add-img" type="button">＋ 图片</button><button id="moment-add-video" type="button">＋ 视频</button><button id="moment-cover-pick" type="button">🖼 视频封面</button><button id="moment-vis" type="button">谁可以看：全部好友</button><span id="moment-count">0/9</span></div>
+    <div class="mo-tools"><button id="moment-add-img" type="button">＋ 图片</button><button id="moment-add-video" type="button">＋ 视频</button><button id="moment-cover-pick" type="button">＋ 视频封面</button><button id="moment-vis" type="button">谁可以看：全部好友</button><span id="moment-count">0/9</span></div>
     <input id="moment-file" type="file" accept="image/*" multiple hidden>
     <input id="moment-video-file" type="file" accept="video/*" hidden>
 <input id="moment-cover-file" type="file" accept="image/*" hidden>
@@ -1566,19 +1566,19 @@
   <div class="menu-title" id="msg-menu-title">消息</div>
   <div class="mm-reacts" id="msg-menu-reacts"><button type="button" class="mm-rbtn" data-em="👍">👍</button><button type="button" class="mm-rbtn" data-em="😂">😂</button><button type="button" class="mm-rbtn" data-em="❤️">❤️</button><button type="button" class="mm-rbtn" data-em="🔥">🔥</button><button type="button" class="mm-rbtn" data-em="👀">👀</button><button type="button" class="mm-rbtn" data-em="🥺">🥺</button></div>
   <div class="mm-quick">
-    <button id="msg-menu-reply" type="button" class="mm-q"><span class="mm-ic">↩️</span>回复</button>
-    <button id="msg-menu-copy" type="button" class="mm-q"><span class="mm-ic">📋</span>复制</button>
-    <button id="msg-menu-fwd" type="button" class="mm-q"><span class="mm-ic">➡️</span>转发</button>
-    <button id="msg-menu-multi" type="button" class="mm-q"><span class="mm-ic">☑️</span>多选</button>
+    <button id="msg-menu-reply" type="button" class="mm-q"><span class="mm-ic"><svg class="ic" viewBox="0 0 24 24" style="width:19px;height:19px"><path d="M9 14 4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg></span>回复</button>
+    <button id="msg-menu-copy" type="button" class="mm-q"><span class="mm-ic"><svg class="ic" viewBox="0 0 24 24" style="width:19px;height:19px"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></span>复制</button>
+    <button id="msg-menu-fwd" type="button" class="mm-q"><span class="mm-ic"><svg class="ic" viewBox="0 0 24 24" style="width:19px;height:19px"><path d="M15 14l5-5-5-5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg></span>转发</button>
+    <button id="msg-menu-multi" type="button" class="mm-q"><span class="mm-ic"><svg class="ic" viewBox="0 0 24 24" style="width:19px;height:19px"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="m8.5 12 2.4 2.4L15.8 9.5"/></svg></span>多选</button>
   </div>
   <div class="mm-list">
-    <button id="msg-menu-zoom" type="button" class="menu-item plain">🔍 局部选字</button>
-    <button id="msg-menu-pin" type="button" class="menu-item plain">📌 置顶此消息</button>
-    <button id="msg-menu-stk" type="button" class="menu-item plain">⭐ 添加到表情</button>
-    <button id="msg-menu-save" type="button" class="menu-item plain">💾 保存到手机</button>
-<button id="msg-menu-edit" type="button" class="menu-item plain">✏️ 编辑</button>
-    <button id="msg-menu-recall" type="button" class="menu-item">↩️ 撤回</button>
-    <button id="msg-menu-del" type="button" class="menu-item">🗑 删除（仅自己）</button>
+    <button id="msg-menu-zoom" type="button" class="menu-item plain">局部选字</button>
+    <button id="msg-menu-pin" type="button" class="menu-item plain">置顶此消息</button>
+    <button id="msg-menu-stk" type="button" class="menu-item plain">添加到表情</button>
+    <button id="msg-menu-save" type="button" class="menu-item plain">保存到手机</button>
+    <button id="msg-menu-edit" type="button" class="menu-item plain">编辑</button>
+    <button id="msg-menu-recall" type="button" class="menu-item">撤回</button>
+    <button id="msg-menu-del" type="button" class="menu-item">删除（仅自己）</button>
   </div>
   <button id="msg-menu-cancel" type="button" class="menu-item plain mm-cancel">取消</button>
 </div>
@@ -1619,7 +1619,7 @@
   </div>
 </div>
 
-<div id="priv-veil" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" style="width:36px;height:36px;color:var(--accent)"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><div>Chatter 隐私防窥中</div><div style="font-size:13px;font-weight:400;color:var(--muted)">轻点屏幕继续聊天</div></div>
-<script src="app.js?v=20261204i" defer onerror="this.onerror=null;var s=document.createElement('script');s.src='app.js?v=20261204i&retry='+Date.now();s.defer=true;document.body.appendChild(s);"></script>
+<div id="priv-veil" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" style="width:36px;height:36px;color:var(--accent)"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><div>Chatter 隐私保护中</div><div style="font-size:13px;font-weight:400;color:var(--muted)">回到界面自动恢复</div></div>
+<script src="app.js?v=20261204j" defer onerror="this.onerror=null;var s=document.createElement('script');s.src='app.js?v=20261204j&retry='+Date.now();s.defer=true;document.body.appendChild(s);"></script>
 </body>
 </html>

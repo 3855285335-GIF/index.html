@@ -942,7 +942,7 @@ function prefetchFrames(c) {   // 结果一出来，先替前 8 个结果问好�
 }
 function openPage(u, t) {   // 聊天里点的链接也在这里打开（不跳出 App）
   build(); loadPrefs(); loadCfg();
-  if (!W.on) { W.on = true; root.classList.add('on'); document.body.classList.add('ws-open'); }
+  if (!W.on) { W.on = true; root.classList.add('on'); document.body.classList.add('ws-open'); if (!W.stack.length) { W.stack.push({ v: 'home', d: {} }); try { history.pushState({ ws: 1 }, '', location.href); } catch (e) {} } }
   const cur0 = curTab();
   if (cur0 && (cur0.u || cur0.q)) newTab({}); else if (cur0) cur0.tm = Date.now();   // 聊天里点的链接开在新窗口里（当前窗口是空的就直接用）
   openUrl(u, t);
@@ -1325,6 +1325,7 @@ function showOrig(t) {
   trBar(t);
 }
 async function startTr(t) {
+  try { findClear(); } catch (e) {}
   const d = t.d, tr = d.tr; if (!tr || !tr.units) return;
   tr.on = true; tr.started = true; tr.err = null; tr.failed = 0; tr.why = [];
   const account = accountRevision, gen = tr.gen, pending = tr.units.filter(u => !applyUnit(u));   // 手机里记着的先直接换上
@@ -1659,6 +1660,7 @@ function ttsStop() {
   paintTts();
 }
 function ttsStart(t) {
+  try { if (window.ChatterMusic) window.ChatterMusic.pause(); } catch (e) {}
   if (!ttsOk()) { B.toast('这台手机的浏览器不支持朗读'); return; }
   const art = R('read').querySelector('.ws-art'); if (!art || !t.d.art) { B.toast('文章还没打开'); return; }
   const els = Array.from(art.querySelectorAll('h1, .ws-body p, .ws-body li, .ws-body h2, .ws-body h3, .ws-body h4, .ws-body blockquote, .ws-body pre, .ws-body figcaption, .ws-body td, .ws-body dd'))
@@ -1795,7 +1797,6 @@ function onClick(e) {
     case 'clear': { const f = el.closest('.ws-field'), inp = f.querySelector('input'); inp.value = ''; f.classList.remove('has'); inp.focus(); break; }
     case 'type': {
       W.type = el.dataset.t; renderHome();
-      const q = V('home').querySelector('input').value.trim(); if (q) search(q, W.type);
       break;
     }
     case 'tab': if (c && (c.type !== el.dataset.t || el.dataset.t === 'deep')) { W.type = el.dataset.t; search(c.q, W.type, '', c.from); } break;
