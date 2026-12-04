@@ -8334,6 +8334,33 @@ window.getChatterNavigation = function (sender) {
   };
 };
 
+let _groupMsgsFn = null;
+function syncSendReady() { const b = $('btn-send'), i = $('chat-input'); if (b && i) b.classList.toggle('ready', !!i.value.trim()); }
+function openTextZoom(txt) {
+  const z = $('text-zoom'), t = $('tz-text'); if (!z || !t) return;
+  t.textContent = txt || ''; z.classList.add('active'); z.setAttribute('aria-hidden', 'false');
+}
+function closeTextZoom() {
+  const z = $('text-zoom'); if (!z) return;
+  z.classList.remove('active'); z.setAttribute('aria-hidden', 'true');
+}
+let _acctSvcOk = false, _acctProbeAt = 0;
+function probeAccountService(force) {
+  if (_acctSvcOk) return;
+  if (!force && now() - _acctProbeAt < 8000) return;
+  _acctProbeAt = now();
+  fetch(API_URL + '/functions/v1/chatter-account', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', apikey: SUPABASE_KEY },
+    body: JSON.stringify({ op: 'ping' })
+  }).then(r => r.ok ? r.json() : null).then(j => {
+    if (j && j.ok) {
+      _acctSvcOk = true;
+      ['btn-forgot', 'btn-recovery', 'btn-delete-acc'].forEach(id => { const el = $(id); if (el) el.style.display = ''; });
+    }
+  }).catch(() => {});
+}
+window.addEventListener('online', () => probeAccountService(false));
 function bindUI() {
   /* 登录 / 注册 */
   $('tab-login').onclick = () => { $('tab-login').classList.add('active'); $('tab-register').classList.remove('active'); $('login-form').style.display = ''; $('register-form').style.display = 'none'; msgAuth(''); };
@@ -9213,34 +9240,7 @@ if ($('auth-install')) { $('auth-install').onclick = function () { showA2HS(fals
 if ($('btn-exp')) $('btn-exp').onclick = exportSettingsCode;
 if ($('btn-imp')) $('btn-imp').onclick = importSettingsCode;
 if ($('btn-forgot')) $('btn-forgot').onclick = openForgotPassword;
-/* ================= 账号服务探测 & 新号三步引导 ================= */
-function syncSendReady() { const b = $('btn-send'), i = $('chat-input'); if (b && i) b.classList.toggle('ready', !!i.value.trim()); }
-function openTextZoom(txt) {
-  const z = $('text-zoom'), t = $('tz-text'); if (!z || !t) return;
-  t.textContent = txt || ''; z.classList.add('active'); z.setAttribute('aria-hidden', 'false');
-}
-function closeTextZoom() {
-  const z = $('text-zoom'); if (!z) return;
-  z.classList.remove('active'); z.setAttribute('aria-hidden', 'true');
-}
-let _acctSvcOk = false, _acctProbeAt = 0;
-function probeAccountService(force) {
-  if (_acctSvcOk) return;
-  if (!force && now() - _acctProbeAt < 8000) return;
-  _acctProbeAt = now();
-  fetch(API_URL + '/functions/v1/chatter-account', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', apikey: SUPABASE_KEY },
-    body: JSON.stringify({ op: 'ping' })
-  }).then(r => r.ok ? r.json() : null).then(j => {
-    if (j && j.ok) {
-      _acctSvcOk = true;
-      ['btn-forgot', 'btn-recovery', 'btn-delete-acc'].forEach(id => { const el = $(id); if (el) el.style.display = ''; });
-    }
-  }).catch(() => {});
-}
 probeAccountService(true);
-window.addEventListener('online', () => probeAccountService(false));
 try {
   if (sessionStorage.getItem('ch2deleted') === '1') {
     sessionStorage.removeItem('ch2deleted');
@@ -9248,8 +9248,7 @@ try {
   }
 } catch (e) {}
 
-/* ================= 20261204j 体验舒适度 + 隐私防窥 + 「今天去哪」 ================= */
-let _groupMsgsFn = null;
+/* ================= 20261204k 体验舒适度 + 隐私防窥 + 「今天去哪」 ================= */
 (function initComfortAndWhere() {
   const setBtnVal = (id, title, val) => {
     const b = $(id); if (!b) return;
