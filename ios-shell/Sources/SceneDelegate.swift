@@ -14,9 +14,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = BrowserController()
         self.window = window
         let center = NotificationCenter.default
-        center.addObserver(self, selector: #selector(cover),
+        center.addObserver(self, selector: #selector(applicationWillResign(_:)),
                            name: UIApplication.willResignActiveNotification, object: nil)
-        center.addObserver(self, selector: #selector(appBecameActive),
+        center.addObserver(self, selector: #selector(applicationBecameActive(_:)),
                            name: UIApplication.didBecomeActiveNotification, object: nil)
         window.makeKeyAndVisible()
     }
@@ -25,9 +25,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func sceneDidEnterBackground(_ scene: UIScene) { cover() }
     func sceneDidBecomeActive(_ scene: UIScene) { uncover() }
 
-    @objc private func cover() { (window as? PrivacyWindow)?.coverImmediately() }
+    private func cover() { (window as? PrivacyWindow)?.coverImmediately() }
 
-    @objc private func appBecameActive() {
+    @objc private func applicationWillResign(_ notification: Notification) { cover() }
+
+    @objc private func applicationBecameActive(_ notification: Notification) {
         if window?.windowScene?.activationState == .foregroundActive { uncover() }
     }
 
@@ -44,6 +46,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 final class PrivacyWindow: UIWindow {
     private var shield: UIVisualEffectView?
     private var fading = false
+    private var coverGeneration: UInt = 0
 
     override func didAddSubview(_ subview: UIView) {
         super.didAddSubview(subview)
@@ -51,6 +54,7 @@ final class PrivacyWindow: UIWindow {
     }
 
     func coverImmediately() {
+        coverGeneration &+= 1
         if let shield {
             fading = false
             shield.layer.removeAllAnimations()
@@ -81,8 +85,9 @@ final class PrivacyWindow: UIWindow {
     func uncover() {
         guard let shield, !fading else { return }
         fading = true
+        let generation = coverGeneration
         UIView.animate(withDuration: 0.15, animations: { shield.alpha = 0 }) { finished in
-            guard finished, self.fading, self.shield === shield else { return }
+            guard finished, self.coverGeneration == generation, self.fading, self.shield === shield else { return }
             self.fading = false
             self.shield = nil
             shield.removeFromSuperview()
