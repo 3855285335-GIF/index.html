@@ -363,7 +363,8 @@
     if (lateSvc) lateSvc.then((g) => { if (g && typeof g === 'object') LSset('ch2navSvc', g); });   // 晚到的配置存起来，下次打开用
   }
   V.onMoveEnd(() => { const c = V.center(); LSset(VKEY, [+c.lat.toFixed(5), +c.lon.toFixed(5), V.zoom()]); });
-  $('layer').onclick = () => { kind = kind === 'sat' ? 'street' : 'sat'; LSset('ch2navLayer', kind); V.setBase(kind); };
+  $('layer').onclick = () => { kind = kind === 'sat' ? 'street' : 'sat'; LSset('ch2navLayer', kind); V.setBase(kind); $('layer').classList.toggle('on', kind === 'sat'); };
+  $('layer').classList.toggle('on', kind === 'sat');
   // 路况（只有高德有）：记在手机里，下次打开还是开着
   let trafficOn = V.kind === 'amap' && LSget('ch2navTraffic', false) === true;
   function paintTraffic() { const b = $('traffic'); b.hidden = V.kind !== 'amap'; b.classList.toggle('on', trafficOn); b.setAttribute('aria-pressed', String(trafficOn)); b.setAttribute('aria-label', trafficOn ? '关掉实时路况' : '显示实时路况'); }
@@ -542,6 +543,8 @@
     const h = $('sheet').getBoundingClientRect().height;
     document.documentElement.style.setProperty('--sheet-h', Math.round(h) + 'px');
   }
+  const _grip = document.querySelector('#sheet .grip');
+  if (_grip) _grip.onclick = () => { $('sheet').classList.toggle('sheet-peek'); setTimeout(sheetSize, 240); };
   if (window.ResizeObserver) new ResizeObserver(sheetSize).observe($('sheet'));
   addEventListener('resize', sheetSize);
 
@@ -562,7 +565,7 @@
   function renderHome() {
     const r = recentGet();
     $('recent').innerHTML = r.length ? '<div class="v-head"><p class="sec-t">最近去过</p><button class="bare" id="recent-clear">清除</button></div>' + r.map((p, i) => rowHTML(p, i, 'data-recent')).join('') : '<p class="note">搜地点，或者长按地图选一个点。</p>';
-    $('credit-home').innerHTML = '<button class="bare" data-act="check">地图服务检查</button>';
+    $('credit-home').innerHTML = '';
     renderTrip();
   }
   $('recent').onclick = (e) => {

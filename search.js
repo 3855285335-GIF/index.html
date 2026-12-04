@@ -49,7 +49,7 @@ const I = {
 const TYPES = [['web', '网页'], ['images', '图片'], ['videos', '视频'], ['news', '新闻'], ['deep', '深挖']];
 const TBS = [['', '时间不限'], ['day', '一天内'], ['week', '一周内'], ['month', '一个月内'], ['year', '一年内']];
 const SIZES = [16, 18, 20, 22];
-const MONO = ['var(--accent)', 'var(--ok)', 'var(--accent2)', '#e39a2d', '#3a8ee6'];
+const MONO = ['var(--accent)', 'var(--ok)', 'var(--accent2)', '#c47b14', '#3a8ee6'];
 const monoColor = h => { let n = 0; for (let i = 0; i < h.length; i++) n = (n * 31 + h.charCodeAt(i)) >>> 0; return MONO[n % MONO.length]; };
 const monoChar = h => { const s = h.replace(/^(m|mobile|zh|en|news|blog)\./, ''); return (s[0] || '?').toUpperCase(); };
 
@@ -164,7 +164,7 @@ function addHist(q) { if (P && P.noHist) return; LSs(uidKey('ch2wsHist'), [q].co
 
 /* ---------- 样式 ---------- */
 const CSS = `
-.ws{position:fixed;inset:0;z-index:60;display:none;background:var(--bg);color:var(--ink);font-family:var(--font)}
+.ws{position:fixed;left:0;right:0;top:var(--vvt,0px);height:var(--vvh,100dvh);z-index:60;display:none;background:var(--bg);color:var(--ink);font-family:var(--font)}
 .ws.on{display:block}
 .ws.on.gone{display:none}
 .ws a[href]{-webkit-touch-callout:none}
@@ -185,7 +185,7 @@ const CSS = `
 .ws-field.has .ws-micb{display:none}
 .ws-field.listen .ws-micb{color:var(--danger);animation:wsPulse 1s ease-in-out infinite}
 .ws-tabn{min-width:22px;height:22px;padding:0 4px;border:1.8px solid currentColor;border-radius:7px;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;line-height:1}
-.ws-wnav{display:flex;justify-content:space-around;align-items:center;padding:4px 6px calc(4px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line);flex-shrink:0}
+.ws-wnav{display:flex;justify-content:center;gap:clamp(6px,4vw,44px);align-items:center;padding:4px 6px calc(4px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line);flex-shrink:0}
 .ws-wnav button{width:54px;height:44px;border-radius:14px;padding:0;background:transparent;color:var(--ink);display:flex;align-items:center;justify-content:center}
 .ws-wnav button:disabled{opacity:.3}
 .ws-urlb svg{vertical-align:-2px;margin-right:4px}
@@ -196,8 +196,11 @@ const CSS = `
 .ws-tc:active{background:var(--surface2)}
 .ws-tc b{font-size:14px;font-weight:600;line-height:1.35;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;word-break:break-all}
 .ws-tc small{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:auto}
-.ws-tc .ws-x{position:absolute;right:4px;top:4px;width:30px;height:30px}
-.ws-tbar{display:flex;gap:10px;padding:8px 14px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--surface);flex-shrink:0}
+.ws-x{width:40px;height:40px;padding:0;border-radius:12px;background:transparent;color:var(--muted);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.ws-tc .ws-mono{width:32px;height:32px;border-radius:10px;background:var(--surface2);display:inline-flex;align-items:center;justify-content:center;font-size:14px;font-weight:700}
+.ws-tc .ws-x{position:absolute;right:4px;top:4px}
+.ws-tbar{display:flex;justify-content:center;gap:10px;padding:8px 14px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--surface);flex-shrink:0}
+.ws-tbar .ws-btn{max-width:420px}
 .ws-tbar .ws-btn{flex:1;margin:0}
 .ws-sc{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 .ws-pad{padding:0 16px calc(28px + env(safe-area-inset-bottom))}
@@ -216,13 +219,15 @@ const CSS = `
 .ws-row .ws-tx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ws-row .ws-sub{display:block;font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px}
 .ws-row .ws-x{width:36px;height:36px;padding:0;border-radius:12px;background:transparent;color:var(--muted);display:flex;align-items:center;justify-content:center;flex-shrink:0}
-.ws-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px 6px}
+.ws-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 8px}
+@media (min-width:600px){.ws-grid{grid-template-columns:repeat(5,minmax(0,1fr))}}
 .ws-tile{display:flex;flex-direction:column;align-items:center;gap:7px;background:transparent;padding:0;color:var(--ink);min-width:0}
 .ws-tile .ws-mono{width:54px;height:54px;border-radius:17px;background:var(--surface);box-shadow:var(--shadow);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:19px}
 .ws-tile .ws-mono.add{background:transparent;box-shadow:none;border:1.5px dashed var(--muted);color:var(--muted)}
 .ws-tile span:last-child{font-size:12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ws-hint{font-size:12.5px;color:var(--muted);margin:10px 4px 0;line-height:1.5}
-.ws-tabs{display:flex;gap:2px;padding:0 12px;border-bottom:1px solid var(--line);flex-shrink:0}
+.ws-tabs{display:flex;gap:2px;padding:0 12px;border-bottom:1px solid var(--line);flex-shrink:0;overflow-x:auto;scrollbar-width:none}
+.ws-tabs::-webkit-scrollbar{display:none}
 .ws-tab{height:42px;padding:0 10px;font-size:15px;color:var(--muted);background:transparent;border-radius:0;flex-shrink:0}
 .ws-srcb{margin-left:auto;align-self:center;height:30px;padding:0 6px 0 10px;border-radius:15px;background:var(--surface2);color:var(--muted);font-size:12.5px;display:flex;align-items:center;gap:2px;flex-shrink:0;white-space:nowrap}
 .ws-tab.on{color:var(--accent);font-weight:700;box-shadow:inset 0 -3px 0 var(--accent)}
@@ -234,7 +239,7 @@ const CSS = `
 .ws-rt .h{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .ws-tag{height:22px;padding:0 8px;border-radius:11px;font-size:11.5px;display:inline-flex;align-items:center;flex-shrink:0;background:color-mix(in srgb,var(--accent) 13%,transparent);color:var(--accent)}
 .ws-tag.g{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}
-.ws-more{margin-left:auto;width:32px;height:28px;padding:0;border-radius:10px;background:transparent;color:var(--muted);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.ws-more{margin-left:auto;margin-right:-8px;width:40px;height:40px;padding:0;border-radius:12px;background:transparent;color:var(--muted);display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .ws-r a.t{font-size:16.5px;font-weight:600;color:var(--accent);line-height:1.4;text-decoration:none;word-break:break-word}
 .ws-r .s{font-size:13.5px;color:var(--muted);line-height:1.55;word-break:break-word}
 .ws-r .f{font-size:12px;color:var(--muted)}
@@ -281,7 +286,7 @@ const CSS = `
 .ws-wbar{gap:0}
 .ws-web{flex:1;min-height:0;position:relative;background:var(--bg);display:flex;flex-direction:column;overflow:hidden}
 .ws-web>.ws-sc{flex:1}
-.ws-web iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff;transform-origin:0 0}
+.ws-web iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg);transform-origin:0 0}
 .ws-web.wide{overflow:auto;-webkit-overflow-scrolling:touch}
 .ws-web.wide iframe{width:980px;right:auto}
 .ws-wload{position:absolute;inset:0;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:var(--muted);font-size:14px;background:var(--bg);padding:0 24px;text-align:center}
@@ -295,7 +300,7 @@ const CSS = `
 .ws-wtip[hidden]{display:none}
 .ws-wtip span{flex:1;min-width:0}
 .ws-wtip .ws-chip{height:32px;font-size:13px;flex-shrink:0}
-.ws-art{padding:12px 24px 40px;line-height:1.85;word-break:break-word}
+.ws-art{max-width:660px;margin:0 auto;padding:16px 20px 56px;line-height:1.85;word-break:break-word}
 .ws-art h1{font-size:1.4em;line-height:1.4;margin:6px 0 10px}
 .ws-art .meta{font-size:13px;color:var(--muted);margin-bottom:18px;line-height:1.5}
 .ws-body h2,.ws-body h3,.ws-body h4{line-height:1.45;margin:1.4em 0 .6em}
@@ -305,7 +310,7 @@ const CSS = `
 .ws-body figure{margin:14px 0}
 .ws-body figcaption{font-size:.8em;color:var(--muted);text-align:center;line-height:1.5}
 .ws-body a{color:var(--accent);text-decoration:none}
-.ws-body blockquote{margin:1em 0;padding:10px 14px;background:var(--surface2);border-radius:12px}
+.ws-body blockquote{margin:1em 0;padding:10px 14px;background:var(--surface2);border-left:3px solid var(--accent);border-radius:0 12px 12px 0}
 .ws-body pre{overflow-x:auto;background:var(--surface2);padding:12px;border-radius:12px;font-size:.82em;line-height:1.55}
 .ws-body code{font-size:.9em}
 .ws-body table{display:block;overflow-x:auto;border-collapse:collapse;font-size:.88em;margin:1em 0}
@@ -315,7 +320,8 @@ const CSS = `
 .ws-lead{width:100%;border-radius:18px;margin:0 0 18px;display:block;background:var(--surface2)}
 .ws-from{font-size:12.5px;color:var(--muted);margin-top:24px}
 .ws-from a{color:var(--muted)}
-.ws-tool{display:flex;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line);flex-shrink:0}
+.ws-tool{display:flex;justify-content:center;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line);flex-shrink:0}
+.ws-tool button{max-width:140px}
 .ws-tool button{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10.5px;white-space:nowrap;color:var(--ink);background:transparent;min-height:48px;justify-content:center;border-radius:12px;padding:4px}
 .ws-tool button.on{color:var(--accent)}
 .ws-tool button[hidden]{display:none}
@@ -323,7 +329,11 @@ const CSS = `
 .ws-big img{max-width:100%;max-height:100%;object-fit:contain;border-radius:6px}
 .ws-big p{color:var(--muted);font-size:14px}
 .ws-dkb{display:flex;gap:10px;padding:10px 16px calc(12px + env(safe-area-inset-bottom))}
+.ws-dkb{max-width:760px;width:100%;margin:0 auto}
 .ws-dkb button{flex:1;height:44px;border-radius:14px;background:var(--surface);color:var(--ink);font-size:14px;box-shadow:var(--shadow)}
+.ws-v.dk{background:#0d0c14;color:#f1eefb}
+.ws-v.dk .ws-ib,.ws-v.dk .ws-site,.ws-v.dk .ws-dkt{color:#f1eefb}
+.ws-v.dk .ws-dkb button{background:rgba(255,255,255,.14);color:#fff;box-shadow:none}
 .ws-dkt{padding:0 16px 6px;font-size:14px;line-height:1.5;color:var(--ink)}
 .ws-dkt small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
 .ws-player{width:100%;aspect-ratio:16/9;background:#000;border:0;display:block}
@@ -345,8 +355,8 @@ const CSS = `
 .ws-arch span{flex:1;min-width:150px}
 .ws-arch button{height:30px;padding:0 10px;border-radius:10px;background:var(--surface);color:var(--accent);font-size:12.5px}
 .ws-vd .th .pl{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted)}
-.ws-warn{display:flex;flex-direction:column;gap:8px;margin:4px 0 16px;padding:12px 14px;border-radius:14px;background:color-mix(in srgb,#e3502d 13%,transparent);font-size:13.5px;line-height:1.6;text-align:left}
-.ws-warn b{color:#d4421f}
+.ws-warn{display:flex;flex-direction:column;gap:8px;margin:4px 0 16px;padding:12px 14px;border-radius:14px;background:color-mix(in srgb,var(--danger) 14%,transparent);font-size:13.5px;line-height:1.6;text-align:left}
+.ws-warn b,.ws-err p.warn{color:var(--danger);font-weight:600}
 .ws-warn button{align-self:flex-start;height:32px;padding:0 12px;border-radius:10px;background:var(--surface);color:var(--accent);font-size:13px}
 .ws-jump{margin:4px 0 14px;padding:10px 12px;border-radius:14px;background:var(--surface2);font-size:13px;line-height:1.55;color:var(--muted);text-align:left}
 .ws-trb{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0 14px;padding:9px 10px 9px 12px;border-radius:14px;background:color-mix(in srgb,var(--ok) 13%,transparent);font-size:13px;line-height:1.5}
@@ -369,7 +379,7 @@ const CSS = `
 .ws-quick button svg{color:var(--accent);flex-shrink:0}
 .ws-quick b{margin-left:auto;font-weight:500;color:var(--muted);font-size:13px}
 .ws-sec .ws-secb{display:flex;gap:14px}
-.ws-sug{position:absolute;left:12px;right:12px;top:calc(64px + env(safe-area-inset-top));z-index:6;max-width:736px;margin:0 auto;background:var(--surface);border-radius:18px;box-shadow:0 14px 36px rgba(0,0,0,.2);overflow-y:auto;max-height:min(60vh,430px)}
+.ws-sug{position:absolute;left:12px;right:12px;top:calc(64px + env(safe-area-inset-top));z-index:6;max-width:736px;margin:0 auto;background:var(--surface);border-radius:18px;box-shadow:0 14px 36px rgba(0,0,0,.2);overflow-y:auto;max-height:min(calc(var(--vvh,100dvh) - 86px - env(safe-area-inset-top)),420px)}
 .ws-sug[hidden]{display:none}
 .ws-sug .ws-row{cursor:pointer}
 .ws-sug .ws-row>svg{color:var(--accent)}
@@ -381,7 +391,7 @@ const CSS = `
 .ws-note2{margin:6px 0 12px;padding:10px 12px;border-radius:14px;background:var(--surface2);font-size:13px;color:var(--muted);line-height:1.55}
 .ws-ttl{color:var(--ink)!important;font-size:16px!important;font-weight:600}
 .ws-barb{height:34px;padding:0 10px;border-radius:12px;background:transparent;color:var(--accent);font-size:14px;flex-shrink:0}
-.ws-urlb{background:transparent;padding:6px 4px;border-radius:10px;min-width:0;height:auto;box-shadow:none}
+.ws-urlb{background:var(--surface);border:1px solid var(--line);padding:0 14px;border-radius:19px;min-width:0;height:36px;line-height:36px;box-shadow:var(--shadow);margin:0 6px}
 .ws-find{display:flex;align-items:center;gap:4px;padding:0 10px 8px;flex-shrink:0}
 .ws-find[hidden]{display:none}
 .ws-find input::-webkit-search-cancel-button,.ws-fl input::-webkit-search-cancel-button{display:none}
@@ -431,11 +441,11 @@ function build() {
       '<button type="button" data-act="web-reload" aria-label="刷新">' + ico(I.reload) + '</button><button type="button" data-act="tabs" aria-label="窗口"><span class="ws-tabn">1</span></button><button type="button" data-act="web-more" aria-label="更多">' + ico(I.more) + '</button></div></section>' +
     '<section class="ws-v" data-v="tabs"><div class="ws-bar ws-in"><button type="button" class="ws-ib" data-act="back" aria-label="返回">' + ico(I.back) + '</button><span class="ws-site ws-ttl">窗口</span><button type="button" class="ws-barb" data-act="tabs-closeall">全部关掉</button></div>' +
       '<div class="ws-sc"><div class="ws-pad ws-in" data-r="tablist"></div></div><div class="ws-tbar"><button type="button" class="ws-btn pri" data-act="tab-new">' + ico(I.plus, 18) + ' 新窗口</button></div></section>' +
-    '<section class="ws-v" data-v="favs"><div class="ws-bar ws-in"><button type="button" class="ws-ib" data-act="back" aria-label="返回">' + ico(I.back) + '</button><span class="ws-site ws-ttl">收藏</span><span style="width:50px"></span></div><div class="ws-fl ws-in"><input type="search" data-filter="favs" enterkeyhint="search" autocomplete="off" placeholder="在收藏里找" aria-label="在收藏里找"></div><div class="ws-sc"><div class="ws-pad ws-in" data-r="favs"></div></div></section>' +
+    '<section class="ws-v" data-v="favs"><div class="ws-bar ws-in"><button type="button" class="ws-ib" data-act="back" aria-label="返回">' + ico(I.back) + '</button><span class="ws-site ws-ttl">收藏</span><span style="width:44px"></span></div><div class="ws-fl ws-in"><input type="search" data-filter="favs" enterkeyhint="search" autocomplete="off" placeholder="在收藏里找" aria-label="在收藏里找"></div><div class="ws-sc"><div class="ws-pad ws-in" data-r="favs"></div></div></section>' +
     '<section class="ws-v" data-v="hist"><div class="ws-bar ws-in"><button type="button" class="ws-ib" data-act="back" aria-label="返回">' + ico(I.back) + '</button><span class="ws-site ws-ttl">浏览记录</span><button type="button" class="ws-barb" data-act="seen-wipe">清空</button></div><div class="ws-fl ws-in"><input type="search" data-filter="hist" enterkeyhint="search" autocomplete="off" placeholder="在浏览记录里找" aria-label="在浏览记录里找"></div><div class="ws-sc"><div class="ws-pad ws-in" data-r="hist"></div></div></section>' +
-    '<section class="ws-v" data-v="rules"><div class="ws-bar ws-in"><button type="button" class="ws-ib" data-act="back" aria-label="返回">' + ico(I.back) + '</button><span class="ws-site" style="color:var(--ink);font-size:16px;font-weight:600">搜索规则</span><span style="width:50px"></span></div><div class="ws-sc"><div class="ws-pad ws-in ws-rules" data-r="rules"></div></div></section>' +
-    '<section class="ws-v dk" data-v="img"><div class="ws-bar"><button type="button" class="ws-ib" data-act="back" aria-label="返回">' + ico(I.back) + '</button><span class="ws-site" data-r="isite"></span><span style="width:50px"></span></div><div class="ws-big" data-r="ibig"></div><div class="ws-dkt" data-r="itxt"></div><div class="ws-dkb"><button type="button" data-act="img-page">打开来源网页</button><button type="button" data-act="img-raw">在浏览器看原图</button></div></section>' +
-    '<section class="ws-v dk" data-v="vid"><div class="ws-bar"><button type="button" class="ws-ib" data-act="back" aria-label="返回">' + ico(I.back) + '</button><span class="ws-site" data-r="vsite"></span><span style="width:50px"></span></div><div class="ws-big" style="align-items:flex-start;padding:0" data-r="vbox"></div><div class="ws-dkb"><button type="button" data-act="vid-out">在浏览器打开</button><button type="button" data-act="vid-send">发给好友</button></div></section>';
+    '<section class="ws-v" data-v="rules"><div class="ws-bar ws-in"><button type="button" class="ws-ib" data-act="back" aria-label="返回">' + ico(I.back) + '</button><span class="ws-site" style="color:var(--ink);font-size:16px;font-weight:600">搜索规则</span><span style="width:44px"></span></div><div class="ws-sc"><div class="ws-pad ws-in ws-rules" data-r="rules"></div></div></section>' +
+    '<section class="ws-v dk" data-v="img"><div class="ws-bar"><button type="button" class="ws-ib" data-act="back" aria-label="返回">' + ico(I.back) + '</button><span class="ws-site" data-r="isite"></span><span style="width:44px"></span></div><div class="ws-big" data-r="ibig"></div><div class="ws-dkt" data-r="itxt"></div><div class="ws-dkb"><button type="button" data-act="img-page">打开来源网页</button><button type="button" data-act="img-raw">在浏览器看原图</button></div></section>' +
+    '<section class="ws-v dk" data-v="vid"><div class="ws-bar"><button type="button" class="ws-ib" data-act="back" aria-label="返回">' + ico(I.back) + '</button><span class="ws-site" data-r="vsite"></span><span style="width:44px"></span></div><div class="ws-big" style="align-items:flex-start;padding:0" data-r="vbox"></div><div class="ws-dkb"><button type="button" data-act="vid-out">在浏览器打开</button><button type="button" data-act="vid-send">发给好友</button></div></section>';
   (document.querySelector('.app-container') || document.body).appendChild(root);
   root.addEventListener('click', onClick);
   window.addEventListener('resize', () => { if (W.on) fitDesk(); });
@@ -553,7 +563,8 @@ function renderHome() {
   const pins = (P.pin || []).slice(0, 8);
   const often = oftenSites().filter(x => !pins.some(d => hit('https://' + x.h + '/', [d]))).slice(0, Math.max(0, 8 - pins.length));
   const tile = (act, d, hs) => '<button type="button" class="ws-tile" data-act="' + act + '" data-d="' + esc(d) + '"><span class="ws-mono" style="color:' + monoColor(hs) + '">' + esc(monoChar(hs)) + '</span><span>' + esc(hs.replace(/\.(com|org|net|cn|io)$/, '')) + '</span></button>';
-  if (pins.length || often.length) h += '<div class="ws-grid">' + pins.map(d => tile('pin-go', d, d.split('/')[0])).join('') + often.map(x => tile('often-go', x.h, x.h)).join('') + '</div>';
+  const addTile = '<button type="button" class="ws-tile" data-act="pin-add"><span class="ws-mono add">＋</span><span>置顶网站</span></button>';
+  h += '<div class="ws-grid">' + pins.slice(0, 7).map(d => tile('pin-go', d, d.split('/')[0])).join('') + often.slice(0, Math.max(0, 7 - pins.length)).map(x => tile('often-go', x.h, x.h)).join('') + addTile + '</div>';
   const hs = hist().slice(0, 8);
   if (hs.length) {
     h += '<div class="ws-sec">最近搜过<button type="button" data-act="hist-clear">清空</button></div><div class="ws-card">';

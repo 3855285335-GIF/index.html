@@ -4,11 +4,32 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <script>
+  (function(){
+    try{
+      var t=(localStorage.getItem('ch2theme')||'').replace(/^"|"$/g,'');
+      var dark=t==='dark'||(t!=='light'&&matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);
+      var r=document.documentElement;
+      if(dark){
+        r.dataset.dark='1';
+        r.style.setProperty('--paper','#12101c');
+        r.style.setProperty('--surface','#1c1a2b');
+        r.style.setProperty('--ink','#f1eefb');
+        r.style.setProperty('--accent','#8b7cf6');
+      }else{
+        r.style.setProperty('--paper','#f6f3ee');
+        r.style.setProperty('--surface','#fffdfa');
+        r.style.setProperty('--accent','#6c5ce7');
+      }
+    }catch(e){}
+  })();
+  </script>
+  <style>#check-raw{background:var(--paper)!important;color:var(--ink)}#sheet,.over-box{transition:transform .2s ease,opacity .18s ease}</style>
   <title>导航 · Chatter</title>
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
-  <link rel="stylesheet" href="navigation.css?v=20261204f" />
+  <link rel="stylesheet" href="navigation.css?v=20261204i" />
   <script defer src="vendor/leaflet/leaflet.js"></script>
-  <script defer src="navigation.js?v=20261204f"></script>
+  <script defer src="navigation.js?v=20261204i"></script>
 </head>
 <body>
   <div id="map" aria-label="地图"></div>
@@ -77,7 +98,7 @@
       <div class="v-head"><b id="check-title">地图服务检查</b><button class="bare" id="check-close">关闭</button></div>
       <ul id="check-list"></ul>
       <p id="check-tip" class="note"></p>
-      <div id="check-raw-wrap" hidden><p class="note">天地图返回的原文（截图发给 AI 就能知道原因）：</p><iframe id="check-raw" title="天地图返回的原文" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+      <div id="check-raw-wrap" hidden><p class="note">服务返回的原始信息（排查故障时可截图反馈）：</p><iframe id="check-raw" title="服务返回的原始信息" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
       <div class="acts"><button id="check-again">重新检查</button><button id="check-show" hidden>看天地图返回的原文</button></div>
     </div>
   </div>

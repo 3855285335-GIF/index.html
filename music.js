@@ -121,12 +121,12 @@ const CSS = `
 .mu.on{display:block}
 .mu a[href]{-webkit-touch-callout:none}
 .mu-v{position:absolute;inset:0;display:none;flex-direction:column;background:var(--bg)}
-.mu-v.on{display:flex}
+.mu-v.on{display:flex;animation:fadein .16s ease}
 .mu-in{width:100%;max-width:760px;margin:0 auto}
-.mu-bar{display:flex;align-items:center;gap:6px;padding:10px 12px 8px;padding-top:calc(10px + env(safe-area-inset-top));flex-shrink:0}
+.mu-bar{display:flex;align-items:center;gap:6px;padding:10px max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left));padding-top:calc(10px + env(safe-area-inset-top));flex-shrink:0;background:var(--glass);backdrop-filter:blur(16px) saturate(1.3);-webkit-backdrop-filter:blur(16px) saturate(1.3);border-bottom:1px solid var(--line);position:relative;z-index:64;max-width:none!important;margin:0!important}
 .mu-ib{width:44px;height:44px;border-radius:14px;padding:0;background:transparent;color:var(--ink);display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .mu-ib:active,.mu-chip:active,.mu-btn:active{opacity:.55}
-.mu-field{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:46px;padding:0 6px 0 14px;background:var(--surface);border-radius:16px;box-shadow:var(--shadow);margin:0}
+.mu-field{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:46px;padding:0 6px 0 14px;background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);margin:0}
 .mu-field>svg{color:var(--accent);flex-shrink:0}
 .mu-field input{flex:1;min-width:0;border:0;padding:0;height:44px;background:transparent;box-shadow:none;border-radius:0;font-size:16px;color:var(--ink)}
 .mu-field input:focus{box-shadow:none;border:0}
@@ -135,21 +135,22 @@ const CSS = `
 .mu-field.has .mu-clr{display:flex}
 .mu-ttl{flex:1;min-width:0;font-size:16px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center}
 .mu-sc{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
-.mu-chips{display:flex;gap:8px;overflow-x:auto;padding:4px 12px 10px;scrollbar-width:none;flex-shrink:0}
+.mu-chips{display:flex;gap:8px;overflow-x:auto;padding:8px 12px 10px;scrollbar-width:none;flex-shrink:0;-webkit-mask-image:linear-gradient(90deg,transparent,#000 10px,#000 calc(100% - 10px),transparent);mask-image:linear-gradient(90deg,transparent,#000 10px,#000 calc(100% - 10px),transparent)}
 .mu-chips::-webkit-scrollbar{display:none}
-.mu-chip{flex-shrink:0;height:34px;padding:0 14px;border-radius:17px;background:var(--surface);color:var(--ink);font-size:14px;box-shadow:var(--shadow)}
-.mu-chip.act{background:var(--accent);color:#fff}
+.mu-chip{flex-shrink:0;height:34px;padding:0 14px;border-radius:17px;background:var(--surface);border:1px solid var(--line);color:var(--ink);font-size:14px;box-shadow:var(--shadow)}
+.mu-chip.act{background:var(--accent);border-color:var(--accent);color:#fff}
 .mu-quick{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:2px 12px 4px}
-.mu-quick button{display:flex;align-items:center;gap:8px;height:48px;padding:0 14px;border-radius:16px;background:var(--surface);box-shadow:var(--shadow);color:var(--ink);font-size:15px;min-width:0}
+.mu-quick button{display:flex;align-items:center;gap:8px;height:48px;padding:0 14px;border-radius:16px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);color:var(--ink);font-size:15px;min-width:0}
 .mu-quick button svg{color:var(--accent);flex-shrink:0}
 .mu-quick b{margin-left:auto;font-weight:500;color:var(--muted);font-size:13px}
 .mu-sec{display:flex;align-items:center;justify-content:space-between;padding:16px 16px 8px;font-size:13px;color:var(--muted)}
 .mu-sec button{background:transparent;color:var(--accent);font-size:13px;padding:2px 4px}
-.mu-list{margin:0 12px;background:var(--surface);border-radius:18px;box-shadow:var(--shadow);overflow:hidden}
-.mu-row{display:flex;align-items:center;gap:12px;padding:9px 6px 9px 10px;cursor:pointer;border-bottom:1px solid var(--line)}
-.mu-row:last-child{border-bottom:0}
+.mu-list{margin:0 12px;background:var(--surface);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);overflow:hidden}
+.mu-row{position:relative;display:flex;align-items:center;gap:12px;padding:10px 8px 10px 12px;cursor:pointer}
+.mu-row+.mu-row::before{content:"";position:absolute;left:70px;right:12px;top:0;height:1px;background:var(--line)}
 .mu-row:active{background:var(--surface2)}
-.mu-row.cur .mu-rt{color:var(--accent)}
+.mu-row.cur{background:color-mix(in srgb,var(--accent) 9%,transparent)}
+.mu-row.cur .mu-rt{color:var(--accent);font-weight:650}
 .mu-art{width:46px;height:46px;border-radius:10px;object-fit:cover;background:var(--surface2);flex-shrink:0;display:flex;align-items:center;justify-content:center;color:var(--muted)}
 .mu-tx{flex:1;min-width:0}
 .mu-rt{font-size:15px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -159,7 +160,7 @@ const CSS = `
 .mu-msg b{display:block;color:var(--ink);font-size:15px;margin-bottom:4px;font-weight:600}
 .mu-btn{height:44px;padding:0 18px;border-radius:14px;background:var(--surface2);color:var(--ink);font-size:14px;margin:12px 6px 0}
 .mu-btn.pri{background:var(--accent);color:#fff}
-.mu-skel{height:64px;margin:0;border-bottom:1px solid var(--line);background:linear-gradient(90deg,var(--surface) 0,var(--surface2) 50%,var(--surface) 100%);background-size:200% 100%;animation:muSk 1.2s linear infinite}
+.mu-skel{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line)}.mu-skel::before{content:"";width:46px;height:46px;border-radius:10px;background:var(--surface2);flex-shrink:0;animation:muSk 1.2s ease-in-out infinite}.mu-skel::after{content:"";flex:1;height:14px;border-radius:7px;background:linear-gradient(90deg,var(--surface2) 0,var(--surface) 50%,var(--surface2) 100%);background-size:200% 100%;animation:muSk 1.2s linear infinite}
 @keyframes muSk{to{background-position:-200% 0}}
 .mu-from{padding:14px 16px;font-size:12px;color:var(--muted);text-align:center}
 .mu-from a{color:var(--muted)}
@@ -171,7 +172,10 @@ const CSS = `
 .mu-nt .mu-rs{font-size:14px}
 .mu-like.on{color:var(--accent2)}
 .mu-prog{width:100%;max-width:420px;margin-top:18px}
-.mu-prog input{width:100%;margin:0;accent-color:var(--accent);height:28px}
+.mu-prog input{width:100%;margin:0;-webkit-appearance:none;appearance:none;background:transparent;height:28px;cursor:pointer}
+.mu-prog input::-webkit-slider-runnable-track{height:4px;border-radius:999px;background:var(--line)}
+.mu-prog input::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;border-radius:50%;background:var(--accent);margin-top:-5.5px;box-shadow:0 2px 6px rgba(0,0,0,.25)}
+@media (max-height:700px){.mu-big{width:min(66vw,240px,34vh);margin:4px 0 14px}}
 .mu-times{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 .mu-ctl{display:flex;align-items:center;justify-content:center;gap:clamp(4px,2.5vw,18px);margin-top:10px;width:100%;max-width:420px}
 .mu-ctl .mu-ib{width:clamp(40px,12vw,52px);height:clamp(40px,12vw,52px);border-radius:18px}
@@ -182,12 +186,18 @@ const CSS = `
 .mu-up{width:100%;max-width:420px;margin-top:18px}
 .mu-up .mu-sec{padding-left:4px;padding-right:4px}
 .mu-up .mu-list{margin:0}
-#mu-mini{display:none;align-items:center;gap:10px;margin:4px 10px 6px;padding:7px 6px 7px 7px;border-radius:16px;background:var(--surface);box-shadow:var(--shadow);position:relative;overflow:hidden;flex-shrink:0;cursor:pointer}
+#mu-mini{display:none;align-items:center;gap:10px;margin:4px 10px 6px;padding:7px 6px 7px 7px;border-radius:16px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);position:relative;overflow:hidden;flex-shrink:0;cursor:pointer}
 #mu-mini.on{display:flex}
 #mu-mini .mu-art{width:40px;height:40px;border-radius:9px}
 #mu-mini .mu-rt{font-size:14px}
-#mu-mini .mu-ib{width:40px;height:40px}
-#mu-mini i{position:absolute;left:0;bottom:0;height:2px;background:var(--accent);width:0}
+#mu-mini .mu-ib{width:44px;height:44px}
+#mu-mini i{position:absolute;left:12px;bottom:2px;height:2.5px;border-radius:2px;background:var(--accent);width:0}
+.mu-src{border:1px solid var(--line)}
+#mu-in-mini{display:none;position:fixed;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));max-width:736px;margin:0 auto;z-index:65;align-items:center;gap:10px;padding:7px 8px 7px 8px;border-radius:16px;background:var(--glass);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid var(--line);box-shadow:var(--shadow);cursor:pointer}
+#mu-in-mini.on{display:flex}
+#mu-in-mini .mu-art{width:40px;height:40px;border-radius:9px}
+#mu-in-mini .mu-rt{font-size:14px}
+#mu-in-mini .mu-ib{width:44px;height:44px}
 @media (max-width:979px){body.chat-open #mu-mini{display:none}}
 .mu-src{display:flex;gap:4px;margin:2px 12px 10px;background:var(--surface);padding:4px;border-radius:14px;box-shadow:var(--shadow)}
 .mu-src button{flex:1;height:36px;border-radius:10px;background:transparent;color:var(--muted);font-size:14px;padding:0 6px}
@@ -270,7 +280,7 @@ function popTo(n) { M.stack.length = Math.max(0, Math.min(n, M.stack.length)); i
 function onPop(e) { if (!M.on) return false; const st = (e && e.state) || history.state; popTo((st && st.mu) || 0); return true; }
 function open(v) {
   build(); ensureAudio(); restore();
-  if (!M.on) { M.on = true; root.classList.add('on'); document.body.classList.add('mu-open'); go(v === 'bili' && M.bili ? 'bili' : v === 'now' && cur() ? 'now' : 'home'); return; }   // 从迷你条点进来：只有“正在播放”这一层，返回就关掉
+  if (!M.on) { M.on = true; root.classList.add('on'); document.body.classList.add('mu-open'); go((v === 'bili' || (v === 'now' && M.bili)) && M.bili ? 'bili' : v === 'now' && cur() ? 'now' : 'home'); return; }   // 从迷你条点进来：只有“正在播放”这一层，返回就关掉
   if (v === 'now' && cur() && top().v !== 'now') go('now');
   if (v === 'bili' && M.bili && top().v !== 'bili') go('bili');
 }
@@ -596,14 +606,42 @@ function paintMini() {
     mini.classList.toggle('on', !M.on); return;
   }
   if (!t) { mini.classList.remove('on'); return; }
-  const playing = audio && !audio.paused, key = t.id + '|' + playing;
-  if (mini.dataset.k !== key) {
-    mini.dataset.k = key;
+  const playing = audio && !audio.paused, tid = 'a|' + t.id;
+  if (mini.dataset.k !== tid) {
+    mini.dataset.k = tid;
     mini.innerHTML = art(t, 's', 'mu-art') + '<div class="mu-tx"><div class="mu-rt">' + esc(t.t) + '</div><div class="mu-rs">' + esc(t.a) + '</div></div>' +
       '<button type="button" class="mu-ib" data-act="mini-pp" aria-label="' + (playing ? '暂停' : '播放') + '">' + ico(playing ? I.pause : I.play, 24) + '</button>' +
       '<button type="button" class="mu-ib" data-act="mini-next" aria-label="下一首">' + ico(I.next, 22) + '</button><i></i>';
+  } else {
+    const ppb = mini.querySelector('[data-act="mini-pp"]');
+    if (ppb) { ppb.setAttribute('aria-label', playing ? '暂停' : '播放'); ppb.innerHTML = ico(playing ? I.pause : I.play, 24); }
   }
   mini.classList.toggle('on', !M.on);
+  if (root) {
+    let im = root.querySelector('#mu-in-mini');
+    if (!im) {
+      im = document.createElement('div'); im.id = 'mu-in-mini'; im.setAttribute('role', 'button');
+      im.addEventListener('click', e => {
+        const b = e.target.closest('[data-act]');
+        if (b && b.dataset.act === 'mini-pp') { e.stopPropagation(); toggle(); return; }
+        if (b && b.dataset.act === 'mini-next') { e.stopPropagation(); step(1); return; }
+        open(M.bili ? 'bili' : 'now');
+      });
+      root.appendChild(im);
+    }
+    const curV = (top() || {}).v;
+    const showIn = M.on && (curV === 'home' || curV === 'list') && (t || M.bili);
+    im.classList.toggle('on', !!showIn);
+    if (showIn && im.dataset.k !== tid) {
+      im.dataset.k = tid;
+      im.innerHTML = art(t, 's', 'mu-art') + '<div class="mu-tx"><div class="mu-rt">' + esc(t.t) + '</div><div class="mu-rs">' + esc(t.a) + '</div></div>' +
+        '<button type="button" class="mu-ib" data-act="mini-pp" aria-label="' + (playing ? '暂停' : '播放') + '">' + ico(playing ? I.pause : I.play, 24) + '</button>' +
+        '<button type="button" class="mu-ib" data-act="mini-next" aria-label="下一首">' + ico(I.next, 22) + '</button>';
+    } else if (showIn) {
+      const ppb = im.querySelector('[data-act="mini-pp"]');
+      if (ppb) { ppb.setAttribute('aria-label', playing ? '暂停' : '播放'); ppb.innerHTML = ico(playing ? I.pause : I.play, 24); }
+    }
+  }
   paintProg();
 }
 function restore() {   // 重开 App：把上次的播放列表放回来（不自动播放，点了从上次的位置接着放）
@@ -617,7 +655,8 @@ function restore() {   // 重开 App：把上次的播放列表放回来（不�
 
 /* ---------- 点击 ---------- */
 function playNext(t) {   // 把这首排到正在放的那首后面：先记住正在放的是哪首，再从列表里拿掉重复的、插进去
-  const c = cur(); if (!c || !t) return;
+  if (!t) return;
+  const c = cur(); if (!c) { playAt([t], 0); return; }
   if (c.id === t.id) { B.toast('正在放的就是这首'); return; }
   const q = M.q.filter(x => x.id !== t.id), k = q.findIndex(x => x.id === c.id);
   if (k < 0) return;
@@ -630,7 +669,7 @@ function trackActs(t, from, i) {
   B.acts(t.t, [
     { label: liked ? '取消喜欢' : '喜欢', fn: () => { const on = toggleLike(t); B.toast(on ? '已加到“我喜欢”' : '已取消喜欢'); show(); } },
     cur() && M.q.length ? { label: '下一首播放', fn: () => playNext(t) } : null,
-    { label: '发给好友', fn: () => B.forward(t.t + (t.a ? ' — ' + t.a : '') + '\nhttps://audius.co' + (t.p || '')) },
+    { label: '发给好友', fn: () => B.forward('\u2063M\u2063' + JSON.stringify({ src: 'au', id: t.id, t: t.t, a: t.a || '', art: t.m || t.s || '', d: t.d || 0, p: t.p || '' }) + '\u2063https://audius.co' + (t.p || '')) },
     from === 'recent' ? { label: '从最近播放里删掉', fn: () => { LSs(uidKey('ch2muRecent'), recent().filter(x => x.id !== t.id)); show(); } } : null,
     { label: '取消', fn: null }
   ].filter(Boolean));
@@ -658,7 +697,7 @@ function onClick(e) {
     case 'next': step(1); break;
     case 'mode': { const k = MODES.findIndex(x => x[0] === M.mode), n = MODES[(k + 1) % MODES.length]; M.mode = n[0]; M.order = null; saveNow(); B.toast(n[1]); renderNow(); break; }
     case 'like': { const on = toggleLike(cur()); B.toast(on ? '已加到“我喜欢”' : '已取消喜欢'); renderNow(); break; }
-    case 'send': { const t = cur(); if (t) B.forward(t.t + (t.a ? ' — ' + t.a : '') + '\nhttps://audius.co' + (t.p || '')); break; }
+    case 'send': { const t = cur(); if (t) B.forward('\u2063M\u2063' + JSON.stringify({ src: 'au', id: t.id, t: t.t, a: t.a || '', art: t.m || t.s || '', d: t.d || 0, p: t.p || '' }) + '\u2063https://audius.co' + (t.p || '')); break; }
     case 'now-more': { const t = cur(); if (t) trackActs(t, 'now', M.i); break; }
     case 'audius': if (B.link) B.link(el.getAttribute('href'), 'Audius'); break;
     case 'src': { const t = top(); if (t && t.d.q) { t.d.src = el.dataset.s; show(); const sc = V('list').querySelector('.mu-sc'); if (sc) sc.scrollTop = 0; } break; }
@@ -669,7 +708,7 @@ function onClick(e) {
       playBili(L, i); break; }
     case 'bprev': biliStep(-1); break;
     case 'bnext': biliStep(1); break;
-    case 'bsend': { const x = M.bili && M.bili.item; if (x) B.forward(x.t + (x.a ? ' — ' + x.a : '') + '\nhttps://www.bilibili.com/video/' + x.bv); break; }
+    case 'bsend': { const x = M.bili && M.bili.item; if (x) B.forward('\u2063M\u2063' + JSON.stringify({ src: 'bili', bv: x.bv, t: x.t, a: x.a || '', art: x.pic || '', d: x.d || 0 }) + '\u2063https://www.bilibili.com/video/' + x.bv); break; }
     case 'bili-stop': stopBili(); break;
   }
 }
