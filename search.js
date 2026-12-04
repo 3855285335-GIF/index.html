@@ -772,7 +772,7 @@ function vidOf(u) {
   let m = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/.exec(u);
   if (m) return { src: 'https://www.youtube-nocookie.com/embed/' + m[1] + '?autoplay=1&playsinline=1&rel=0', tall: /\/shorts\//.test(u) };
   m = /bilibili\.com\/video\/(BV[0-9A-Za-z]{10})/.exec(u);
-  if (m) return { src: 'https://player.bilibili.com/player.html?bvid=' + m[1] + '&autoplay=1&high_quality=1&danmaku=0' };
+  if (m) return { src: 'https://player.bilibili.com/player.html?isOutside=true&bvid=' + m[1] + '&p=1&autoplay=0&danmaku=0' };
   m = /v\.youku\.com\/v_show\/id_([0-9A-Za-z=]+?)(?:\.html|[?#]|$)/.exec(u);
   if (m) return { src: 'https://player.youku.com/embed/' + m[1] };
   m = /v\.qq\.com\/x\/(?:cover\/[0-9a-z]+|page)\/([0-9a-z]{11})\.html/i.exec(u) || /v\.qq\.com\/.*[?&]vid=([0-9a-z]{11})/i.exec(u);

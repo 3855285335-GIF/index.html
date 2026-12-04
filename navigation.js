@@ -726,7 +726,7 @@
     selLayer.add(V.marker(p.lat, p.lon, pinEl('sel'), { z: 500 }));
     $('p-name').textContent = p.name || '地图上的点';
     $('p-addr').textContent = [p.addr, me ? '离你 ' + fmtDist(dist(me, p)) : ''].filter(Boolean).join(' · ');
-    const acts = ['<button class="solid" id="p-route">路线</button>', '<button id="p-from">设为起点</button>'];
+    const acts = ['<button class="solid" id="p-route">路线</button>', '<button id="p-amap">高德地图</button>', '<button id="p-apple">苹果地图</button>', '<button id="p-from">设为起点</button>'];
     if (PEER && bridge && bridge.sendPlace && !bridge.fromApps) acts.push('<button id="p-send">发给' + esc(PEER_NAME) + '</button>');
     if (PEER && bridge && bridge.rpc && !(trip && trip.active)) acts.push('<button id="p-invite">邀请' + esc(PEER_NAME) + '一起去</button>');
     if (PEER && trip && trip.active) acts.push('<button id="p-invite">改成在这里会合</button>');
@@ -739,6 +739,8 @@
   $('p-acts').onclick = (e) => {
     const id = e.target.closest('button') && e.target.closest('button').id;
     if (id === 'p-route') { remember(place); openRoute(place); }
+    if (id === 'p-amap' && place) { const u = nativeMapUrls(place, 'car'); if (u) window.open(u.amap, '_blank', 'noopener'); }
+    if (id === 'p-apple' && place) { const u = nativeMapUrls(place, 'car'); if (u) window.open(u.apple, '_blank', 'noopener'); }
     if (id === 'p-from') { origin = { name: place.name || '地图上的点', lat: place.lat, lon: place.lon }; banner('已设为起点：' + esc(origin.name) + '（选目的地后点“路线”即可）'); }
     if (id === 'p-send') { try { bridge.sendPlace({ name: place.name || '地图上的点', addr: place.addr || '', lat: place.lat, lon: place.lon }); banner('已发到和' + esc(PEER_NAME) + '的聊天'); } catch (err) { banner('没发出去：' + esc(err && err.message || '请重试')); } }
     if (id === 'p-invite') { remember(place); invite(place); }
@@ -883,6 +885,20 @@
     routeLayer.add(V.marker(rt.to.lat, rt.to.lon, pinEl('dest'), {}));
   }
   function clearRoute() { routeLayer.clear(); plan = null; ++routeSeq; }
+  function nativeMapUrls(p, m) {
+    if (!p) return null;
+    const lat = Number(p.lat), lon = Number(p.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+    const name = (p.name || '目的地').slice(0, 80), g = w2g(lat, lon);
+    const amapMode = { car: 'car', foot: 'walk', bike: 'ride', bus: 'bus' }[m] || 'car';
+    const appleDir = { car: 'd', foot: 'w', bike: 'w', bus: 'r' }[m] || 'd';
+    return {
+      amap: 'https://uri.amap.com/navigation?to=' + g.lon.toFixed(6) + ',' + g.lat.toFixed(6) + ',' + encodeURIComponent(name) + '&mode=' + amapMode + '&coordinate=gaode&callnative=1',
+      apple: 'https://maps.apple.com/?daddr=' + lat.toFixed(6) + ',' + lon.toFixed(6) + '&q=' + encodeURIComponent(name) + '&dirflg=' + appleDir
+    };
+  }
+  if ($('r-amap')) $('r-amap').onclick = () => { const to = (plan && plan.to) || place, u = nativeMapUrls(to, mode); if (u) window.open(u.amap, '_blank', 'noopener'); };
+  if ($('r-apple')) $('r-apple').onclick = () => { const to = (plan && plan.to) || place, u = nativeMapUrls(to, mode); if (u) window.open(u.apple, '_blank', 'noopener'); };
   $('r-steps-btn').onclick = () => { $('r-steps').hidden = !$('r-steps').hidden; sheetSize(); };
 
   /* 转弯说明（中文） */

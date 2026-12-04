@@ -88,12 +88,142 @@ function toTrack(x) {   // 只留要用的几项；不能直接播的（删了�
 const tracksOf = j => ((j && j.data) || []).map(toTrack).filter(Boolean);
 
 /* ---------- 状态 ---------- */
+const CN_QUICK = ['华语热歌', '粤语经典', '轻音乐', '睡前放松', '动漫原声'];
 const M = {
   on: false, stack: [], quiet: false,
   q: [], i: -1, mode: 'list', order: null,   // 播放列表、正在放第几首、播放方式；随机时的顺序
-  lists: {}, seq: 0, wait: false, failRow: 0
+  lists: {}, seq: 0, wait: false, failRow: 0,
+  local: [], localLoaded: false, blobUrl: '', playSeq: 0
 };
-let root = null, audio = null, mini = null, acct = 0, saveT = 0;
+let root = null, audio = null, mini = null, acct = 0, saveT = 0, localDb = null, localDbUid = '', localDbP = null;
+function revokeBlobUrl() {
+  if (M.blobUrl) { try { URL.revokeObjectURL(M.blobUrl); } catch (e) {} M.blobUrl = ''; }
+}
+function openLocalDb() {
+  const uid = B.uid() || 'guest', myAcct = acct;
+  if (localDb && localDbUid === uid) return Promise.resolve(localDb);
+  if (localDbP && localDbUid === uid) return localDbP;
+  if (localDb) { try { localDb.close(); } catch (e) {} localDb = null; }
+  localDbUid = uid;
+  localDbP = new Promise((res, rej) => {
+    try {
+      const req = indexedDB.open('ch2muLocal:' + uid, 1);
+      req.onupgradeneeded = () => { const db = req.result; if (!db.objectStoreNames.contains('tracks')) db.createObjectStore('tracks', { keyPath: 'id' }); };
+      req.onsuccess = () => {
+        const db = req.result;
+        if (myAcct !== acct || (B.uid() || 'guest') !== uid) { try { db.close(); } catch (e) {} localDbP = null; rej(new Error('账号已切换')); return; }
+        localDb = db; localDbP = null; res(db);
+      };
+      req.onerror = () => { localDbP = null; rej(req.error || new Error('本地曲库打不开')); };
+    } catch (e) { localDbP = null; rej(e); }
+  });
+  return localDbP;
+}
+async function localList() {
+  const myAcct = acct;
+  try {
+    const db = await openLocalDb();
+    const rows = await new Promise((res, rej) => {
+      const tx = db.transaction('tracks', 'readonly'), req = tx.objectStore('tracks').getAll();
+      req.onsuccess = () => res(req.result || []); req.onerror = () => rej(req.error);
+    });
+    if (myAcct !== acct) return M.local;
+    M.local = rows.sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)).map(x => ({
+      id: x.id, src: 'local', t: x.t, a: x.a || '本地音乐', d: x.d || 0, size: x.size || 0, s: '', m: '', l: ''
+    }));
+    M.localLoaded = true;
+  } catch (e) { M.local = []; M.localLoaded = true; }
+  return M.local;
+}
+function probeAudioDur(file) {
+  return new Promise(res => {
+    try {
+      const u = URL.createObjectURL(file), a = document.createElement('audio');
+      let done = false;
+      const fin = d => { if (done) return; done = true; try { URL.revokeObjectURL(u); } catch (e) {} res(isFinite(d) && d > 0 ? Math.round(d) : 0); };
+      a.preload = 'metadata'; a.onloadedmetadata = () => fin(a.duration); a.onerror = () => fin(0);
+      setTimeout(() => fin(0), 2500);
+      a.src = u;
+    } catch (e) { res(0); }
+  });
+}
+async function localPutFiles(fileList) {
+  const myAcct = acct;
+  const files = Array.from(fileList || []).filter(f => f && (f.type.startsWith('audio/') || /\.(mp3|m4a|wav|ogg|flac|aac)$/i.test(f.name || '')));
+  if (!files.length) { B.toast('请选择音频文件（MP3 / M4A / WAV / FLAC）'); return; }
+  B.toast('正在导入 ' + files.length + ' 首本地音乐…');
+  try {
+    const db = await openLocalDb();
+    let added = 0;
+    for (const f of files) {
+      if (myAcct !== acct) return;
+      const base = String(f.name || '本地音频').replace(/\.[^.]+$/, '').trim() || '本地音频';
+      const sp = base.split(/\s+-\s+/);
+      const a = sp.length >= 2 ? sp[0].trim() : '本地音乐';
+      const t = sp.length >= 2 ? sp.slice(1).join(' - ').trim() : base;
+      const d = await probeAudioDur(f);
+      if (myAcct !== acct) return;
+      const rec = { id: 'loc:' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7), t, a, d, size: f.size || 0, mime: f.type || 'audio/mpeg', addedAt: Date.now() + added, blob: f };
+      await new Promise((res, rej) => {
+        const tx = db.transaction('tracks', 'readwrite');
+        tx.objectStore('tracks').put(rec);
+        tx.oncomplete = res; tx.onerror = () => rej(tx.error);
+      });
+      added++;
+    }
+    if (myAcct !== acct) return;
+    await localList();
+    if (myAcct !== acct) return;
+    B.toast('已导入 ' + added + ' 首本地音乐（离线锁屏也能听）');
+    show();
+  } catch (e) { if (myAcct === acct) B.toast('导入失败：手机存储空间可能不足'); }
+}
+async function localGetBlob(id) {
+  const db = await openLocalDb();
+  return await new Promise((res, rej) => {
+    const tx = db.transaction('tracks', 'readonly'), req = tx.objectStore('tracks').get(id);
+    req.onsuccess = () => res(req.result && req.result.blob ? req.result.blob : null);
+    req.onerror = () => rej(req.error);
+  });
+}
+async function localDel(id) {
+  const myAcct = acct;
+  try {
+    const db = await openLocalDb();
+    if (myAcct !== acct) return;
+    await new Promise((res, rej) => {
+      const tx = db.transaction('tracks', 'readwrite');
+      tx.objectStore('tracks').delete(id);
+      tx.oncomplete = res; tx.onerror = () => rej(tx.error);
+    });
+    if (myAcct !== acct) return;
+    LSs(uidKey('ch2muLike'), likes().filter(x => x.id !== id));
+    LSs(uidKey('ch2muRecent'), recent().filter(x => x.id !== id));
+    if (cur() && cur().id === id) stopAudio();
+    else if (M.q.some(x => x.id === id)) {
+      const curId = cur() && cur().id;
+      M.q = M.q.filter(x => x.id !== id);
+      M.i = curId ? M.q.findIndex(x => x.id === curId) : -1;
+      M.order = null; saveNow();
+    }
+    await localList();
+    if (myAcct !== acct) return;
+    B.toast('已删除这首本地音乐');
+    show();
+  } catch (e) { if (myAcct === acct) B.toast('删除失败'); }
+}
+function triggerLocalImport() {
+  let inp = document.getElementById('mu-file-input');
+  if (!inp) {
+    inp = document.createElement('input');
+    inp.id = 'mu-file-input'; inp.type = 'file'; inp.multiple = true;
+    inp.accept = 'audio/*,.mp3,.m4a,.wav,.ogg,.flac,.aac';
+    inp.style.display = 'none';
+    inp.addEventListener('change', () => { if (inp.files && inp.files.length) localPutFiles(inp.files); inp.value = ''; });
+    document.body.appendChild(inp);
+  }
+  inp.click();
+}
 const cur = () => M.q[M.i] || null;
 const likes = () => LSg(uidKey('ch2muLike'), []);
 const recent = () => LSg(uidKey('ch2muRecent'), []);
@@ -141,8 +271,14 @@ const CSS = `
 .mu-chips::-webkit-scrollbar{display:none}
 .mu-chip{flex-shrink:0;height:34px;padding:0 14px;border-radius:17px;background:var(--surface);border:1px solid var(--line);color:var(--ink);font-size:14px;box-shadow:var(--shadow)}
 .mu-chip.act{background:var(--accent);border-color:var(--accent);color:#fff}
-.mu-quick{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:2px 12px 4px}
-.mu-quick button{display:flex;align-items:center;gap:8px;height:48px;padding:0 14px;border-radius:16px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);color:var(--ink);font-size:15px;min-width:0}
+.mu-quick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:8px 12px 4px}
+.mu-quick button{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;height:62px;padding:0 11px;border-radius:16px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);color:var(--ink);font-size:13.5px;font-weight:600;min-width:0;position:relative}
+.mu-quick button b{position:absolute;right:10px;top:10px;margin:0;font-weight:600;color:var(--muted);font-size:12px}
+.mu-cn{display:flex;flex-wrap:wrap;gap:8px;padding:2px 12px 6px}
+.mu-cn button{height:34px;padding:0 13px;border-radius:17px;background:var(--surface);border:1px solid var(--line);color:var(--ink);font-size:13.5px;box-shadow:var(--shadow)}
+.mu-cn button.imp{background:color-mix(in srgb,var(--accent) 12%,transparent);border-color:color-mix(in srgb,var(--accent) 30%,transparent);color:var(--accent);font-weight:600}
+.mu-impbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 12px 10px;padding:10px 14px;border-radius:16px;background:var(--surface);border:1px solid var(--line)}
+.mu-impbar span{font-size:12.5px;color:var(--muted);line-height:1.4}
 .mu-quick button svg{color:var(--accent);flex-shrink:0}
 .mu-quick b{margin-left:auto;font-weight:500;color:var(--muted);font-size:13px}
 .mu-sec{display:flex;align-items:center;justify-content:space-between;padding:16px 16px 8px;font-size:13px;color:var(--muted)}
@@ -229,7 +365,7 @@ function build() {
   addCss();
   root = document.createElement('div'); root.id = 'mu'; root.className = 'mu'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', '音乐');
   root.innerHTML =
-    '<section class="mu-v" data-v="home">' + bar('搜歌、歌手') + '<div class="mu-chips mu-in" data-r="genres"></div><div class="mu-sc"><div class="mu-in" data-r="home"></div></div></section>' +
+    '<section class="mu-v" data-v="home">' + bar('搜中文歌、歌手或英文曲目') + '<div class="mu-sc"><div class="mu-in" data-r="home"></div></div></section>' +
     '<section class="mu-v" data-v="list"><div class="mu-bar mu-in"><button type="button" class="mu-ib" data-act="back" aria-label="返回">' + ico(I.back) + '</button><span class="mu-ttl" data-r="ltitle"></span><span style="width:44px"></span></div><div class="mu-sc"><div class="mu-in" data-r="list"></div></div></section>' +
     '<section class="mu-v" data-v="now"><div class="mu-bar mu-in"><button type="button" class="mu-ib" data-act="back" aria-label="收起">' + ico(I.down) + '</button><span class="mu-ttl" style="font-weight:500;color:var(--muted);font-size:14px">正在播放</span><button type="button" class="mu-ib" data-act="now-more" aria-label="更多">' + ico(I.more) + '</button></div><div class="mu-now" data-r="now"></div></section>' +
     '<section class="mu-v" data-v="bili"><div class="mu-bar mu-in"><button type="button" class="mu-ib" data-act="back" aria-label="收起">' + ico(I.down) + '</button><span class="mu-ttl" style="font-weight:500;color:var(--muted);font-size:14px">B 站</span><button type="button" class="mu-ib" data-act="bili-stop" aria-label="停止">' + ico(I.x) + '</button></div><div class="mu-bv" data-r="bili"></div></section>';
@@ -292,17 +428,23 @@ function close() { M.on = false; M.stack.length = 0; if (root) root.classList.re
 
 /* ---------- 首页：搜索框、曲风、我喜欢 / 最近播放、热门 ---------- */
 function renderHome() {
+  if (!M.localLoaded) localList().then(() => { if (M.on && top() && top().v === 'home') renderHome(); });
   const g = M.genre || '';
-  R('genres').innerHTML = GENRES.map(x => '<button type="button" class="mu-chip' + (g === x[0] ? ' act' : '') + '" data-act="genre" data-g="' + esc(x[0]) + '">' + esc(x[1]) + '</button>').join('');
-  const nl = likes().length, rc = recent();
-  let h = '<div class="mu-quick"><button type="button" data-act="likes">' + ico(I.heart, 19) + '我喜欢<b>' + (nl || '') + '</b></button><button type="button" data-act="recent">' + ico(I.clock, 19) + '最近播放<b>' + (rc.length || '') + '</b></button></div>';
+  const nl = likes().length, rc = recent().length, lc = M.local.length;
+  let h = '<div class="mu-quick">' +
+    '<button type="button" data-act="likes">' + ico(I.heart, 18) + '我喜欢<b>' + (nl || '') + '</b></button>' +
+    '<button type="button" data-act="recent">' + ico(I.clock, 18) + '最近播放<b>' + (rc || '') + '</b></button>' +
+    '<button type="button" data-act="local">' + ico(I.note, 18) + '本地音乐<b>' + (lc || '') + '</b></button></div>';
+  h += '<div class="mu-sec"><span>中文热搜 · 一键听歌</span><button type="button" data-act="import-local">导入本地音乐</button></div>';
+  h += '<div class="mu-cn">' + CN_QUICK.map(w => '<button type="button" data-act="cn-q" data-q="' + esc(w) + '">' + esc(w) + '</button>').join('') + '</div>';
   const key = 'trend:' + g, L = M.lists[key];
-  h += '<div class="mu-sec">' + esc((GENRES.find(x => x[0] === g) || GENRES[0])[1]) + (g ? ' · 本周热门' : ' · 本周') + '</div>';
-  if (!L || L.loading) h += skel(8);
+  h += '<div class="mu-sec">海外独立音乐 · ' + esc((GENRES.find(x => x[0] === g) || GENRES[0])[1]) + '</div>';
+  h += '<div class="mu-chips">' + GENRES.map(x => '<button type="button" class="mu-chip' + (g === x[0] ? ' act' : '') + '" data-act="genre" data-g="' + esc(x[0]) + '">' + esc(x[1]) + '</button>').join('') + '</div>';
+  if (!L || L.loading) h += skel(6);
   else if (L.err) h += msg('没取到歌', L.err, '<button type="button" class="mu-btn pri" data-act="retry" data-k="' + esc(key) + '">重试</button>');
   else if (!L.items.length) h += msg('这一类暂时没有能直接听的歌', '换一类看看');
   else h += rows(L.items, key);
-  h += '<div class="mu-from">热门来自 <a href="https://audius.co" data-act="audius">Audius</a>（免费、公开的独立音乐库）。中文歌：搜索后选“B 站”</div>';
+  h += '<div class="mu-from">独立音乐来自 <a href="https://audius.co" data-act="audius">Audius</a> · 本地音乐离线锁屏可连播</div>';
   R('home').innerHTML = h;
   if (!L) loadList(key);
 }
@@ -345,22 +487,26 @@ function search(q) {
 function listOf(key) {
   if (key === 'likes') return { items: likes(), done: true };
   if (key === 'recent') return { items: recent(), done: true };
+  if (key === 'local') return { items: M.local, done: true };
   return M.lists[key] || null;
 }
 function renderList(t) {
   if (t.d.q && t.d.src === 'bili') { renderBiliList(t); return; }
-  const key = t.d.key, L = listOf(key);
-  R('ltitle').textContent = key === 'likes' ? '我喜欢' : key === 'recent' ? '最近播放' : '搜「' + t.d.title + '」';
+  const key = t.d.key;
+  if (key === 'local' && !M.localLoaded) { localList().then(() => { if (M.on && top() && top().v === 'list' && top().d.key === 'local') show(); }); }
+  const L = listOf(key);
+  R('ltitle').textContent = key === 'likes' ? '我喜欢' : key === 'recent' ? '最近播放' : key === 'local' ? '本地音乐' : '搜「' + t.d.title + '」';
   const box = R('list'); let h = '';
+  const impBar = key === 'local' ? '<div class="mu-impbar"><span>存在本机浏览器里，断网、锁屏也能稳定连播（支持 MP3 / M4A / WAV / FLAC）</span><button type="button" class="mu-btn pri" style="margin:0;flex-shrink:0" data-act="import-local">导入音乐</button></div>' : '';
   if (!L || (L.loading && !L.items.length)) { h = skel(8); if (!L) loadList(key); }
   else if (L.err && !L.items.length) h = msg('没搜到', L.err, '<button type="button" class="mu-btn pri" data-act="retry" data-k="' + esc(key) + '">重试</button>');
   else if (!L.items.length && key.indexOf('q:') === 0 && !L.done) h = msg('前面 ' + (L.off || 0) + ' 首都不能直接听', '要付费或关注才能听的歌已经去掉了；后面可能还有', '<button type="button" class="mu-btn pri" data-act="more-res" data-k="' + esc(key) + '"' + (L.more ? ' disabled' : '') + '>' + (L.more ? '正在找…' : '继续往后找') + '</button>');
-  else if (!L.items.length) h = key === 'likes' ? msg('还没有喜欢的歌', '听歌时点 ♡ 就会存在这里') : key === 'recent' ? msg('还没听过歌', '') : msg('没找到能直接听的歌', 'Audius 是独立音乐人的曲库，很多大明星的歌没有；换个说法，或者用英文搜');
+  else if (!L.items.length) h = key === 'local' ? msg('还没有导入本地音乐', '点上方「导入音乐」，从手机文件里选几首歌，就能锁屏连播') : key === 'likes' ? msg('还没有喜欢的歌', '听歌时点 ♡ 就会存在这里') : key === 'recent' ? msg('还没听过歌', '') : msg('没找到能直接听的歌', 'Audius 是独立音乐人的曲库，很多大明星的歌没有；换个说法，或者用英文搜');
   else {
     h = '<div style="padding:4px 0 2px">' + rows(L.items, key) + '</div>';
     if (key.indexOf('q:') === 0) h += L.done ? '<div class="mu-from">没有更多了</div>' : '<div style="text-align:center"><button type="button" class="mu-btn" data-act="more-res" data-k="' + esc(key) + '"' + (L.more ? ' disabled' : '') + '>' + (L.more ? '正在加载…' : '加载更多') + '</button></div>';
   }
-  box.innerHTML = (t.d.q ? srcTabs('au') : '') + h;
+  box.innerHTML = (t.d.q ? srcTabs('au') : impBar) + h;
 }
 const srcTabs = (on) => '<div class="mu-src" role="tablist"><button type="button" role="tab" data-act="src" data-s="bili"' + (on === 'bili' ? ' class="on" aria-selected="true"' : '') + '>B 站 · 中文歌多</button><button type="button" role="tab" data-act="src" data-s="au"' + (on === 'au' ? ' class="on" aria-selected="true"' : '') + '>Audius · 独立音乐</button></div>';
 
@@ -401,7 +547,7 @@ function renderBiliList(t) {
   R('list').innerHTML = srcTabs('bili') + h;
 }
 let bhost = null;
-const biliSrc = bv => 'https://player.bilibili.com/player.html?bvid=' + encodeURIComponent(bv) + '&autoplay=1&high_quality=1&danmaku=0';
+const biliSrc = bv => 'https://player.bilibili.com/player.html?isOutside=true&bvid=' + encodeURIComponent(bv) + '&p=1&autoplay=0&danmaku=0';
 function playBili(list, i) {
   const x = list && list[i]; if (!x) return;
   if (audio && !audio.paused) audio.pause();   // Audius 的歌先停，不叠在一起
@@ -409,7 +555,7 @@ function playBili(list, i) {
   M.biliVid = false;
   addRecent(biliToLike(x));
   if (!bhost) { bhost = document.createElement('div'); bhost.id = 'mu-bili'; document.body.appendChild(bhost); }
-  bhost.innerHTML = '<iframe allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen title="B 站播放器" src="' + esc(biliSrc(x.bv)) + '"></iframe>';
+  bhost.innerHTML = '<iframe referrerpolicy="no-referrer" scrolling="no" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen title="B 站播放器" src="' + esc(biliSrc(x.bv)) + '"></iframe>';
   paintBiliRows();
   if (M.on && top() && top().v === 'bili') renderBiliNow(); else if (M.on) go('bili');
   paintMini();
@@ -445,7 +591,7 @@ function renderBiliNow() {
     '<button type="button" class="mu-ib mu-side" data-act="bsend" aria-label="发给好友">' + ico(I.send, 22) + '</button></div>' +
     '<div class="mu-state">' + (M.biliVid ? '点画面里的播放键即可开始；收起画面或离开这一页也会接着放。' : '如果手机没有自动出声，点“展开播放器”手动点一下播放键即可；离开这一页也会接着放。') + '</div>' +
     (b.list.length > 1 ? '<div class="mu-up"><div class="mu-sec">歌单队列</div>' + brows(b.list, 'bnow') + '</div>' : '') +
-    '<div class="mu-from">音源与播放器来自 B 站</div>';
+    '<div class="mu-from">音源与播放器来自 B 站 · <a href="' + esc('https://www.bilibili.com/video/' + x.bv) + '" data-act="bopen">去 B 站打开</a></div>';
   requestAnimationFrame(placeBili);
 }
 
@@ -478,9 +624,31 @@ function playAt(list, i, from) {
 }
 function startCur(autoplay, keepPos) {   // keepPos：重开 App 后第一次点播放，从上次的位置接着放
   const t = cur(); if (!t) return;
+  const seq = ++M.playSeq;
   if (!keepPos) M.resumeAt = 0;
   ensureAudio();
+  try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (e) {}
+  revokeBlobUrl();
   M.wait = !!autoplay;
+  if (t.src === 'local') {
+    if (root && M.on && top() && top().v === 'now') renderNow(); else paint();
+    localGetBlob(t.id).then(blob => {
+      if (seq !== M.playSeq || !cur() || cur().id !== t.id) return;
+      if (!blob) {
+        M.wait = false; B.toast('这首本地音乐已被删除');
+        const k = M.q.length > 1 ? nextIndex(1) : -1;
+        if (k >= 0 && M.q[k] && M.q[k].id !== t.id) { M.i = k; startCur(autoplay); } else paint();
+        return;
+      }
+      const u = URL.createObjectURL(blob);
+      M.blobUrl = u;
+      audio.src = u;
+      if (autoplay) { const p = audio.play(); if (p && p.catch) p.catch(() => { M.wait = false; paint(); }); }
+      addRecent(t); setMeta(t); saveNow();
+      paint();
+    }).catch(() => { if (seq === M.playSeq) { M.wait = false; B.toast('读取本地音乐失败'); paint(); } });
+    return;
+  }
   audio.src = streamUrl(t.id);
   if (autoplay) { const p = audio.play(); if (p && p.catch) p.catch(err => { if (err && err.name === 'NotAllowedError') { M.wait = false; paint(); } }); }
   addRecent(t); setMeta(t); saveNow();
@@ -489,6 +657,7 @@ function startCur(autoplay, keepPos) {   // keepPos：重开 App 后第一次点
 function toggle() {
   const t = cur(); if (!t) return;
   ensureAudio();
+  if (M.wait && !audio.src) { M.playSeq++; M.wait = false; paint(); return; }
   if (!audio.src) { startCur(true, true); return; }
   if (audio.paused) { const p = audio.play(); if (p && p.catch) p.catch(() => { /* 没在点击里，系统不让放 */ }); } else audio.pause();
 }
@@ -519,7 +688,7 @@ function onEnded() { step(1, true); }
 function onAudioError() {   // 这首放不出来：说一声，自动换下一首（连续 3 首都不行就停下，免得一直转）
   const t = cur(); if (!t || !audio.src) return;
   M.wait = false; M.failRow++;
-  if (M.failRow >= 3 || M.q.length < 2) { B.toast('放不出来：可能是网络不好，或者 Audius 暂时连不上'); M.failRow = 0; paint(); return; }
+  if (M.failRow >= 3 || M.q.length < 2) { B.toast(t.src === 'local' ? '这首本地音频无法播放，可能格式不受当前设备支持' : '放不出来：可能是网络不好，或者 Audius 暂时连不上'); M.failRow = 0; paint(); return; }
   B.toast('“' + t.t + '”放不出来，换下一首');
   const k = nextIndex(1); if (k < 0) return; M.i = k; startCur(true);
 }
@@ -544,7 +713,7 @@ function setMeta(t) {
   const ms = navigator.mediaSession; if (!ms || typeof window.MediaMetadata !== 'function') return;
   try {
     const aw = []; if (t.s) aw.push({ src: t.s, sizes: '150x150', type: 'image/jpeg' }); if (t.m) aw.push({ src: t.m, sizes: '480x480', type: 'image/jpeg' }); if (t.l) aw.push({ src: t.l, sizes: '1000x1000', type: 'image/jpeg' });
-    ms.metadata = new window.MediaMetadata({ title: t.t, artist: t.a, album: 'Chatter · Audius', artwork: aw });
+    ms.metadata = new window.MediaMetadata({ title: t.t, artist: t.a, album: t.src === 'local' ? 'Chatter · 本地音乐' : 'Chatter · Audius', artwork: aw });
   } catch (e) { /* 不支持就算了 */ }
 }
 
@@ -564,10 +733,10 @@ function renderNow() {
     '<button type="button" class="mu-ib" data-act="prev" aria-label="上一首">' + ico(I.prev, 30) + '</button>' +
     '<button type="button" class="mu-ib mu-pp" data-act="toggle" data-r="pp" aria-label="播放 / 暂停"></button>' +
     '<button type="button" class="mu-ib" data-act="next" aria-label="下一首">' + ico(I.next, 30) + '</button>' +
-    '<button type="button" class="mu-ib mu-side" data-act="send" aria-label="发给好友">' + ico(I.send, 22) + '</button></div>' +
+    (t.src === 'local' ? '' : '<button type="button" class="mu-ib mu-side" data-act="send" aria-label="发给好友">' + ico(I.send, 22) + '</button>') + '</div>' +
     '<div class="mu-state" data-r="state"></div>' +
     (up.length ? '<div class="mu-up"><div class="mu-sec">接下来</div>' + rows(up, 'up') + '</div>' : M.mode === 'shuffle' && M.q.length > 1 ? '<div class="mu-state">随机播放：' + M.q.length + ' 首里随便挑</div>' : '') +
-    '<div class="mu-from">来自 <a href="' + esc('https://audius.co' + (t.p || '')) + '" data-act="audius">Audius</a></div>';
+    (t.src === 'local' ? '<div class="mu-from">本地音乐 · 离线锁屏可连播</div>' : '<div class="mu-from">来自 <a href="' + esc('https://audius.co' + (t.p || '')) + '" data-act="audius">Audius</a></div>');
   M.upList = up;
   paint();
 }
@@ -601,7 +770,9 @@ function paint() {   // 播放 / 暂停按钮、列表里正在放的那首、�
 function stopAudio() {
   clearTimeout(saveT);
   if (M.bili) stopBili();
+  M.playSeq++;
   if (audio) { try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (e) {} }
+  revokeBlobUrl();
   M.q = []; M.i = -1; M.order = null; M.nextUp = null; M.upList = [];
   M.wait = false; M.resumeAt = 0; M.failRow = 0;
   if (B.uid()) LSs(uidKey('ch2muNow'), null);
@@ -732,7 +903,8 @@ function trackActs(t, from, i) {
   B.acts(t.t, [
     { label: liked ? '取消喜欢' : '喜欢', fn: () => { const on = toggleLike(t); B.toast(on ? '已加到“我喜欢”' : '已取消喜欢'); show(); } },
     t.src !== 'bili' && cur() && M.q.length ? { label: '下一首播放', fn: () => playNext(t) } : null,
-    { label: '发给好友', fn: () => t.src === 'bili' ? B.forward('\u2063M\u2063' + JSON.stringify({ src: 'bili', bv: t.bv, t: t.t, a: t.a || '', art: t.pic || '', d: t.d || 0 }) + '\u2063https://www.bilibili.com/video/' + t.bv) : B.forward('\u2063M\u2063' + JSON.stringify({ src: 'au', id: t.id, t: t.t, a: t.a || '', art: t.m || t.s || '', d: t.d || 0, p: t.p || '' }) + '\u2063https://audius.co' + (t.p || '')) },
+    t.src === 'local' ? null : { label: '发给好友', fn: () => t.src === 'bili' ? B.forward('\u2063M\u2063' + JSON.stringify({ src: 'bili', bv: t.bv, t: t.t, a: t.a || '', art: t.pic || '', d: t.d || 0 }) + '\u2063https://www.bilibili.com/video/' + t.bv) : B.forward('\u2063M\u2063' + JSON.stringify({ src: 'au', id: t.id, t: t.t, a: t.a || '', art: t.m || t.s || '', d: t.d || 0, p: t.p || '' }) + '\u2063https://audius.co' + (t.p || '')) },
+    t.src === 'local' ? { label: '删除这首本地音乐', fn: () => localDel(t.id) } : null,
     from === 'recent' ? { label: '从最近播放里删掉', fn: () => { LSs(uidKey('ch2muRecent'), recent().filter(x => x.id !== t.id)); show(); } } : null,
     { label: '取消', fn: null }
   ].filter(Boolean));
@@ -750,6 +922,9 @@ function onClick(e) {
     case 'more-res': { const L0 = M.lists[el.dataset.k]; if (L0) L0.pages = 0; loadList(el.dataset.k, true); show(); break; }   // 用户自己点的：这次又可以自动多取几页
     case 'likes': go('list', { key: 'likes' }); break;
     case 'recent': go('list', { key: 'recent' }); break;
+    case 'local': go('list', { key: 'local' }); break;
+    case 'import-local': triggerLocalImport(); break;
+    case 'cn-q': if (el.dataset.q) search(el.dataset.q); break;
     case 'row': { const L = rowList(el.dataset.from), i = +el.dataset.i, t = L && L[i]; if (!t) break;
       if (t.src === 'bili' && t.bv) {
         const bList = L.filter(x => x && x.src === 'bili' && x.bv).map(x => ({ bv: x.bv, t: x.t, a: x.a || '', d: x.d || 0, pic: x.pic || '' }));
@@ -781,6 +956,7 @@ function onClick(e) {
     case 'bnext': biliStep(1); break;
     case 'bvid': M.biliVid = !M.biliVid; renderBiliNow(); break;
     case 'blike': { const x = M.bili && M.bili.item; if (x) { const on = toggleLike(biliToLike(x)); B.toast(on ? '已加到“我喜欢”' : '已取消喜欢'); renderBiliNow(); } break; }
+    case 'bopen': { const x = M.bili && M.bili.item; if (x) { const u = 'https://www.bilibili.com/video/' + x.bv; if (B.link) B.link(u, x.t || 'B 站'); else window.open(u, '_blank', 'noopener'); } break; }
     case 'bsend': { const x = M.bili && M.bili.item; if (x) B.forward('\u2063M\u2063' + JSON.stringify({ src: 'bili', bv: x.bv, t: x.t, a: x.a || '', art: x.pic || '', d: x.d || 0 }) + '\u2063https://www.bilibili.com/video/' + x.bv); break; }
     case 'bili-stop': stopBili(); break;
   }
@@ -790,8 +966,11 @@ function onClick(e) {
 function resetAccount() {
   acct++;
   stopBili(); if (bhost) { bhost.remove(); bhost = null; }
+  M.playSeq++;
   if (audio) { try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (e) { /* 没关系 */ } }
-  M.q = []; M.i = -1; M.order = null; M.nextUp = null; M.lists = {}; M.restored = false; M.genre = ''; M.upList = []; M.resumeAt = 0;
+  revokeBlobUrl();
+  if (localDb) { try { localDb.close(); } catch (e) {} localDb = null; } localDbUid = ''; localDbP = null;
+  M.q = []; M.i = -1; M.order = null; M.nextUp = null; M.lists = {}; M.restored = false; M.genre = ''; M.upList = []; M.resumeAt = 0; M.local = []; M.localLoaded = false;
   close();
   if (root) { root.remove(); root = null; }   // 页面整个拿掉、下次重建：搜索框、列表里不会留着上一个账号的东西
   if (mini) { mini.remove(); mini = null; }
