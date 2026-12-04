@@ -59,7 +59,7 @@
 })();
 </script>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="preload" as="script" href="app.js?v=20261204k">
+<link rel="preload" as="script" href="app.js?v=20261204m">
 <link rel="preconnect" href="https://uaoiqbxptnbrvkzjwguc.supabase.co" crossorigin>
 <link rel="dns-prefetch" href="https://uaoiqbxptnbrvkzjwguc.supabase.co">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2264%22 height=%2264%22 viewBox=%220 0 512 512%22%3E%3Crect width=%22512%22 height=%22512%22 rx=%22115%22 fill=%22%235B3BD8%22/%3E%3Cg transform=%22translate%28256 256%29 scale%281.0%29 translate%28-256 -256%29%22%3E%0A%3Cg fill=%22%23fff%22%3E%3Crect x=%2296%22 y=%22120%22 width=%22320%22 height=%22236%22 rx=%2296%22/%3E%3Cpath d=%22M158 340 L132 416 L236 350 Z%22/%3E%3C/g%3E%0A%3Ccircle cx=%22180%22 cy=%22238%22 r=%2220%22 fill=%22%236C4DF0%22 fill-opacity=%22.45%22/%3E%3Ccircle cx=%22256%22 cy=%22238%22 r=%2227%22 fill=%22%236C4DF0%22 fill-opacity=%22.75%22/%3E%3Ccircle cx=%22342%22 cy=%22238%22 r=%2235%22 fill=%22%23FF4F8B%22/%3E%0A%3C/g%3E%3C/svg%3E">
@@ -106,10 +106,11 @@
   button { font-family: inherit; cursor: pointer; border: none; border-radius: 12px; padding: 8px 14px; background: var(--surface2); color: var(--ink); font-size: 14px; transition: transform .12s ease, opacity .12s ease, background .12s ease; }
   button:active { transform: scale(.96); }
   button:disabled { opacity: .55; }
-  input, textarea { font-family: inherit; font-size: 16px; padding: 12px 14px; border-radius: 14px; border: 1.5px solid var(--line); outline: none; background: var(--surface); color: var(--ink); transition: border-color .15s, box-shadow .15s; }
+  :where(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]), textarea) { font-family: inherit; font-size: 16px; padding: 12px 14px; border-radius: 14px; border: 1.5px solid var(--line); outline: none; background: var(--surface); color: var(--ink); transition: border-color .15s, box-shadow .15s; }
   input::placeholder { color: var(--muted); }
-  input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
-  button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  :where(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]):focus, textarea:focus) { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input:focus-visible, textarea:focus-visible { outline: none; }
   svg.ic { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; display: block; }
   .logo { display: block; }
 
@@ -135,7 +136,7 @@
     body.chat-open .msg-body { max-width: min(74%, 680px); }
     body.chat-open #emoji-panel { left: max(16px, calc((100% - 900px) / 2)); right: auto; width: min(460px, calc(100% - 32px)); max-width: 460px; }
     body.chat-open #stk-suggest { right: max(16px, calc((100% - 900px) / 2)); }
-    body.chat-open #msg-menu { left: calc(372px + (100vw - 372px) / 2); }
+    body.chat-open #msg-menu, body.chat-open .sheet, body.chat-open #record-overlay { left: calc(372px + (100vw - 372px) / 2); }
     body.chat-open #nbar, body.chat-open #msg-banner { left: calc(372px + (100vw - 372px) / 2); right: auto; width: min(520px, calc(100vw - 404px)); margin: 0; }
     body.chat-open #nbar { transform: translate(-50%, calc(-100% - 30px)); }
     body.chat-open #nbar.show { transform: translateX(-50%); }
@@ -154,8 +155,8 @@
   .msg.same-prev.mine .bubble { border-top-right-radius: 8px; }
   .msg.same-prev:not(.mine) .bubble { border-top-left-radius: 8px; }
   .msg.swiping { transition: none !important; }
-  #priv-veil { position: fixed; inset: 0; z-index: 99999; background: var(--bg); background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); display: none; align-items: center; justify-content: center; flex-direction: column; gap: 10px; color: var(--ink); font-weight: 700; font-size: 16px; cursor: pointer; }
-  #priv-veil.on { display: flex; }
+  #priv-veil { position: fixed; inset: 0; z-index: 99999; background: var(--glass); background: color-mix(in srgb, var(--bg) 68%, transparent); backdrop-filter: blur(26px) saturate(1.2); -webkit-backdrop-filter: blur(26px) saturate(1.2); display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; color: var(--ink); font-weight: 700; font-size: 16px; cursor: pointer; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .15s ease, visibility 0s linear .15s; will-change: opacity; }
+  #priv-veil.on { opacity: 1; visibility: visible; pointer-events: auto; transition: none; }
   .view { display: none; position: absolute; inset: 0; flex-direction: column; }
   .view.active { display: flex; }
 
@@ -360,7 +361,7 @@
   .mo-at-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; background: var(--accent); color: #fff; padding: 4px 8px; border-radius: 10px; }
   .mo-at-chip b { cursor: pointer; font-weight: 700; opacity: .85; padding: 0 1px; }
   .mo-editor { padding: 0 14px; }
-  #moment-text { width: 100%; min-height: 110px; max-height: 34vh; resize: none; border: 1.5px solid var(--line); border-radius: 16px; padding: 12px 14px; font-size: 15px; line-height: 1.5; background: var(--surface2); color: var(--ink); font-family: inherit; }
+  #moment-text { width: 100%; min-height: 110px; max-height: 34vh; resize: none; border: 1.5px solid var(--line); border-radius: 16px; padding: 12px 14px; font-size: 16px; line-height: 1.5; background: var(--surface2); color: var(--ink); font-family: inherit; }
   .mo-imgs-edit { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
   .mo-thumb { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--surface2); }
   .mo-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -368,7 +369,9 @@
   .mo-tools { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 12px; font-size: 12px; color: var(--muted); }
   .mo-tools button { background: var(--surface2); color: var(--accent); font-weight: 600; padding: 7px 12px; border-radius: 12px; }
   #moment-sheet { width: min(420px, 92vw); }
-  body.kb #moment-sheet { top: calc(var(--vvt, 0px) + 8px); transform: translateX(-50%); max-height: calc(var(--vvh, 100dvh) - 16px); overflow-y: auto; }
+  body.kb #moment-sheet, body.kb #form-sheet, body.kb #gi-sheet { top: calc(var(--vvt, 0px) + env(safe-area-inset-top, 0px) + 8px); transform: translateX(-50%); max-height: calc(var(--vvh, 100dvh) - env(safe-area-inset-top, 0px) - 16px); overflow-y: auto; animation: none; }
+  body.kb.kb-shifted #moment-sheet, body.kb.kb-shifted #form-sheet, body.kb.kb-shifted #gi-sheet { top: calc(var(--vvt, 0px) + 8px); max-height: calc(var(--vvh, 100dvh) - 16px); }
+  body.kb.kb-shifted #chat-jump-unread { top: 66px; }
   body.kb #moment-text { min-height: 80px; max-height: 26vh; }
 
   .conv-item { display: flex; align-items: center; gap: 13px; padding: 12px 16px; cursor: pointer; border-bottom: 1px solid var(--line); transition: background .12s; }
@@ -656,7 +659,7 @@
   .gi-pending { font-size: 12.5px; color: var(--muted); padding: 2px 0 10px; line-height: 1.55; }
   .gi-opt { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; background: var(--surface2); border-radius: 12px; margin: 8px 0 6px; font-size: 13px; }
   .gi-search { padding: 0 0 8px; }
-  .gi-search input { width: 100%; height: 36px; padding: 6px 12px; border-radius: 12px; background: var(--surface2); border: 1px solid transparent; font-size: 14px; }
+  .gi-search input { width: 100%; height: 36px; padding: 6px 12px; border-radius: 12px; background: var(--surface2); border: 1px solid transparent; font-size: 16px; }
   .gi-search input:focus { border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
   .gi-empty { padding: 14px 4px; font-size: 13px; color: var(--muted); }
   .gi-files { display: flex; flex-direction: column; gap: 8px; padding: 2px 0 8px; }
@@ -731,7 +734,7 @@
   .fs-btns button + button { border-left: 1px solid var(--line); color: var(--accent); }
   .fs-btns button:disabled { opacity: .45; }
   .draft { color: var(--danger); }
-  #chat-search { position: absolute; left: 0; right: 0; top: 0; bottom: 0; z-index: 5; background: var(--bg, var(--surface)); display: none; flex-direction: column; padding-top: env(safe-area-inset-top); }
+  #chat-search { position: absolute; left: 0; right: 0; top: 0; bottom: 0; z-index: 20; background: var(--bg, var(--surface)); display: none; flex-direction: column; padding-top: env(safe-area-inset-top); }
   #chat-search.active { display: flex; }
   .cs-bar { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line); }
   #cs-input { flex: 1; padding: 10px 14px; border-radius: 18px; background: var(--surface2); border: 1.5px solid var(--line); font-size: 16px; }
@@ -962,7 +965,7 @@
   #splash .sp-line::after { content: ""; position: absolute; top: 0; bottom: 0; width: 40%; border-radius: 3px; background: var(--accent); animation: splbar 1.1s ease-in-out infinite; }
   @keyframes splbar { 0% { transform: translateX(-130%); } 100% { transform: translateX(300%); } }
 
-  /* ===== 20261204k 体验与功能样式 ===== */
+  /* ===== 20261204m 体验与功能样式 ===== */
   html[data-theme="dark"] #banner { color: #ffd27d; }
   @media (prefers-color-scheme: dark) { html:not([data-theme="light"]) #banner { color: #ffd27d; } }
   #msg-menu-backdrop.active { animation: fadein .16s ease; }
@@ -1620,6 +1623,6 @@
 </div>
 
 <div id="priv-veil" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" style="width:36px;height:36px;color:var(--accent)"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><div>Chatter 隐私保护中</div><div style="font-size:13px;font-weight:400;color:var(--muted)">回到界面自动恢复</div></div>
-<script src="app.js?v=20261204k" defer onerror="this.onerror=null;var s=document.createElement('script');s.src='app.js?v=20261204k&retry='+Date.now();s.defer=true;document.body.appendChild(s);"></script>
+<script src="app.js?v=20261204m" defer onerror="this.onerror=null;var s=document.createElement('script');s.src='app.js?v=20261204m&retry='+Date.now();s.defer=true;document.body.appendChild(s);"></script>
 </body>
 </html>

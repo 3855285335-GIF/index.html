@@ -130,7 +130,8 @@ const CSS = `
 .mu-field{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:46px;padding:0 6px 0 14px;background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);margin:0}
 .mu-field>svg{color:var(--accent);flex-shrink:0}
 .mu-field input{flex:1;min-width:0;border:0;padding:0;height:44px;background:transparent;box-shadow:none;border-radius:0;font-size:16px;color:var(--ink)}
-.mu-field input:focus{box-shadow:none;border:0}
+.mu-field input:focus,.mu-field input:focus-visible{box-shadow:none;border:0;outline:none!important}
+.mu-field:focus-within{box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 28%,transparent),var(--shadow)}
 .mu-field input::-webkit-search-cancel-button{display:none}
 .mu-clr{width:34px;height:34px;border-radius:12px;padding:0;background:transparent;color:var(--muted);display:none;align-items:center;justify-content:center;flex-shrink:0}
 .mu-field.has .mu-clr{display:flex}
@@ -173,7 +174,7 @@ const CSS = `
 .mu-nt .mu-rs{font-size:14px}
 .mu-like.on{color:var(--accent2)}
 .mu-prog{width:100%;max-width:420px;margin-top:18px}
-.mu-prog input{width:100%;margin:0;-webkit-appearance:none;appearance:none;background:transparent;height:28px;cursor:pointer}
+.mu-prog input{width:100%;margin:0;-webkit-appearance:none;appearance:none;background:transparent;height:28px;cursor:pointer;border:0;padding:0;border-radius:0;box-shadow:none}.mu-prog input:focus{outline:none;border:0;box-shadow:none}
 .mu-prog input::-webkit-slider-runnable-track{height:4px;border-radius:999px;background:var(--line)}
 .mu-prog input::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;border-radius:50%;background:var(--accent);margin-top:-5.5px;box-shadow:0 2px 6px rgba(0,0,0,.25)}
 @media (max-height:700px){.mu-big{width:min(66vw,240px,34vh);margin:4px 0 14px}}
@@ -204,7 +205,7 @@ const CSS = `
 .mu-src{display:flex;gap:4px;margin:2px 12px 10px;background:var(--surface);padding:4px;border-radius:14px;box-shadow:var(--shadow)}
 .mu-src button{flex:1;height:36px;border-radius:10px;background:transparent;color:var(--muted);font-size:14px;padding:0 6px}
 .mu-src button.on{background:var(--accent);color:#fff;font-weight:600}
-.mu-bart{width:74px;height:46px;border-radius:9px;object-fit:cover;background:var(--surface2);flex-shrink:0;display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.mu-bart{width:46px;height:46px;border-radius:10px;object-fit:cover;background:var(--surface2);flex-shrink:0;display:flex;align-items:center;justify-content:center;color:var(--muted)}
 .mu-bv{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:4px 16px calc(20px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center}
 .mu-slot{width:100%;max-width:640px;aspect-ratio:16/9;border-radius:14px;background:#000;margin:4px 0 16px;flex-shrink:0}
 .mu-bv .mu-state{text-align:center;max-width:420px;line-height:1.55}
@@ -271,6 +272,7 @@ function show() {
   root.querySelectorAll('.mu-v').forEach(el => el.classList.toggle('on', el.dataset.v === t.v));
   if (t.v === 'home') renderHome(); else if (t.v === 'list') renderList(t); else if (t.v === 'now') renderNow(); else if (t.v === 'bili') renderBiliNow();
   placeBili();
+  paintMini();
 }
 function go(v, d) {
   M.stack.push({ v: v, d: d || {} });
@@ -363,12 +365,15 @@ function renderList(t) {
 const srcTabs = (on) => '<div class="mu-src" role="tablist"><button type="button" role="tab" data-act="src" data-s="bili"' + (on === 'bili' ? ' class="on" aria-selected="true"' : '') + '>B 站 · 中文歌多</button><button type="button" role="tab" data-act="src" data-s="au"' + (on === 'au' ? ' class="on" aria-selected="true"' : '') + '>Audius · 独立音乐</button></div>';
 
 /* ---------- B 站（中文歌）：服务器替手机搜，用 B 站官方播放器在 App 里放 ---------- */
-const plays = n => !n ? '' : n >= 1e8 ? (n / 1e8).toFixed(1) + ' 亿次播放' : n >= 1e4 ? (n / 1e4).toFixed(n >= 1e5 ? 0 : 1) + ' 万次播放' : n + ' 次播放';
-const bimg = (x, cls) => x && x.pic ? '<img class="' + cls + '" src="' + esc(x.pic + '@160w_100h_1c.jpg') + '" data-raw="' + esc(x.pic) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '<div class="' + cls + '">' + ico(I.note, 20) + '</div>';
+const bimg = (x, cls) => {
+  const sz = cls === 'mu-big' ? '@480w_480h_1c.jpg' : '@160w_160h_1c.jpg';
+  return x && x.pic ? '<img class="' + cls + '" src="' + esc(x.pic + sz) + '" data-raw="' + esc(x.pic) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '<div class="' + cls + '">' + ico(I.note, cls === 'mu-big' ? 64 : 20) + '</div>';
+};
+const biliToLike = x => ({ id: 'bili:' + x.bv, src: 'bili', bv: x.bv, t: x.t, a: x.a || '', d: x.d || 0, pic: x.pic || '', s: x.pic ? x.pic + '@160w_160h_1c.jpg' : '', m: x.pic || '', l: x.pic || '' });
 function brows(list, key) {
   const c = M.bili && M.bili.item;
-  return '<div class="mu-list">' + list.map((x, i) => '<div class="mu-row' + (c && c.bv === x.bv ? ' cur' : '') + '" data-act="brow" data-k="' + esc(key) + '" data-i="' + i + '">' + bimg(x, 'mu-bart') +
-    '<div class="mu-tx"><div class="mu-rt">' + esc(x.t) + '</div><div class="mu-rs">' + esc([x.a, x.d ? mmss(x.d) : '', plays(x.p)].filter(Boolean).join(' · ')) + '</div></div></div>').join('') + '</div>';
+  return '<div class="mu-list">' + list.map((x, i) => '<div class="mu-row' + (c && c.bv === x.bv ? ' cur' : '') + '" data-act="brow" data-k="' + esc(key) + '" data-i="' + i + '">' + bimg(x, 'mu-art') +
+    '<div class="mu-tx"><div class="mu-rt">' + esc(x.t) + '</div><div class="mu-rs">' + esc([x.a, x.d ? mmss(x.d) : ''].filter(Boolean).join(' · ')) + '</div></div></div>').join('') + '</div>';
 }
 async function loadBili(key, q, more) {
   const L = M.lists[key] = more ? M.lists[key] : { items: [], loading: true, err: '', page: 0, pages: 1, done: false, q: q };
@@ -392,7 +397,7 @@ function renderBiliList(t) {
   else if (L.err && !L.items.length) h = msg('B 站没搜到', L.err, '<button type="button" class="mu-btn pri" data-act="bretry" data-k="' + esc(key) + '">重试</button>');
   else if (!L.items.length) h = msg('B 站没找到', '换个说法试试');
   else h = '<div style="padding:2px 0">' + brows(L.items, key) + '</div>' + (L.done ? '<div class="mu-from">没有更多了</div>' : '<div style="text-align:center"><button type="button" class="mu-btn" data-act="bmore" data-k="' + esc(key) + '"' + (L.more ? ' disabled' : '') + '>' + (L.more ? '正在加载…' : '加载更多') + '</button></div>') +
-    '<div class="mu-from">视频来自 B 站，用 B 站的播放器在这里放</div>';
+    '<div class="mu-from">音源来自 B 站</div>';
   R('list').innerHTML = srcTabs('bili') + h;
 }
 let bhost = null;
@@ -401,10 +406,13 @@ function playBili(list, i) {
   const x = list && list[i]; if (!x) return;
   if (audio && !audio.paused) audio.pause();   // Audius 的歌先停，不叠在一起
   M.bili = { list: list.slice(0, 100), i: Math.min(i, 99), item: x };
+  M.biliVid = false;
+  addRecent(biliToLike(x));
   if (!bhost) { bhost = document.createElement('div'); bhost.id = 'mu-bili'; document.body.appendChild(bhost); }
   bhost.innerHTML = '<iframe allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen title="B 站播放器" src="' + esc(biliSrc(x.bv)) + '"></iframe>';
-  paintMini(); paintBiliRows();
+  paintBiliRows();
   if (M.on && top() && top().v === 'bili') renderBiliNow(); else if (M.on) go('bili');
+  paintMini();
   try { window.dispatchEvent(new CustomEvent('chatter-music')); } catch (e) { /* 应用页的小组件跟着变 */ }
 }
 function biliStep(d) { const b = M.bili; if (!b || b.list.length < 2) return; playBili(b.list, (b.i + d + b.list.length) % b.list.length); }
@@ -417,9 +425,9 @@ function stopBili() {
   try { window.dispatchEvent(new CustomEvent('chatter-music')); } catch (e) { /* 应用页的小组件跟着变 */ }
 }
 function paintBiliRows() { if (!root) return; const c = M.bili && M.bili.item; root.querySelectorAll('[data-act="brow"]').forEach(r => { const L = r.dataset.k === 'bnow' ? (M.bili || {}).list : (M.lists[r.dataset.k] || {}).items, it = L && L[+r.dataset.i]; r.classList.toggle('cur', !!(c && it && it.bv === c.bv)); }); }
-function placeBili() {   // B 站的播放器一直留在页面里（挪位置会重新加载）：在 B 站这一页时盖在黑框上，别的时候挪到屏幕外面接着放
+function placeBili() {   // B 站的播放器一直留在页面里（挪位置会重新加载）：展开画面时盖在框上，默认收起时挪到屏幕外接着放
   if (!bhost) return;
-  const slot = M.on && M.bili && top() && top().v === 'bili' && root && R('slot');
+  const slot = M.on && M.bili && M.biliVid && top() && top().v === 'bili' && root && R('slot');
   if (slot) { const r = slot.getBoundingClientRect(); bhost.style.left = r.left + 'px'; bhost.style.top = r.top + 'px'; bhost.style.width = r.width + 'px'; bhost.style.height = r.height + 'px'; }
   else { bhost.style.left = '-9999px'; bhost.style.top = '0px'; bhost.style.width = '320px'; bhost.style.height = '180px'; }
 }
@@ -427,13 +435,17 @@ addEventListener('resize', placeBili);
 function renderBiliNow() {
   const b = M.bili, box = R('bili');
   if (!b) { box.innerHTML = msg('没有在放 B 站的歌', ''); placeBili(); return; }
-  const x = b.item;
-  box.innerHTML = '<div class="mu-slot" data-r="slot"></div>' +
-    '<div class="mu-nt"><div class="mu-tx"><div class="mu-rt">' + esc(x.t) + '</div><div class="mu-rs">' + esc([x.a, x.d ? mmss(x.d) : '', plays(x.p)].filter(Boolean).join(' · ')) + '</div></div></div>' +
-    '<div class="mu-ctl"><button type="button" class="mu-ib mu-side" data-act="bprev" aria-label="上一个"' + (b.list.length < 2 ? ' disabled' : '') + '>' + ico(I.prev, 28) + '</button><button type="button" class="mu-ib mu-side" data-act="bnext" aria-label="下一个"' + (b.list.length < 2 ? ' disabled' : '') + '>' + ico(I.next, 28) + '</button><button type="button" class="mu-ib mu-side" data-act="bsend" aria-label="发给好友">' + ico(I.send, 22) + '</button></div>' +
-    '<div class="mu-state">点画面里的 ▶ 开始放（B 站的播放器要你自己点一下）。离开这一页也会接着放，底部的迷你条能回到这里或者停掉。</div>' +
-    (b.list.length > 1 ? '<div class="mu-up"><div class="mu-sec">这次搜到的</div>' + brows(b.list, 'bnow') + '</div>' : '') +
-    '<div class="mu-from">视频和播放器来自 B 站</div>';
+  const x = b.item, liked = isLiked('bili:' + x.bv);
+  box.innerHTML = (M.biliVid ? '<div class="mu-slot" data-r="slot"></div>' : bimg(x, 'mu-big')) +
+    '<div class="mu-nt"><div class="mu-tx"><div class="mu-rt">' + esc(x.t) + '</div><div class="mu-rs">' + esc([x.a, x.d ? mmss(x.d) : ''].filter(Boolean).join(' · ')) + '</div></div>' +
+    '<button type="button" class="mu-ib mu-like' + (liked ? ' on' : '') + '" data-act="blike" aria-label="' + (liked ? '取消喜欢' : '喜欢') + '">' + ico(liked ? I.heartOn : I.heart, 24) + '</button></div>' +
+    '<div class="mu-ctl"><button type="button" class="mu-ib mu-side" data-act="bprev" aria-label="上一首"' + (b.list.length < 2 ? ' disabled' : '') + '>' + ico(I.prev, 28) + '</button>' +
+    '<button type="button" class="mu-btn" style="margin:0" data-act="bvid">' + (M.biliVid ? '收起画面' : '展开播放器') + '</button>' +
+    '<button type="button" class="mu-ib mu-side" data-act="bnext" aria-label="下一首"' + (b.list.length < 2 ? ' disabled' : '') + '>' + ico(I.next, 28) + '</button>' +
+    '<button type="button" class="mu-ib mu-side" data-act="bsend" aria-label="发给好友">' + ico(I.send, 22) + '</button></div>' +
+    '<div class="mu-state">' + (M.biliVid ? '点画面里的播放键即可开始；收起画面或离开这一页也会接着放。' : '如果手机没有自动出声，点“展开播放器”手动点一下播放键即可；离开这一页也会接着放。') + '</div>' +
+    (b.list.length > 1 ? '<div class="mu-up"><div class="mu-sec">歌单队列</div>' + brows(b.list, 'bnow') + '</div>' : '') +
+    '<div class="mu-from">音源与播放器来自 B 站</div>';
   requestAnimationFrame(placeBili);
 }
 
@@ -457,7 +469,8 @@ function ensureAudio() {
   setupSession();
   return audio;
 }
-function playAt(list, i, from) {   // 把这串歌作为播放列表，从第 i 首开始放
+function playAt(list, i, from) {
+  M.restored = true;   // 把这串歌作为播放列表，从第 i 首开始放
   if (!list || !list[i]) return;
   const start = Math.max(0, Math.min(i - 100, list.length - 200));   // 播放列表最多 200 首：取所选这首前后的一段（以前只取前 200 首，第 201 首就放不了）
   M.q = list.slice(start, start + 200); M.i = i - start; M.order = null; M.nextUp = null; M.from = from || '';
@@ -600,6 +613,24 @@ function stopAudio() {
   if (M.on && top() && top().v === 'now') back();
   paint();
 }
+function ensureInMini() {
+  if (!root) return null;
+  let im = root.querySelector('#mu-in-mini');
+  if (!im) {
+    im = document.createElement('div'); im.id = 'mu-in-mini'; im.setAttribute('role', 'button');
+    im.addEventListener('click', e => {
+      const b = e.target.closest('[data-act]');
+      if (b && b.dataset.act === 'mini-pp') { e.stopPropagation(); toggle(); return; }
+      if (b && b.dataset.act === 'mini-next') { e.stopPropagation(); if (M.bili) biliStep(1); else step(1); return; }
+      if (b && b.dataset.act === 'mini-close') { e.stopPropagation(); stopAudio(); return; }
+      if (b && b.dataset.act === 'mini-stop') { e.stopPropagation(); stopBili(); return; }
+      open(M.bili ? 'bili' : 'now');
+    });
+    im.addEventListener('error', e => { const ig = e.target; if (ig && ig.tagName === 'IMG') artFallback(ig); }, true);
+    root.appendChild(im);
+  }
+  return im;
+}
 /* ---------- 迷你播放条：在主界面底部（聊天里不显示） ---------- */
 function paintMini() {
   const t = cur();
@@ -611,25 +642,26 @@ function paintMini() {
     mini.addEventListener('click', e => {
       const b = e.target.closest('[data-act]');
       if (b && b.dataset.act === 'mini-pp') { e.stopPropagation(); toggle(); return; }
-      if (b && b.dataset.act === 'mini-next') { e.stopPropagation(); step(1); return; }
+      if (b && b.dataset.act === 'mini-next') { e.stopPropagation(); if (M.bili) biliStep(1); else step(1); return; }
       if (b && b.dataset.act === 'mini-stop') { e.stopPropagation(); stopBili(); return; }
       if (b && b.dataset.act === 'mini-close') { e.stopPropagation(); stopAudio(); return; }
       open(M.bili ? 'bili' : 'now');
     });
     mini.addEventListener('error', e => { const im = e.target; if (im && im.tagName === 'IMG') artFallback(im); }, true);
   }
-  if (M.bili) {   // 在放 B 站的：显示它，能点回去或者停掉（没法暂停）
-    const x = M.bili.item, k = 'b|' + x.bv;
-    if (mini.dataset.k !== k) { mini.dataset.k = k; mini.innerHTML = bimg(x, 'mu-art') + '<div class="mu-tx"><div class="mu-rt">' + esc(x.t) + '</div><div class="mu-rs">B 站 · ' + esc(x.a || '') + '</div></div><button type="button" class="mu-ib" data-act="mini-stop" aria-label="停止">' + ico(I.x, 22) + '</button>'; }
+  if (M.bili) {   // 在放 B 站的：显示它，能点回去、切下一首或停掉
+    const x = M.bili.item, hasNext = M.bili.list && M.bili.list.length > 1, k = 'b|' + x.bv + '|' + (hasNext ? 1 : 0);
+    const nextBtn = hasNext ? '<button type="button" class="mu-ib" data-act="mini-next" aria-label="下一首">' + ico(I.next, 20) + '</button>' : '';
+    if (mini.dataset.k !== k) { mini.dataset.k = k; mini.innerHTML = bimg(x, 'mu-art') + '<div class="mu-tx"><div class="mu-rt">' + esc(x.t) + '</div><div class="mu-rs">B 站 · ' + esc(x.a || '') + '</div></div>' + nextBtn + '<button type="button" class="mu-ib" data-act="mini-stop" aria-label="停止">' + ico(I.x, 22) + '</button>'; }
     mini.classList.toggle('on', !M.on);
     if (root) {
-      let im = root.querySelector('#mu-in-mini');
+      const im = ensureInMini();
       const curV = (top() || {}).v, showIn = M.on && (curV === 'home' || curV === 'list');
       if (im) {
         im.classList.toggle('on', !!showIn);
         if (showIn && im.dataset.k !== k) {
           im.dataset.k = k;
-          im.innerHTML = bimg(x, 'mu-art') + '<div class="mu-tx"><div class="mu-rt">' + esc(x.t) + '</div><div class="mu-rs">B 站 · ' + esc(x.a || '') + '</div></div><button type="button" class="mu-ib" data-act="mini-stop" aria-label="关闭播放器">' + ico(I.x, 18) + '</button>';
+          im.innerHTML = bimg(x, 'mu-art') + '<div class="mu-tx"><div class="mu-rt">' + esc(x.t) + '</div><div class="mu-rs">B 站 · ' + esc(x.a || '') + '</div></div>' + nextBtn + '<button type="button" class="mu-ib" data-act="mini-stop" aria-label="关闭播放器">' + ico(I.x, 18) + '</button>';
         }
       }
       root.classList.toggle('has-mini', !!(im && showIn));
@@ -656,20 +688,7 @@ function paintMini() {
   }
   mini.classList.toggle('on', !M.on);
   if (root) {
-    let im = root.querySelector('#mu-in-mini');
-    if (!im) {
-      im = document.createElement('div'); im.id = 'mu-in-mini'; im.setAttribute('role', 'button');
-      im.addEventListener('click', e => {
-        const b = e.target.closest('[data-act]');
-        if (b && b.dataset.act === 'mini-pp') { e.stopPropagation(); toggle(); return; }
-        if (b && b.dataset.act === 'mini-next') { e.stopPropagation(); step(1); return; }
-        if (b && b.dataset.act === 'mini-close') { e.stopPropagation(); stopAudio(); return; }
-        if (b && b.dataset.act === 'mini-stop') { e.stopPropagation(); stopBili(); return; }
-        open(M.bili ? 'bili' : 'now');
-      });
-      im.addEventListener('error', e => { const ig = e.target; if (ig && ig.tagName === 'IMG') artFallback(ig); }, true);
-      root.appendChild(im);
-    }
+    const im = ensureInMini();
     const curV = (top() || {}).v;
     const showIn = M.on && (curV === 'home' || curV === 'list') && (t || M.bili);
     im.classList.toggle('on', !!showIn);
@@ -698,8 +717,9 @@ function restore() {   // 重开 App：把上次的播放列表放回来（不�
 
 /* ---------- 点击 ---------- */
 function playNext(t) {   // 把这首排到正在放的那首后面：先记住正在放的是哪首，再从列表里拿掉重复的、插进去
-  if (!t) return;
-  const c = cur(); if (!c) { playAt([t], 0); return; }
+  if (!t || t.src === 'bili') return;
+  restore();
+  const c = cur(); if (!c) { playAt([t], 0); B.toast('开始播放“' + t.t + '”'); return; }
   if (c.id === t.id) { B.toast('正在放的就是这首'); return; }
   const q = M.q.filter(x => x.id !== t.id), k = q.findIndex(x => x.id === c.id);
   if (k < 0) return;
@@ -711,8 +731,8 @@ function trackActs(t, from, i) {
   const liked = isLiked(t.id);
   B.acts(t.t, [
     { label: liked ? '取消喜欢' : '喜欢', fn: () => { const on = toggleLike(t); B.toast(on ? '已加到“我喜欢”' : '已取消喜欢'); show(); } },
-    cur() && M.q.length ? { label: '下一首播放', fn: () => playNext(t) } : null,
-    { label: '发给好友', fn: () => B.forward('\u2063M\u2063' + JSON.stringify({ src: 'au', id: t.id, t: t.t, a: t.a || '', art: t.m || t.s || '', d: t.d || 0, p: t.p || '' }) + '\u2063https://audius.co' + (t.p || '')) },
+    t.src !== 'bili' && cur() && M.q.length ? { label: '下一首播放', fn: () => playNext(t) } : null,
+    { label: '发给好友', fn: () => t.src === 'bili' ? B.forward('\u2063M\u2063' + JSON.stringify({ src: 'bili', bv: t.bv, t: t.t, a: t.a || '', art: t.pic || '', d: t.d || 0 }) + '\u2063https://www.bilibili.com/video/' + t.bv) : B.forward('\u2063M\u2063' + JSON.stringify({ src: 'au', id: t.id, t: t.t, a: t.a || '', art: t.m || t.s || '', d: t.d || 0, p: t.p || '' }) + '\u2063https://audius.co' + (t.p || '')) },
     from === 'recent' ? { label: '从最近播放里删掉', fn: () => { LSs(uidKey('ch2muRecent'), recent().filter(x => x.id !== t.id)); show(); } } : null,
     { label: '取消', fn: null }
   ].filter(Boolean));
@@ -731,9 +751,17 @@ function onClick(e) {
     case 'likes': go('list', { key: 'likes' }); break;
     case 'recent': go('list', { key: 'recent' }); break;
     case 'row': { const L = rowList(el.dataset.from), i = +el.dataset.i, t = L && L[i]; if (!t) break;
+      if (t.src === 'bili' && t.bv) {
+        const bList = L.filter(x => x && x.src === 'bili' && x.bv).map(x => ({ bv: x.bv, t: x.t, a: x.a || '', d: x.d || 0, pic: x.pic || '' }));
+        const bi = Math.max(0, bList.findIndex(x => x.bv === t.bv));
+        playBili(bList.length ? bList : [{ bv: t.bv, t: t.t, a: t.a || '', d: t.d || 0, pic: t.pic || '' }], bi);
+        break;
+      }
       if (cur() && cur().id === t.id) { if (audio && audio.paused) toggle(); if (!top() || top().v !== 'now') go('now'); break; }
       if (el.dataset.from === 'up') { const k = M.q.findIndex(x => x.id === t.id); if (k >= 0) { M.i = k; startCur(true); } break; }
-      playAt(L, i, el.dataset.from); go('now'); break; }
+      const auList = L.filter(x => !x.src || x.src !== 'bili');
+      const ai = Math.max(0, auList.findIndex(x => x.id === t.id));
+      playAt(auList, ai, el.dataset.from); go('now'); break; }
     case 'row-more': e.stopPropagation(); { const L = rowList(el.dataset.from), t = L && L[+el.dataset.i]; if (t) trackActs(t, el.dataset.from, +el.dataset.i); } break;
     case 'toggle': toggle(); break;
     case 'prev': step(-1); break;
@@ -751,6 +779,8 @@ function onClick(e) {
       playBili(L, i); break; }
     case 'bprev': biliStep(-1); break;
     case 'bnext': biliStep(1); break;
+    case 'bvid': M.biliVid = !M.biliVid; renderBiliNow(); break;
+    case 'blike': { const x = M.bili && M.bili.item; if (x) { const on = toggleLike(biliToLike(x)); B.toast(on ? '已加到“我喜欢”' : '已取消喜欢'); renderBiliNow(); } break; }
     case 'bsend': { const x = M.bili && M.bili.item; if (x) B.forward('\u2063M\u2063' + JSON.stringify({ src: 'bili', bv: x.bv, t: x.t, a: x.a || '', art: x.pic || '', d: x.d || 0 }) + '\u2063https://www.bilibili.com/video/' + x.bv); break; }
     case 'bili-stop': stopBili(); break;
   }

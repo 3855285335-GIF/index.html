@@ -739,7 +739,7 @@ function fixPreview(key) {   // 本机也没有记录：去取这个会话最后
   if (!sb || !S.me || pvAsked.has(key)) return; pvAsked.add(key);
   sb.from('messages').select('type,body,created_at').eq('conv_key', key).order('created_at', { ascending: false }).limit(10).then(r => {
     const m = r && !r.error && Array.isArray(r.data) && r.data.find(x => !isCtrlMsg(x)), c = convOf(key);
-    if (m && c && !parseQ(c.last_body).text) { c.last_body = previewOf(m); if (!c.last_ts && m.created_at) c.last_ts = m.created_at; sched('list'); }
+    if (m && c && (isCtrlMsg({ body: c.last_body }) || !parseQ(c.last_body).text)) { c.last_body = previewOf(m); if (!c.last_ts && m.created_at) c.last_ts = m.created_at; sched('list'); }
   }, () => {});
 }
 function renderList() {
@@ -835,7 +835,7 @@ function renderChatTitle() { try { } catch (e) {}
 function renderEnv() {
   const ua = navigator.userAgent || '';
   const inapp = /MicroMessenger|QQ\/|Alipay|DingTalk|Weibo|baiduboxapp|Quark|UCBrowser/i.test(ua);
-  const L = [], ok = (b, t) => { L.push((b ? '' : '') + t); };
+  const L = [], ok = (b, t) => { L.push((b ? '[正常] ' : '[异常] ') + t); };
   ok(window.isSecureContext, '安全环境 (https)');
   ok(!!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia), '麦克风/摄像头接口');
   ok(typeof RTCPeerConnection !== 'undefined', 'WebRTC 通话');
@@ -843,16 +843,16 @@ function renderEnv() {
   ok(!iosAppWebview(), iosAppWebview() ? 'iOS App 内置浏览器：录音/通话已禁用以防闪退，请用 Safari 打开' : '非 iOS App 内置浏览器');
   ok(!inapp, inapp ? '内置浏览器（常不支持通话/录音，请用 Safari / Chrome 打开）' : '非内置浏览器');
   if (S.rt.db) ok(true, '实时消息通道');
-  else L.push(S.noInbox ? '🟡 实时消息通道连不上 → 消息每 2 秒同步一次（运行 setup-v4.sql 后会变成即时）' : '🟡 实时消息通道连不上 → 已切换备用通道（消息基本即时到达）');
+  else L.push(S.noInbox ? '[备用] 实时消息通道连不上 → 消息每 2 秒同步一次（运行 setup-v4.sql 后会变成即时）' : '[备用] 实时消息通道连不上 → 已切换备用通道（消息基本即时到达）');
   if (S.rt.user) ok(true, '快速通道 / 通话信令');
-  else if (!S.noSigDb) L.push('🟡 快速通道连不上 → 通话信号改走备用通道');
+  else if (!S.noSigDb) L.push('[备用] 快速通道连不上 → 通话信号改走备用通道');
   else ok(false, '通话信令不可用：请在 Supabase 运行 setup-v4.sql');
-  if (S.noPres) L.push('🟡 在线状态：未运行 setup-v4.sql，网络不好时可能显示离线');
+  if (S.noPres) L.push('[备用] 在线状态：未运行 setup-v4.sql，网络不好时可能显示离线');
   if (S.v6 === true) ok(true, '表情包 / 视频 / 文件');
-  else if (S.v6 === false) L.push('🟡 表情包 / 视频 / 文件：要先在 Supabase 运行 setup-v6.sql');
+  else if (S.v6 === false) L.push('[备用] 表情包 / 视频 / 文件：要先在 Supabase 运行 setup-v6.sql');
   else L.push('正在检查表情包 / 视频 / 文件功能…');
   L.push(pushDiag());
-  L.push('ℹ️ 中转服务器：' + turns().map(p => p.name).join('、') + '（来自' + turnFrom + '）');
+  L.push('[说明] 中转服务器：' + turns().map(p => p.name).join('、') + '（来自' + turnFrom + '）');
   $('diag').textContent = L.join('\n');
   $('errlog').textContent = LOG.join('\n') || '（暂无错误）';
 }
@@ -1497,12 +1497,13 @@ function onIncoming(m, noInc) {
   touchConv(m.conv, previewOf(m), m.created_at, !noInc && first && !readingChat(m.conv) && m.type !== 'call');
   if (!S.profiles[m.from_acc]) fetchProfile(m.from_acc);
 }
+function hideMsgPreview() { try { return !!LS.get('ch2hideBanner', false) || (typeof pushSt === 'function' && pushSt().pv === false); } catch (e) { return !!LS.get('ch2hideBanner', false); } }
 let msgBannerT = 0;
 function inAppBanner(m) {
   try {
     const el = $('msg-banner'); if (!el || !m) return;
     const who = m.from_acc === ME() ? '我' : (m.conv && isGroupKey(m.conv) ? (grpName(m.conv) || '群聊') + ' · ' + peerName(m.from_acc) : peerName(m.from_acc));
-    const txt = LS.get('ch2hideBanner', false) ? '发来一条新消息' : (previewOf(m) || '');
+    const txt = hideMsgPreview() ? '发来一条新消息' : (previewOf(m) || '');
     const pf = S.profiles[m.from_acc] || {};
     const av = avatarHTML(who, pf.avatar_url, false, m.from_acc || '');
     el.innerHTML = '<span class="mb-av">' + av + '</span><b>' + esc(who) + '</b><span>' + esc(txt) + '</span>';
@@ -3096,7 +3097,7 @@ async function removeFriend(acc) {
 }
 /* ================= 黑名单 / 拉黑 ================= */
 function isBlocked(acc) { return !!acc && S.blocks && S.blocks.has(acc); }
-function paintBlocksBtn() { const bb = $('btn-blocks'); if (bb) bb.textContent = S.blocks && S.blocks.size ? ('黑名单：' + S.blocks.size + ' 人') : '黑名单'; }
+function paintBlocksBtn() { setBtnVal('btn-blocks', '黑名单', S.blocks && S.blocks.size ? (S.blocks.size + ' 人') : ''); }
 async function loadBlocks() {
   if (!sb || !S.uid) return;
   const generation = accountGeneration;
@@ -3533,7 +3534,7 @@ async function startCall(video) {
 }
 async function onInvite(p) {
   if (!p.sdp || typeof p.sdp.sdp !== 'string') return;
-  if (!S.friends.includes(p.from)) return;
+  if (!S.friends.includes(p.from) || isBlocked(p.from)) return;
   if (GC.on) { toast(peerName(p.from) + ' 来电，你正在群语音中'); sig(p.from, 'busy', { id: p.id }); return; }
   if (S.incoming && S.incoming.id === p.id) return;
   if (S.call && S.call.id === p.id) return;
@@ -3647,7 +3648,7 @@ async function onIce(p) {
 function onSig(p) {
   if (!p || typeof p !== 'object' || typeof p.from !== 'string' || typeof p.id !== 'string') return;
   if (GC.on && p.cid && p.cid === GC.cid && typeof p.t === 'string' && p.t.indexOf('g') === 0) { if (!sigDup(p)) return gcOnSig(p); return; }   // 群语音：成员不一定互为好友，不能按好友过滤
-  if (!S.friends.includes(p.from)) return;
+  if (!S.friends.includes(p.from) || isBlocked(p.from)) return;
   if (S.call?.id === p.id && S.call.peer !== p.from) return;
   if (S.incoming?.id === p.id && S.incoming.from !== p.from) return;
   // 不再查 signals 表：该表对登录用户不可读、且信令取完即删；只认好友 + 一次性 id
@@ -4189,7 +4190,13 @@ function teardown() {
   S.bootInited = false; editWatchAt = 0;
   S.me = null; S.uid = null; S.token = null; S.convs = []; S.msgs = []; S.out = new Map(); S.conv = null; S.peer = null; S.friends = []; S.blocks = new Set(); paintBlocksBtn(); S.requests = []; S.profiles = {}; S.online = new Set(); S.fbOnline = new Set(); S.noSigDb = false; S.noPres = false; S.noInbox = false; S.seen = new Set(); S.peerRead = {}; S.reply = null; S.typingUntil = 0; hidden = new Set(); stopFlash();
   S.v6 = undefined; S.v7 = undefined; S.v8 = undefined; S.v9 = undefined; S.mperm = {}; MO.aud = {}; MO.mode = 'all'; MO.vis = null; S.reqKnown = null; PUSH.srv = undefined; PUSH.last = ''; hideNBar(); S.stk = null; stkOk = false; schemaAt = 0; pmUid = null; S.remarks = {}; S.stUsed = null; hideSuggest(); $('emoji-panel').classList.remove('active'); closeProfile();
-  clearInterval(GRP.chatT); GRP.chatT = 0; clearInterval(GRP.muteT); GRP.muteT = 0; GRP.list = []; GRP.members = {}; GRP.membersAt = {}; GRP.count = {}; GRP.cursor = {}; GRP.done = new Set(); GRP.loadAt = 0; GRP.invAt = 0; GRP.invLoaded = false;
+  clearInterval(GRP.chatT); GRP.chatT = 0; clearInterval(GRP.muteT); GRP.muteT = 0; clearInterval(GC.tipT); GC.tipT = 0; gcTipHide(); clearTimeout(S._juT); closeTextZoom(); closeLightbox(); GRP.list = []; GRP.members = {}; GRP.membersAt = {}; GRP.count = {}; GRP.cursor = {}; GRP.done = new Set(); GRP.loadAt = 0; GRP.invAt = 0; GRP.invLoaded = false;
+  GL.info = {}; GL.busy = {}; GL.fail = {}; GL.link = {};
+  wsThen = null; muThen = null;
+  applyChatBg(''); FBG = {}; fbgUid = null; moCoverApplied = ''; moCoverTried = '';
+  try { const _mc = $('mo-cover'), _mci = $('mo-cover-img'); if (_mc) _mc.classList.remove('has-cover'); if (_mci) _mci.style.backgroundImage = ''; } catch (e) {}
+  clearTimeout(msgBannerT); msgBannerT = 0;
+  try { const _mb = $('msg-banner'); if (_mb) { _mb.classList.remove('on'); _mb.textContent = ''; _mb.onclick = null; } } catch (e) {}
   S.gInvites = [];
   msgCacheClear();
   return Promise.all([imageCleanup, outgoingUid && idbClear(outgoingUid, true)]);
@@ -4444,12 +4451,23 @@ async function fitJpeg(file, maxW, q) {
   cv.getContext('2d').drawImage(bmp, 0, 0, w, h); if (bmp.close) bmp.close();
   return await new Promise(r => cv.toBlob(r, 'image/jpeg', q));
 }
+function safeCssBgUrl(u) {
+  const s = String(u || '').trim();
+  if (!s) return '';
+  if (/^blob:/i.test(s)) return s.replace(/["'\\()\r\n]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  try {
+    const p = new URL(s, location.href);
+    if (p.protocol !== 'https:' && p.protocol !== 'http:') return '';
+    return p.href.replace(/["'\\()\r\n]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  } catch (e) { return ''; }
+}
 function applyChatBg(url) {
-  const v = url ? 'url("' + String(url).replace(/"/g, '%22') + '")' : 'none';
+  const safe = safeCssBgUrl(url);
+  const v = safe ? 'url("' + safe + '")' : 'none';
   document.documentElement.style.setProperty('--chat-bg', v);
   const cv = document.getElementById('chat-view');
   if (cv) cv.style.backgroundImage = v;   // 同时写到元素上，避免变量在某些时机丢失导致背景“消失”
-  document.body.classList.toggle('has-chat-bg', !!url);
+  document.body.classList.toggle('has-chat-bg', !!safe);
 }
 let FBG = {}, fbgUid = null;
 function fbgLoad() { if (fbgUid !== S.uid) { FBG = LS.get('ch2fbg:' + (S.uid || ''), {}) || {}; fbgUid = S.uid; } }
@@ -4476,7 +4494,8 @@ function applyMomentCover() {
   moCoverTried = u;
   const done = function () {
     if (moCoverTried !== u || !img) return;
-    img.style.backgroundImage = 'url("' + String(u).replace(/"/g, '%22') + '")';
+    const _su = safeCssBgUrl(u); if (!_su) { el.classList.remove('has-cover'); return; }
+    img.style.backgroundImage = 'url("' + _su + '")';
     el.classList.add('has-cover'); moCoverApplied = u;
     try { LS.set(moCoverKey(), u); } catch (e) {}
   };
@@ -4636,6 +4655,10 @@ document.addEventListener('keydown', function (e) {
   try {
     if ($('text-zoom')?.classList.contains('active')) { closeTextZoom(); return; }
     if ($('act-sheet')?.classList.contains('active')) { closeActs(); return; }
+    if ($('chat-search')?.classList.contains('active')) { closeSearch(); return; }
+    if (document.body.classList.contains('ws-open') && window.ChatterSearch?.closeNow) { window.ChatterSearch.closeNow(); return; }
+    if (document.body.classList.contains('mu-open') && window.ChatterMusic?.closeNow) { window.ChatterMusic.closeNow(); return; }
+    if (navPanel) { closeNavigation(true); return; }
     if ($('form-sheet')?.classList.contains('active')) { if ($('form-sheet').dataset.locked !== '1') closeForm(); return; }
     if ($('msg-menu')?.classList.contains('active')) { closeMenu(); return; }
     if ($('vis-sheet')?.classList.contains('active')) { closeVis(); return; }
@@ -4660,18 +4683,19 @@ function searchMsgs() {
         .order('created_at', { ascending: false })
         .limit(40);
       if (error) throw error;
-      const rows = (data || []).filter(function (m) { return m && m.type !== 'call' && m.type !== 'recalled'; });
+      const rows = (data || []).map(rowToMsg).filter(function (m) { return m && m.type === 'text' && !isHidden(m) && !isCtrlMsg(m) && !parseMusicMsg(m.body); });
       if (!rows.length) { toast('没有找到相关消息'); return; }
       const items = rows.slice(0, 12).map(function (m) {
-        const gp = isGroupKey(m.conv_key);
+        const gp = isGroupKey(m.conv);
         const other = m.from_acc === ME() ? m.to_acc : m.from_acc;
-        const conv = gp ? m.conv_key : convKeyOf(ME(), other);
-        const txt = (parseQ(m.body).text || ('[' + m.type + ']')).replace(/\s+/g, ' ').slice(0, 26);
-        const label = (gp ? grpName(m.conv_key) + ' · ' + peerName(m.from_acc) : peerName(other)) + '：' + txt;
-        return { label: label, fn: function () { openConv(conv, gp ? conv : other); setTimeout(function () { try { const el = document.querySelector('.msg[data-id="' + m.id + '"]'); if (el) { el.scrollIntoView({ block: 'center' }); el.style.transition = 'background .3s'; el.style.background = 'rgba(255,214,0,.28)'; setTimeout(function () { el.style.background = ''; }, 1800); } } catch (x) {} }, 1400); } };
+        const conv = gp ? m.conv : convKeyOf(ME(), other);
+        const txt = (parseQ(m.body).text || ('[' + m.type + ']')).replace(/\s+/g, ' ').slice(0, 24);
+        const dt = m.created_at ? new Date(m.created_at).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' }) + ' ' : '';
+        const label = dt + (gp ? grpName(m.conv) + ' · ' + peerName(m.from_acc) : peerName(other)) + '：' + txt;
+        return { label: label, fn: function () { openConv(conv, gp ? conv : other).then(function () { if (S.conv === conv) gotoMsg(m.id); }); } };
       });
       items.push({ label: '关闭', danger: true, fn: function () {} });
-      openActs('找到 ' + rows.length + ' 条', items);
+      openActs('找到 ' + rows.length + ' 条' + (rows.length > 12 ? '（显示最近 12 条）' : ''), items);
     } catch (e) { logErr('search', e); toast('搜索失败：' + (e && e.message ? e.message : e)); }
   });
 }
@@ -5490,7 +5514,7 @@ function momentReactHTML(id, isMine) {
     return '<div class="mo-comment" data-cid="' + esc(c.id) + '" data-acc="' + esc(c.author_acc) + '"><b class="mo-cauthor" data-acc="' + esc(c.author_acc) + '">' + esc(peerName(c.author_acc)) + '</b>' + to + '：' + esc(c.body) + '</div>';
   }).join('') + '</div>' : '';
   const vn = (isMine && MV[id]) || 0;
-  const vBtn = vn ? '<button class="mo-act mo-views" data-views="1" type="button">👀 ' + vn + ' 人看过</button>' : '';
+  const vBtn = vn ? '<button class="mo-act mo-views" data-views="1" type="button">' + vn + ' 人看过</button>' : '';
   return '<div class="mo-acts"><button class="mo-act' + (liked ? ' on' : '') + '" data-like="1" type="button">♥ ' + (like.length || '赞') + '</button><button class="mo-act" data-comment="1" type="button">评论</button>' + vBtn + '</div>' + likers + list;
 }
 function momentCardHTML(m, i) {
@@ -5564,13 +5588,13 @@ function momentVis(m) {   // 一条动态现在的可见范围：all 全部好�
   return { mode: 'all', list: [] };
 }
 function visText(mode, n) {
-  return mode === 'priv' ? '🔒 仅自己可见' : mode === 'only' ? '仅 ' + n + ' 位好友可见' : mode === 'except' ? '不给 ' + n + ' 位好友看' : '全部好友可见';
+  return mode === 'priv' ? '仅自己可见' : mode === 'only' ? '仅 ' + n + ' 位好友可见' : mode === 'except' ? '不给 ' + n + ' 位好友看' : '全部好友可见';
 }
 function momentVisText(m) { const v = momentVis(m); return visText(v.mode, v.list.length); }
 function paintVisLabel() {
   const b = $('moment-vis'); if (!b) return;
   const n = MO.vis ? MO.vis.length : 0;
-  b.textContent = MO.mode === 'priv' ? '🔒 仅自己可见' : MO.mode === 'only' ? '谁可以看：' + n + ' 位好友' : MO.mode === 'except' ? '不给谁看：' + n + ' 位好友' : '谁可以看：全部好友';
+  b.textContent = MO.mode === 'priv' ? '仅自己可见' : MO.mode === 'only' ? '谁可以看：' + n + ' 位好友' : MO.mode === 'except' ? '不给谁看：' + n + ' 位好友' : '谁可以看：全部好友';
 }
 let visSel = [], visMode = 'all', visTarget = null;
 function paintMomentVideo() {
@@ -6049,9 +6073,28 @@ function applyTheme() {
         new Response(dark ? 'dark' : 'light')
       )).catch(() => {});
     }
-    const b = $('btn-theme');
-    if (b) b.textContent = '🎨 主题：' + (t === 'auto' ? '跟随系统' : (t === 'dark' ? '深色' : '浅色'));
+    setBtnVal('btn-theme', '主题', t === 'auto' ? '跟随系统' : (t === 'dark' ? '深色' : '浅色'));
   } catch (e) {}
+}
+function setBtnVal(id, title, val) {
+  const b = $(id); if (!b) return;
+  const vEl = b.querySelector('.mi-v');
+  if (vEl) {
+    if (val) vEl.textContent = val;
+    else vEl.remove();
+    return;
+  }
+  if (b.querySelector('.mi-ic')) {
+    if (val) {
+      const span = document.createElement('span');
+      span.className = 'mi-v';
+      span.textContent = val;
+      const arr = b.querySelector('.mi-arr');
+      if (arr) b.insertBefore(span, arr); else b.appendChild(span);
+    }
+    return;
+  }
+  b.textContent = val ? (title + '：' + val) : title;
 }
 function cycleTheme() {
   const order = ['auto', 'light', 'dark'];
@@ -6101,14 +6144,23 @@ async function runChatSearch(q) {
   } catch (e) { logErr('search-chat', e); rows = S.msgs.filter(m => m.type === 'text'); }
   if (seq !== csSeq || generation !== chatGeneration) return;
   const low = q.toLowerCase();
-  const hit = rows.filter(m => !isHidden(m) && !isCtrlMsg(m) && parseQ(m.body).text.toLowerCase().indexOf(low) >= 0).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 50);
+  const hit = rows.filter(m => !isHidden(m) && !isCtrlMsg(m) && !parseMusicMsg(m.body) && parseQ(m.body).text.toLowerCase().indexOf(low) >= 0).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 50);
   $('cs-list').innerHTML = hit.length ? hit.map(m => '<div class="cs-item" data-id="' + esc(m.id) + '"><div class="cs-meta">' + esc(m.from_acc === ME() ? '我' : peerName(m.from_acc)) + ' · ' + esc(new Date(m.created_at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })) + '</div><div class="cs-text">' + hl(parseQ(m.body).text, q) + '</div></div>').join('') : '<div class="cs-empty">没有找到相关消息</div>';
 }
 async function gotoMsg(id) {
   closeSearch();
   const generation = chatGeneration;
-  for (let i = 0; generation === chatGeneration && i < 40 && !msgElOf(id) && S.hasMore && S.conv; i++) { await loadOlder(); }
+  const revealInMem = () => {
+    if (!msgElOf(id) && S.msgs.some(x => x && x.id === id)) {
+      S.renderLimit = Math.max(S.renderLimit || 200, S.msgs.length);
+      chatRender(false);
+    }
+  };
+  revealInMem();
+  if (!msgElOf(id) && S.hasMore && S.conv) toast('正在定位历史消息…');
+  for (let i = 0; generation === chatGeneration && i < 40 && !msgElOf(id) && S.hasMore && S.conv; i++) { await loadOlder(); revealInMem(); }
   if (generation !== chatGeneration) return;
+  revealInMem();
   if (msgElOf(id)) jumpTo(id); else toast('这条消息太久远，没能定位到');
 }
 
@@ -6270,16 +6322,17 @@ const extOfType = (t, d) => { const s = String(t || '').split('/')[1] || ''; ret
 
 /* ---- 表情数据：emoji + 中文关键词（用于搜索和联想） ---- */
 const EMO_SRC = [
-  ['笑脸', '😀 笑 开心 哈哈|😃 笑 开心 高兴|😄 笑 开心 哈哈哈|😁 嘿嘿 笑 呲牙|😆 哈哈 大笑 乐|😅 尴尬 汗 苦笑|🤣 笑死 笑哭 哈哈哈 打滚|😂 笑哭 笑死 哈哈 破涕为笑|🙂 微笑 呵呵 嗯|🙃 倒脸 无奈 调皮|😉 眨眼 调皮|😊 害羞 开心 微笑|😇 天使 乖 无辜|🥰 喜欢 爱 幸福|😍 花痴 喜欢 爱|🤩 星星眼 崇拜 哇 厉害|😘 亲亲 么么哒 飞吻|😗 亲 啵|😚 亲亲 害羞|😋 好吃 馋 美味|😛 吐舌 调皮|😜 调皮 吐舌 眨眼|🤪 疯 搞怪 傻|😝 调皮 略略略|🤑 钱 发财 财迷|🤗 抱抱 拥抱 抱|🤭 偷笑 捂嘴 嘻嘻|🤫 嘘 安静 保密|🤔 想 思考 疑问|🤐 闭嘴 不说|🤨 怀疑 疑惑 挑眉|😐 无语 面无表情|😑 无语 呵呵 无奈|😶 无言 沉默|😏 得意 坏笑 哼|😒 不爽 嫌弃|🙄 白眼 无语 翻白眼|😬 尴尬 龇牙|😌 放松 欣慰 满足|😔 失落 难过 沮丧|😪 困 瞌睡|🤤 流口水 馋 想吃|😴 睡觉 困 晚安 睡了|😷 口罩 生病 感冒|🤒 发烧 生病|🤕 受伤 疼|🤢 恶心 想吐|🤮 吐 恶心|🤧 打喷嚏 感冒|🥵 热 好热|🥶 冷 好冷|🥴 晕 醉 迷糊|😵 晕 头晕|🤯 炸裂 震惊 崩溃|🤠 牛仔 帅|🥳 庆祝 派对 生日 耶|😎 酷 帅 墨镜 得意|🤓 学霸 书呆子 眼镜|🧐 观察 研究|😕 困惑 疑惑 不解|😟 担心 忧虑|🙁 不开心 难过|😮 哇 惊讶|😯 惊讶 哦|😲 震惊 惊讶 吃惊|😳 脸红 害羞 尴尬 啊这|🥺 可怜 委屈 求求 拜托|😢 感动 忍泪 委屈|🥲 含泪微笑 苦笑|😨 害怕 吓|😰 冷汗 紧张 焦虑|😥 失望 唉|😢 哭 难过 伤心|😭 大哭 哭 伤心 呜呜|😱 惊恐 吓死 尖叫 震惊|😖 纠结 难受|😣 忍 坚持 难受|😞 失望 失落|😓 汗 累|😩 累 疲惫 崩溃|😫 累死 好累|🥱 打哈欠 困 无聊|😤 生气 哼 气|😡 生气 愤怒 气死|😠 生气 怒|🤬 骂人 暴怒|😈 坏 恶魔 坏笑|💀 骷髅 死了 笑死|💩 便便 屎|🤡 小丑|👻 鬼 幽灵 吓|👽 外星人|🤖 机器人|😺 猫 笑|😹 猫 笑哭|😻 猫 喜欢 花痴|🙈 不看 害羞 捂眼 猴子|🙉 不听 猴子|🙊 不说 捂嘴 猴子|😅 融化 无语|👌 敬礼 收到 遵命|🫣 偷看 害羞|🫢 捂嘴 惊讶'],
+  ['笑脸', '😀 笑 开心 哈哈|😃 笑 开心 高兴|😄 笑 开心 哈哈哈|😁 嘿嘿 笑 呲牙|😆 哈哈 大笑 乐|😅 尴尬 汗 苦笑|🤣 笑死 笑哭 哈哈哈 打滚|😂 笑哭 笑死 哈哈 破涕为笑|🙂 微笑 呵呵 嗯|🙃 倒脸 无奈 调皮|😉 眨眼 调皮|😊 害羞 开心 微笑|😇 天使 乖 无辜|🥰 喜欢 爱 幸福|😍 花痴 喜欢 爱|🤩 星星眼 崇拜 哇 厉害|😘 亲亲 么么哒 飞吻|😗 亲 啵|😚 亲亲 害羞|😋 好吃 馋 美味|😛 吐舌 调皮|😜 调皮 吐舌 眨眼|🤪 疯 搞怪 傻|😝 调皮 略略略|🤑 钱 发财 财迷|🤗 抱抱 拥抱 抱|🤭 偷笑 捂嘴 嘻嘻|🤫 嘘 安静 保密|🤔 想 思考 疑问|🤐 闭嘴 不说|🤨 怀疑 疑惑 挑眉|😐 无语 面无表情|😑 无语 呵呵 无奈|😶 无言 沉默|😏 得意 坏笑 哼|😒 不爽 嫌弃|🙄 白眼 无语 翻白眼|😬 尴尬 龇牙|😌 放松 欣慰 满足|😔 失落 难过 沮丧|😪 困 瞌睡|🤤 流口水 馋 想吃|😴 睡觉 困 晚安 睡了|😷 口罩 生病 感冒|🤒 发烧 生病|🤕 受伤 疼|🤢 恶心 想吐|🤮 吐 恶心|🤧 打喷嚏 感冒|🥵 热 好热|🥶 冷 好冷|🥴 晕 醉 迷糊|😵 晕 头晕|🤯 炸裂 震惊 崩溃|🤠 牛仔 帅|🥳 庆祝 派对 生日 耶|😎 酷 帅 墨镜 得意|🤓 学霸 书呆子 眼镜|🧐 观察 研究|😕 困惑 疑惑 不解|😟 担心 忧虑|🙁 不开心 难过|😮 哇 惊讶|😯 惊讶 哦|😲 震惊 惊讶 吃惊|😳 脸红 害羞 尴尬 啊这|🥺 可怜 委屈 求求 拜托|🥹 感动 忍泪 委屈|🥲 含泪微笑 苦笑|😨 害怕 吓|😰 冷汗 紧张 焦虑|😥 失望 唉|😢 哭 难过 伤心|😭 大哭 哭 伤心 呜呜|😱 惊恐 吓死 尖叫 震惊|😖 纠结 难受|😣 忍 坚持 难受|😞 失望 失落|😓 汗 累|😩 累 疲惫 崩溃|😫 累死 好累|🥱 打哈欠 困 无聊|😤 生气 哼 气|😡 生气 愤怒 气死|😠 生气 怒|🤬 骂人 暴怒|😈 坏 恶魔 坏笑|💀 骷髅 死了 笑死|💩 便便 屎|🤡 小丑|👻 鬼 幽灵 吓|👽 外星人|🤖 机器人|😺 猫 笑|😹 猫 笑哭|😻 猫 喜欢 花痴|🙈 不看 害羞 捂眼 猴子|🙉 不听 猴子|🙊 不说 捂嘴 猴子|🫠 融化 无语|🫡 敬礼 收到 遵命|🫣 偷看 害羞|🫢 捂嘴 惊讶'],
   ['手势', '👍 赞 好 棒 点赞 可以 好的|👎 差 踩 不行|👌 好的 ok 可以 没问题 收到|✌️ 耶 胜利 剪刀手|🤞 好运 祈祷|🤟 爱你|🤘 摇滚|🤙 打电话 联系|👈 左|👉 右 你|👆 上|👇 下|☝️ 一 注意|✋ 停 举手|🖐️ 手掌 五|👋 你好 拜拜 再见 嗨 挥手|👏 鼓掌 厉害 棒 拍手|🙌 欢呼 万岁 太好了|👐 张开手|🤲 捧|🙏 谢谢 拜托 求 祈祷 感谢|🤝 握手 合作 成交|💪 加油 厉害 强壮 努力|✍️ 写 记录|💅 美甲 优雅|👀 看 偷看 围观 眼睛|🫶 比心 爱你|🫰 比心'],
   ['爱心', '❤️ 爱心 爱 红心 喜欢|🧡 橙心|💛 黄心|💚 绿心|💙 蓝心|💜 紫心|🖤 黑心|🤍 白心|🤎 棕心|💔 心碎 伤心 失恋|❣️ 爱|💕 爱心 喜欢|💞 爱心|💓 心跳|💗 心动|💖 闪亮爱心|💘 一箭穿心 丘比特|💝 礼物 爱心|💋 吻 亲 红唇|💯 一百分 满分 完美'],
   ['动物和自然', '🐶 狗 小狗 汪|🐱 猫 小猫 喵|🐭 老鼠|🐹 仓鼠|🐰 兔子 兔|🦊 狐狸|🐻 熊|🐼 熊猫 国宝|🐨 考拉|🐯 老虎 虎|🦁 狮子|🐮 牛 奶牛|🐷 猪 小猪|🐸 青蛙 蛙|🐵 猴子|🐔 鸡|🐧 企鹅|🐦 鸟|🐤 小鸡|🦆 鸭子 鸭|🦉 猫头鹰|🐺 狼|🐴 马|🦄 独角兽|🐝 蜜蜂|🦋 蝴蝶|🐌 蜗牛 慢|🐢 乌龟 慢|🐍 蛇|🐙 章鱼|🐟 鱼 摸鱼|🐠 热带鱼|🐳 鲸鱼|🐬 海豚|🦈 鲨鱼|🐊 鳄鱼|🦖 恐龙|🐉 龙|🐾 爪印 脚印|🌹 玫瑰 花|🌸 樱花 花|🌻 向日葵|🌷 郁金香|🍀 四叶草 幸运|🌲 树|🌈 彩虹|☀️ 太阳 晴天 早安|🌙 月亮 晚安|⭐ 星星|✨ 闪亮 闪闪|⚡ 闪电|🔥 火 厉害 火爆|❄️ 雪 冷|☁️ 云|🌧️ 下雨 雨|☔ 雨伞 下雨|🌊 浪 海'],
   ['吃喝', '🍎 苹果|🍊 橘子|🍋 柠檬 酸|🍉 西瓜 吃瓜|🍇 葡萄|🍓 草莓|🍑 桃子|🍒 樱桃|🥭 芒果|🍍 菠萝|🥝 猕猴桃|🍌 香蕉|🍅 番茄 西红柿|🥑 牛油果|🌽 玉米|🌶️ 辣椒 辣|🍞 面包|🥐 可颂|🧀 奶酪|🍳 煎蛋 做饭|🍔 汉堡 饿了|🍟 薯条|🍕 披萨|🌭 热狗|🍜 面 拉面 吃面|🍝 意面|🍚 米饭 吃饭 饭|🍛 咖喱|🍣 寿司|🍱 便当|🥟 饺子|🍤 炸虾|🍙 饭团|🍦 冰淇淋|🍰 蛋糕|🎂 生日蛋糕 生日 生日快乐|🍫 巧克力|🍬 糖 糖果|🍭 棒棒糖|🍩 甜甜圈|🍪 饼干|🍿 爆米花 看戏|🥤 饮料|🧋 奶茶 珍珠奶茶|☕ 咖啡|🍵 茶|🍺 啤酒 喝酒|🍻 干杯 喝酒 碰杯|🥂 干杯 庆祝 香槟|🍷 红酒'],
   ['生活', '🎉 庆祝 恭喜 撒花 耶|🎊 彩球 庆祝|🎈 气球|🎁 礼物|🏆 奖杯 冠军 第一|🥇 金牌 第一|⚽ 足球|🏀 篮球|🎮 游戏 打游戏|🎵 音乐|🎶 音乐 唱歌|🎤 唱歌 麦克风|🎧 耳机 听歌|📷 拍照 相机|📱 手机|💻 电脑 工作 上班|⌚ 手表 时间|⏰ 闹钟 起床|⏳ 等待 稍等|📚 书 学习 看书|✏️ 笔 写|💡 灯泡 主意 想法 灵感|💰 钱 发财|💸 花钱|🧧 红包|🏠 家 回家|🚗 车 开车 出发|🚌 公交|🚇 地铁|✈️ 飞机 出差 旅行|🚀 火箭 冲 起飞|🏃 跑 跑步 马上到|🚶 走路|🛏️ 睡觉 床|🛁 洗澡|💤 睡觉 困|💬 聊天 说话|💭 想 想法|📣 喇叭 打call 通知|🔔 铃 提醒|🎯 目标|🧸 玩具熊|🎀 蝴蝶结|👑 皇冠 王|💎 钻石'],
-  ['符号', '对 好的 完成 收到|❌ 错 不行 不|❓ 问号 疑问 什么|❗ 感叹号 注意|⚠️ 警告 注意|💢 生气 怒|💥 爆炸 砰|🆗 ok 好的|🆒 酷|🆘 救命 求救|🌟 星星 闪亮|⭕ 圈 对|➕ 加']
+  ['符号', '✅ 对 好的 完成 收到|❌ 错 不行 不|❓ 问号 疑问 什么|❗ 感叹号 注意|⚠️ 警告 注意|💢 生气 怒|💥 爆炸 砰|🆗 ok 好的|🆒 酷|🆘 救命 求救|🌟 星星 闪亮|⭕ 圈 对|➕ 加']
 ];
 const EMOJI = [];
-EMO_SRC.forEach(([c, s]) => s.split('|').forEach(x => { const p = x.trim().split(/\s+/); if (p[0]) EMOJI.push({ e: p[0], k: p.slice(1), c }); }));
+const _emoSeen = new Map();
+EMO_SRC.forEach(([c, s]) => s.split('|').forEach(x => { const p = x.trim().split(/\s+/); if (!p[0]) return; const prev = _emoSeen.get(p[0]); if (prev) { p.slice(1).forEach(w => { if (!prev.k.includes(w)) prev.k.push(w); }); return; } const item = { e: p[0], k: p.slice(1), c }; _emoSeen.set(p[0], item); EMOJI.push(item); }));
 const BIG = Array.from(new Set('😂 🤣 😭 🥺 😢 😍 🥰 😘 😎 🤔 😏 🙄 😤 😡 😱 🤯 😴 🥱 😋 🤤 😳 😅 👌 🙈 🤗 🤭 🤫 😇 🤡 💩 👍 👌 🙏 👏 💪 🎉 🔥 💯 ❤️ 💔 🐶 🐱 🐷 🌹 🧋 🎂'.split(' ')));
 /* 文字贴纸：自己画的（不用别人的图），发出去只占几个字节 */
 const PAL = { pink: ['#ff8fb4', '#ff3d77'], violet: ['#a594ff', '#6c5ce7'], orange: ['#ffb46b', '#ff6f3c'], teal: ['#4fd8cf', '#159e98'], blue: ['#6cc0ff', '#3a74f5'], green: ['#86dc6e', '#2fa84a'], yellow: ['#ffe27a', '#ffb31f', 1], red: ['#ff7f7f', '#e3364a'], grey: ['#a9b0c2', '#69728a'] };
@@ -6952,7 +7005,7 @@ function onConvChange(row) {
 }
 function clearAccountStorage(uid) {
   try {
-    ['ch2bubble', 'ch2bubbleAt', 'ch2bubbleCustom', 'ch2kickAt', 'ch2loginAt', 'ch2night'].forEach(k => localStorage.removeItem(k));
+    ['ch2bubble', 'ch2bubbleAt', 'ch2bubbleCustom', 'ch2kickAt', 'ch2loginAt', 'ch2night', 'ch2hideBanner', 'ch2privBlur'].forEach(k => localStorage.removeItem(k));
     Object.keys(localStorage).forEach(k => {
       if (k === 'ch2imgSession' || k === 'ch2updTry' || k.startsWith('ch2imgDrop:') || k.startsWith('ch2muLike:') || /^ch2ws(?:Hist|Seen|Pos)?:/.test(k)) return;
       if (uid && (k === 'ch2:' + uid || k.endsWith(':' + uid) || k.includes(':' + uid + ':'))) { localStorage.removeItem(k); return; }
@@ -6982,7 +7035,8 @@ function forgetBrowserData(uid) {
 }
 async function logout(opts) {
   const purged = !!(opts && opts.purged);
-  if (purged && S.uid) { try { LS.del('ch2muLike:' + S.uid); LS.del('ch2whereFav:' + S.uid); LS.del('ch2onboard:' + S.uid); sessionStorage.setItem('ch2deleted', '1'); } catch (e) {} }
+  try { LS.del('ch2whereFav:guest'); if (S.uid) LS.del('ch2whereFav:' + S.uid); } catch (e) {}
+  if (purged && S.uid) { try { LS.del('ch2muLike:' + S.uid); LS.del('ch2onboard:' + S.uid); sessionStorage.setItem('ch2deleted', '1'); } catch (e) {} }
   if (logoutPending) return;
   logoutPending = true;
   const generation = accountGeneration;
@@ -7156,8 +7210,8 @@ async function syncMyBubble() {
     LS.set('ch2bubble', v);
     rememberColor(ME(), v);
     const css = bubCss(v); if (css) document.documentElement.style.setProperty('--mine', css);
-    const b = document.getElementById('btn-bubble');
-    if (b) { const o = { violet: '紫', blue: '蓝', green: '绿', orange: '橙', pink: '粉', black: '黑' }; b.textContent = '💬 气泡：' + (o[v] || '自定义'); }
+    const o = { violet: '紫', blue: '蓝', green: '绿', orange: '橙', pink: '粉', black: '黑' };
+    setBtnVal('btn-bubble', '气泡颜色', o[v] || '自定义');
   } catch (e) {}
 }
 
@@ -7353,7 +7407,8 @@ function renderProfile() {
   const coverEl = $('pf-cover');
   if (coverEl) {
     const cu = (S.profiles[a] && S.profiles[a].cover_url) || '';
-    if (cu) { coverEl.style.backgroundImage = 'url("' + String(cu).replace(/"/g, '%22') + '")'; coverEl.style.background = 'url("' + String(cu).replace(/"/g, '%22') + '") center/cover no-repeat'; }
+    const _scu = safeCssBgUrl(cu);
+    if (_scu) { coverEl.style.background = ''; coverEl.style.backgroundImage = 'url("' + _scu + '")'; coverEl.style.backgroundPosition = 'center'; coverEl.style.backgroundSize = 'cover'; coverEl.style.backgroundRepeat = 'no-repeat'; }
     else { coverEl.style.backgroundImage = ''; const h = hueOf(a); coverEl.style.background = 'linear-gradient(135deg,hsl(' + h + ',68%,62%),hsl(' + ((h + 55) % 360) + ',70%,52%))'; }
   }
   $('pf-name').textContent = peerName(a);
@@ -7652,35 +7707,71 @@ window.__chWS = {
   sb: function () { return sb; }, uid: function () { return S.uid; },
   link: function (u, t) { openLink(u, t); }
 };
-let wsLoading = false, wsThen = null;
+let wsLoading = false, wsThen = null, wsTok = 0, wsGen = 0;
 function openWS(then) {   // then：下载好以后做什么（默认打开搜索首页）
   const go = typeof then === 'function' ? then : function () { window.ChatterSearch.open(); };
   if (window.ChatterSearch) { go(); return; }
-  wsThen = go;
+  wsThen = go; wsGen = accountGeneration;
   if (wsLoading) return;
-  const generation = accountGeneration;
+  const tok = ++wsTok;
   wsLoading = true;
-  const slow = setTimeout(function () { if (wsLoading) toast('正在打开搜索…'); }, 500);   // 网慢的时候点了放大镜要有反应
+  const slow = setTimeout(function () { if (wsLoading && tok === wsTok) toast('正在打开搜索…'); }, 500);   // 网慢的时候点了放大镜要有反应
   const s = document.createElement('script');
   s.src = 'search.js?v=' + (APP_V || '0');
-  s.onload = function () { clearTimeout(slow); wsLoading = false; const f = wsThen; wsThen = null; if (generation !== accountGeneration) return; if (window.ChatterSearch && f) f(); else if (!window.ChatterSearch) toast('搜索没加载出来，再点一次试试'); };
-  s.onerror = function () { clearTimeout(slow); wsLoading = false; wsThen = null; s.remove(); toast('网页浏览没加载出来，检查网络后再点一次'); };
+  const wsDead = setTimeout(function () {
+    if (!wsLoading || tok !== wsTok) return;
+    clearTimeout(slow); wsLoading = false; wsThen = null; s.onload = s.onerror = null;
+    try { s.remove(); } catch (e) {}
+    toast('网页浏览加载超时，请重试');
+  }, 15000);
+  s.onload = function () {
+    if (tok !== wsTok) return;
+    clearTimeout(wsDead); clearTimeout(slow); wsLoading = false; const f = wsThen, g = wsGen; wsThen = null;
+    if (g !== accountGeneration) return;
+    if (window.ChatterSearch && f) f(); else if (!window.ChatterSearch) toast('搜索没加载出来，再点一次试试');
+  };
+  s.onerror = function () {
+    if (tok !== wsTok) return;
+    clearTimeout(wsDead); clearTimeout(slow); wsLoading = false; wsThen = null; s.onload = s.onerror = null;
+    try { s.remove(); } catch (e) {}
+    toast('网页浏览没加载出来，检查网络后再点一次');
+  };
   document.body.appendChild(s);
 }
 /* ---- 音乐：界面在 music.js 里，第一次打开音乐才下载 ---- */
-let muLoading = false, muThen = null;
+let muLoading = false, muThen = null, muTok = 0, muGen = 0, muQuiet = false;
 function openMusic(then) {   // then：下载好以后做什么（默认打开音乐首页）
   const go = typeof then === 'function' ? then : function () { window.ChatterMusic.open(); };
   if (window.ChatterMusic) { go(); return; }
-  muThen = go;
-  if (muLoading) return;
-  const generation = accountGeneration;
-  muLoading = true;
-  const quiet = typeof then === 'function' && then.quiet, slow = quiet ? 0 : setTimeout(function () { if (muLoading) toast('正在打开音乐…'); }, 500);
+  const isQuiet = typeof then === 'function' && !!then.quiet;
+  muThen = go; muGen = accountGeneration;
+  if (muLoading) {
+    if (!isQuiet && muQuiet) { muQuiet = false; toast('正在打开音乐…'); }
+    return;
+  }
+  const tok = ++muTok;
+  muLoading = true; muQuiet = isQuiet;
+  const slow = isQuiet ? 0 : setTimeout(function () { if (muLoading && tok === muTok && !muQuiet) toast('正在打开音乐…'); }, 500);
   const s = document.createElement('script');
   s.src = 'music.js?v=' + (APP_V || '0');
-  s.onload = function () { clearTimeout(slow); muLoading = false; const f = muThen; muThen = null; if (generation !== accountGeneration) return; if (window.ChatterMusic && f) f(); else if (!window.ChatterMusic && !quiet) toast('音乐没加载出来，再点一次试试'); };
-  s.onerror = function () { clearTimeout(slow); muLoading = false; muThen = null; s.remove(); if (!quiet) toast('音乐没加载出来，检查网络后再点一次'); };
+  const muDead = setTimeout(function () {
+    if (!muLoading || tok !== muTok) return;
+    clearTimeout(slow); muLoading = false; muThen = null; s.onload = s.onerror = null;
+    try { s.remove(); } catch (e) {}
+    if (!muQuiet) toast('音乐加载超时，请重试');
+  }, 15000);
+  s.onload = function () {
+    if (tok !== muTok) return;
+    clearTimeout(muDead); clearTimeout(slow); muLoading = false; const f = muThen, g = muGen, q = muQuiet; muThen = null;
+    if (g !== accountGeneration) return;
+    if (window.ChatterMusic && f) f(); else if (!window.ChatterMusic && !q) toast('音乐没加载出来，再点一次试试');
+  };
+  s.onerror = function () {
+    if (tok !== muTok) return;
+    clearTimeout(muDead); clearTimeout(slow); muLoading = false; muThen = null; s.onload = s.onerror = null;
+    try { s.remove(); } catch (e) {}
+    if (!muQuiet) toast('音乐没加载出来，检查网络后再点一次');
+  };
   document.body.appendChild(s);
 }
 function musicPause() { try { if (window.ChatterMusic) window.ChatterMusic.pause(); } catch (e) {} }
@@ -7721,7 +7812,7 @@ function appsWidgets() {   // 小组件：搜索（大）、音乐、接着看
   const mu = n
     ? '<div class="apx mu' + (last ? '' : ' wide') + '" data-app="music-now" role="button"><div class="apx-h">' + apIc(APPS[1].ic, 18) + '音乐</div>' +
       (n.art ? '<img class="apx-art" src="' + esc(n.art) + '" alt="" referrerpolicy="no-referrer" onerror="this.style.display=\'none\'">' : '<span class="apx-art">' + apIc(APPS[1].ic, 26) + '</span>') +
-      '<b>' + esc(n.t) + '</b><small>' + esc(n.a || '') + '</small><div class="apx-ctl"><button type="button" data-app="music-pp" aria-label="' + (n.playing ? '暂停' : '播放') + '">' + apIc(n.playing ? APIC.pause : APIC.play, 22) + '</button>' +
+      '<b>' + esc(n.t) + '</b><small>' + esc(n.a || '') + '</small><div class="apx-ctl"><button type="button" data-app="music-pp" aria-label="' + (n.bili ? '停止' : (n.playing ? '暂停' : '播放')) + '">' + apIc(n.bili ? '<rect x="6" y="6" width="12" height="12" rx="2"/>' : (n.playing ? APIC.pause : APIC.play), 22) + '</button>' +
       '<button type="button" data-app="music-next" aria-label="下一首">' + apIc(APIC.next, 20) + '</button></div></div>'
     : '<div class="apx mu' + (last ? '' : ' wide') + '" data-app="music" role="button"><div class="apx-h">' + apIc(APPS[1].ic, 18) + '音乐</div><span class="apx-art">' + apIc(APPS[1].ic, 26) + '</span><b>听点什么</b><small>免费的独立音乐</small></div>';
   h += mu;
@@ -7857,11 +7948,11 @@ async function pushSubscribe() {
   let sub = await reg.pushManager.getSubscription();
   if (sub && !sameKey(sub, pub)) { try { await sub.unsubscribe(); } catch (e) {} sub = null; }
   if (!sub) { try { sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(pub) }); } catch (e) { logErr('subscribe', e); throw new Error(subErr(e)); } }
-  const pv = pushSt().pv !== false;
+  const pv = !hideMsgPreview();
   await pushSave(sub, pv);
   LS.set(pushKey(), { on: 1, ep: sub.endpoint, pv, at: now() });
   const j = await firePush('test');
-  toast(j && j.sent ? '通知已开启，测试通知几秒内会弹出来' : j && j.skip === 'dup' ? '通知已开启 ✅' : '通知已开启，但测试通知没发出去' + (j && j.codes ? '（推送服务回应 ' + j.codes.join('、') + '）' : PUSH.srv === false ? '：' + NO_FN : ''));
+  toast(j && j.sent ? '通知已开启，测试通知几秒内会弹出来' : j && j.skip === 'dup' ? '通知已开启' : '通知已开启，但测试通知没发出去' + (j && j.codes ? '（推送服务回应 ' + j.codes.join('、') + '）' : PUSH.srv === false ? '：' + NO_FN : ''));
 }
 function pushEnableClick() {   // 必须在点击里直接请求权限（iPhone 的要求），中间不能先等别的
   const why = pushWhy(); if (why) { toast(why); paintPush(); return; }
@@ -7894,7 +7985,9 @@ async function pushTogglePreview() {
     const reg = await swActive(), sub = await reg.pushManager.getSubscription();
     if (!sub) throw new Error('这台手机的通知登记丢了，请先关闭再重新开启');
     await pushSave(sub, pv); LS.set(pushKey(), Object.assign({}, st, { pv, ep: sub.endpoint, at: now() }));
-    toast(pv ? '通知里会显示消息内容' : '通知里只显示“发来一条新消息”，不显示内容');
+    LS.set('ch2hideBanner', !pv);
+    setBtnVal('btn-hide-banner', '横幅藏正文', !pv ? '开' : '关');
+    toast(pv ? '通知与应用内横幅均会显示消息内容' : '通知与应用内横幅均只显示“发来一条新消息”，不显示内容');
   } catch (e) { toast(e.message || '没改成功'); }
   paintPush();
 }
@@ -7928,7 +8021,7 @@ async function pushLogout() {   // 退出登录：这台手机不再收这个账
 function paintPush() {
   const btn = $('btn-notify'); if (!btn) return;
   const on = pushOn();
-  btn.textContent = on ? '📳 通知：开' : '📳 通知：关';
+  setBtnVal('btn-notify', '消息通知', on ? '开' : '关');
   const box = $('notify-box'); if (!box || box.style.display !== 'block') return;
   const why = pushWhy(), perm = notePerm(), st = pushSt();
   let t;
@@ -7952,11 +8045,11 @@ function paintPush() {
 }
 function pushDiag() {
   const why = pushWhy();
-  if (S.v8 === false) return '🟡 App 关掉后的消息 / 来电通知：' + NEED_V8;
+  if (S.v8 === false) return '[备用] App 关掉后的消息 / 来电通知：' + NEED_V8;
   if (PUSH.srv === false) return '' + NO_FN;
   if (pushOn()) return '通知已开启（这台手机）' + (PUSH.last ? '；最近一次请求推送：' + PUSH.last : '');
-  if (why) return '🟡 通知：' + why;
-  return 'ℹ️ 通知还没开启（我 → 📳 通知）' + (PUSH.last ? '；最近一次请求推送：' + PUSH.last : '');
+  if (why) return '[备用] 通知：' + why;
+  return '[说明] 通知还没开启（我 → 消息通知）' + (PUSH.last ? '；最近一次请求推送：' + PUSH.last : '');
 }
 
 /* ---- App 开着：顶部横幅；App 在后台但还没被系统关掉：系统通知（没开推送时才弹，免得一条弹两次） ---- */
@@ -7979,7 +8072,7 @@ function showNBar(o) {   // o: { key, acc, title, body, go }
   nbCur = o;
   el.querySelector('.nb-av').innerHTML = avatarHTML(o.av || o.title, avatarOf(o.acc), false, o.acc);
   el.querySelector('.nb-name').textContent = o.title;
-  const hideTxt = LS.get('ch2hideBanner', false) && o.key && (/^(?:m:|g:)/.test(o.key));
+  const hideTxt = hideMsgPreview() && o.key && (/^(?:m:|g:)/.test(o.key));
   el.querySelector('.nb-body').textContent = (o.n > 1 ? '[' + o.n + '条] ' : '') + (hideTxt ? '发来一条新消息' : o.body);
   el.classList.add('show'); el.setAttribute('aria-hidden', 'false');
   clearTimeout(nbT); nbT = setTimeout(hideNBar, 4500);
@@ -8012,7 +8105,7 @@ function noteIncoming(m) {   // 别的聊天来了新消息（开着这个聊天
   const title = gp ? peerName(m.conv) : peerName(m.from_acc);
   const body = (gp ? (m.from_acc === ME() ? '我' : peerName(m.from_acc)) + '：' : '') + previewOf(m);
   if (document.hidden) {
-    const nb = LS.get('ch2hideBanner', false) ? '发来一条新消息' : body;
+    const nb = hideMsgPreview() ? '发来一条新消息' : body;
     if (gp) { localNote(title, nb, m.conv, './#g=' + gidOf(m.conv)); return; }
     localNote(title, nb, 'm:' + m.from_acc, './#c=' + m.from_acc); return;
   }
@@ -8361,6 +8454,70 @@ function probeAccountService(force) {
   }).catch(() => {});
 }
 window.addEventListener('online', () => probeAccountService(false));
+const WHERE_SPOTS = [
+  { tag: '废弃工业风', name: '城郊老棉纺厂 / 旧铁道段', desc: '适合傍晚拍逆光剪影，安静不挤人，注意结伴和安全边界。', kw: '遗址公园' },
+  { tag: '冷门看日落', name: '高架桥下江边防洪堤', desc: '视野开阔没商业街吵闹，带两杯冰美式就能坐一下午。', kw: '湿地公园' },
+  { tag: '深夜放空', name: '24 小时旧书店 / 山顶观景台', desc: '吹风发呆或者跟死党聊通宵的好地方，远离网红打卡人潮。', kw: '观景台 山顶公园' },
+  { tag: '城市秘境', name: '老城区水塔 / 废弃温室植物园', desc: '保留着二三十年前的城市肌理，走进去像换了一个时代。', kw: '植物园 遗址' },
+  { tag: '小众野餐', name: '郊区水库大坝草坡', desc: '人少风大，傍晚水面倒影绝佳，记得把垃圾顺手带走。', kw: '水库 公园' }
+];
+let _whereLastIdx = -1;
+function openWhereToday() {
+  const uid = S.uid || 'guest';
+  const savedKey = 'ch2whereFav:' + uid;
+  const favs = savedKey ? (LS.get(savedKey, []) || []) : [];
+  const pool = WHERE_SPOTS.concat(favs);
+  let idx = Math.floor(Math.random() * pool.length);
+  if (pool.length > 1 && idx === _whereLastIdx) idx = (idx + 1) % pool.length;
+  _whereLastIdx = idx;
+  const pick = pool[idx];
+  const acts = [
+    { label: '换一个灵感', fn: () => setTimeout(openWhereToday, 30) },
+    { label: '打开地图搜索这个地点', fn: () => { openNavigation(null, null, true, '#q=' + encodeURIComponent(pick.kw || pick.name)); } },
+    { label: '添加我的私藏地点', fn: () => {
+      openForm('记一个我的私藏小众地点', [
+        { label: '地点名字', ph: '比如：西郊旧水塔', max: 30 },
+        { label: '标签', ph: '比如：看日落 / 安静', max: 16 },
+        { label: '为什么推荐', ph: '写一句你的私藏理由', max: 80 }
+      ], (vals) => {
+        const nm = String((vals && vals[0]) || '').trim();
+        if (!nm) return '请先填地点名字';
+        const cur = LS.get(savedKey, []) || [];
+        cur.unshift({ tag: String((vals && vals[1]) || '我的私藏').trim() || '我的私藏', name: nm, desc: String((vals && vals[2]) || '朋友私藏小众去处').trim(), kw: nm });
+        LS.set(savedKey, cur.slice(0, 50));
+        toast('已存进你的私藏探点库');
+        return null;
+      });
+    }}
+  ];
+  if (favs.length) {
+    acts.push({
+      label: '管理我的私藏（' + favs.length + ' 个）',
+      fn: () => {
+        const items = favs.map((f, i) => ({
+          label: '删除：' + f.name + '（' + f.tag + '）',
+          danger: true,
+          fn: () => { const c = LS.get(savedKey, []) || []; c.splice(i, 1); if (savedKey) LS.set(savedKey, c); toast('已删除私藏地点'); }
+        }));
+        items.push({ label: '关闭', fn: null });
+        openActs('管理我的私藏探点', items);
+      }
+    });
+  }
+  acts.push({ label: '关闭', fn: null });
+  openActs('今天去哪 · 随机小众灵感\n\n【' + pick.tag + '】' + pick.name + '\n' + pick.desc, acts);
+}
+function maybeShowOnboarding() {
+  if (!S.uid || !S.me || S.conv || S.convs.length || S.friends.length || (GRP.list && GRP.list.length) || document.querySelector('.sheet.active')) return;
+  const k = 'ch2onboard:' + S.uid;
+  if (LS.get(k, 0)) return;
+  LS.set(k, 1);
+  openActs('欢迎来到 Chatter！新号 3 步快速上手：\n1. 去「通讯录」搜账号或昵称加第一个好友\n2. 去「应用」试试内置搜索、音乐和导航\n3. 去「我」调深浅主题、气泡颜色和消息通知', [
+    { label: '去通讯录加好友', fn: () => { goTab('contacts'); setTimeout(() => { const i = $('search-input'); if (i) i.focus(); }, 120); } },
+    { label: '跳过，先随便看看', fn: null }
+  ]);
+}
+
 function bindUI() {
   /* 登录 / 注册 */
   $('tab-login').onclick = () => { $('tab-login').classList.add('active'); $('tab-register').classList.remove('active'); $('login-form').style.display = ''; $('register-form').style.display = 'none'; msgAuth(''); };
@@ -8516,7 +8673,7 @@ function bindUI() {
     S.stick = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
     updateJumpBottomUI();
     if (box.scrollTop < 60) {
-      const total = S.msgs.filter(m => !isHidden(m)).length;
+      const total = S.msgs.filter(m => !isHidden(m) && !isCtrlMsg(m)).length;
       if (total > (S.rendered || 0)) {   // 本地还有更早的，先扩渲染窗口，不请求
         const h = box.scrollHeight, t = box.scrollTop;
         S.renderLimit = (S.renderLimit || 200) + 80;
@@ -8643,7 +8800,7 @@ function bindUI() {
   ['touchend', 'touchcancel'].forEach(ev => box.addEventListener(ev, () => clearTimeout(pressT), { passive: true }));
   bindLightbox();
   const rsBtn = $('btn-relaysave');
-  const paintRS = () => { if (rsBtn) rsBtn.textContent = relaySave() ? '中转省流量：开' : '中转省流量：关'; };
+  const paintRS = () => { setBtnVal('btn-relaysave', '中转省流量', relaySave() ? '开' : '关'); };
   paintRS();
   if (rsBtn) rsBtn.onclick = () => {
     LS.set('ch2relaysave2', !relaySave()); paintRS();
@@ -8815,16 +8972,16 @@ function bindUI() {
   $('call-ui').onclick = () => { $('call-tip').style.display = 'none'; playEl($('remote-audio')); if (S.call && S.call.video) playEl($('remote-video')); };
 
   /* 我 */
-  const sndBtn = $('btn-sound'), paintSnd = () => { sndBtn.textContent = SFX.isOn() ? '🔔 音效：开' : '🔕 音效：关'; };
+  const sndBtn = $('btn-sound'), paintSnd = () => { setBtnVal('btn-sound', '消息音效', SFX.isOn() ? '开' : '关'); };
   paintSnd(); sndBtn.onclick = () => { SFX.setOn(!SFX.isOn()); paintSnd(); };
-  const paintImgQ = () => { const b = $('btn-imgq'); if (b) b.textContent = imgOrig() ? '🖼 图片：原图' : '🖼 图片：压缩'; };
+  const paintImgQ = () => { setBtnVal('btn-imgq', '图片画质', imgOrig() ? '原图' : '压缩'); };
   paintImgQ();
   const imgqBtn = $('btn-imgq');
   if (imgqBtn) imgqBtn.onclick = () => {
     LS.set('ch2imgq', imgOrig() ? 'auto' : 'orig'); paintImgQ();
     toast(imgOrig() ? '以后发图片用原图（聊天里先显示小图，点开看原图）' : '以后发图片压到长边 1600：省存储空间，画质会差一点');
   };
-  const paintIe = () => { const b = $('btn-imgedit'); if (b) b.textContent = imgEditOn() ? '✂️ 发送前编辑：开' : '✂️ 发送前编辑：关'; };
+  const paintIe = () => { setBtnVal('btn-imgedit', '发送前编辑', imgEditOn() ? '开' : '关'); };
   paintIe();
   const ieBtn = $('btn-imgedit');
   if (ieBtn) ieBtn.onclick = () => {
@@ -8863,7 +9020,7 @@ function bindUI() {
     try { LS.set('ch2bubbleAt', Date.now()); } catch (e) {}
     if (!remote) { try { if (S.me) S.me.bubble_color = v; if (sb && S.uid) sb.from('profiles').update({ bubble_color: v }).eq('id', S.uid).select('id').then(function () {}, function () {}); } catch (e) {} }
     const o = OPTS.find(x => x[1] === v);
-    b.textContent = '💬 气泡：' + (o ? o[0] : '自定义');
+    setBtnVal('btn-bubble', '气泡颜色', o ? o[0] : '自定义');
     document.querySelectorAll('#bub-swatches .bub-sw').forEach(function (el) { el.classList.toggle('on', el.dataset.v === v); });
   };
   const box = $('bub-swatches');
@@ -8921,7 +9078,7 @@ function bindUI() {
       if (FONTS[v]) document.documentElement.style.setProperty('--font', FONTS[v]);
       else document.documentElement.style.removeProperty('--font');
     } catch (e) {}
-    b.textContent = '🔤 字体：' + (LABEL[v] || '系统');
+    setBtnVal('btn-font', '字体', LABEL[v] || '系统');
   };
   apply(cur);
   b.onclick = function () {
@@ -8936,7 +9093,7 @@ function bindUI() {
   const b = document.getElementById('btn-night'); if (!b) return;
   const paint = function () {
     const c = nightCfg();
-    b.textContent = '🌙 夜间免打扰：' + (c && c.on ? (c.from + '–' + c.to) : '关');
+    setBtnVal('btn-night', '夜间免打扰', c && c.on ? (c.from + '–' + c.to) : '关');
   };
   paint();
   b.onclick = function () {
@@ -9248,21 +9405,15 @@ try {
   }
 } catch (e) {}
 
-/* ================= 20261204k 体验舒适度 + 隐私防窥 + 「今天去哪」 ================= */
+/* ================= 20261204m 体验舒适度 + 隐私防窥 + 「今天去哪」 ================= */
 (function initComfortAndWhere() {
-  const setBtnVal = (id, title, val) => {
-    const b = $(id); if (!b) return;
-    const vEl = b.querySelector('.mi-v');
-    if (vEl) vEl.textContent = val;
-    else b.textContent = title + '：' + val;
-  };
   const paintPriv = () => {
-    setBtnVal('btn-hide-banner', '横幅藏正文', LS.get('ch2hideBanner', false) ? '开' : '关');
+    setBtnVal('btn-hide-banner', '横幅藏正文', hideMsgPreview() ? '开' : '关');
     setBtnVal('btn-priv-blur', '离开自动毛玻璃', LS.get('ch2privBlur', false) ? '开' : '关');
   };
   let pickerExemptUntil = 0;
   document.addEventListener('click', e => {
-    const t = e.target && e.target.closest && e.target.closest('#btn-img,#btn-avatar,#btn-bg,#doc-input,#file-input,#avatar-input,#friend-bg-input,#cover-input,#moment-files,#moment-video,#moment-cover-file,#gi-file-up');
+    const t = e.target && e.target.closest && e.target.closest('#btn-img,#btn-avatar,#btn-bg,#doc-input,#file-input,#avatar-input,#friend-bg-input,#cover-input,#moment-add-img,#moment-add-video,#moment-file,#moment-video-file,#moment-cover-file,#stk-input,#group-icon-input,#gi-file-up');
     if (t) pickerExemptUntil = Date.now() + 15000;
   }, true);
   const setVeil = (on) => {
@@ -9277,10 +9428,38 @@ try {
     paintPriv();
     const v = $('priv-veil');
     if (v && !v._unlockBound) { v._unlockBound = true; v.onclick = () => setVeil(false); }
-    if ($('btn-hide-banner')) $('btn-hide-banner').onclick = () => {
-      const on = !LS.get('ch2hideBanner', false);
-      LS.set('ch2hideBanner', on); paintPriv();
-      toast(on ? '已开启：应用内横幅与前台通知不显示正文' : '已关闭横幅藏正文');
+    let hideBannerSeq = 0;
+    if ($('btn-hide-banner')) $('btn-hide-banner').onclick = async () => {
+      const on = !hideMsgPreview();
+      const seq = ++hideBannerSeq, gen = accountGeneration;
+      LS.set('ch2hideBanner', on);
+      const st = pushSt();
+      if (!st || !st.on) {
+        if (st && st.pv !== !on) LS.set(pushKey(), Object.assign({}, st, { pv: !on }));
+        paintPriv();
+        toast(on ? '已开启：应用内横幅隐藏正文' : '已关闭提醒藏正文');
+        return;
+      }
+      paintPriv();
+      try {
+        const reg = await swActive(), sub = await reg.pushManager.getSubscription();
+        if (seq !== hideBannerSeq || gen !== accountGeneration) return;
+        if (sub) {
+          await pushSave(sub, !on);
+          if (seq !== hideBannerSeq || gen !== accountGeneration) return;
+          LS.set(pushKey(), Object.assign({}, pushSt(), { pv: !on, ep: sub.endpoint, at: now() }));
+          paintPush();
+        } else {
+          LS.set(pushKey(), Object.assign({}, pushSt(), { pv: !on }));
+        }
+        paintPriv();
+        toast(on ? '已开启：应用内横幅与推送通知均隐藏正文' : '已关闭提醒藏正文');
+      } catch (e) {
+        if (seq !== hideBannerSeq || gen !== accountGeneration) return;
+        LS.set(pushKey(), Object.assign({}, pushSt(), { pv: !on }));
+        paintPriv();
+        toast('应用内横幅已更新，推送预览同步失败，请稍后重试');
+      }
     };
     if ($('btn-priv-blur')) $('btn-priv-blur').onclick = () => {
       const on = !LS.get('ch2privBlur', false);
@@ -9290,7 +9469,7 @@ try {
   };
   // 划走/失焦即刻尝试盖毛玻璃（选相册豁免），切回前台自动解锁不挡操作
   document.addEventListener('visibilitychange', () => setVeil(document.hidden));
-  window.addEventListener('blur', () => setVeil(true));
+  window.addEventListener('blur', () => { setTimeout(() => { if (document.activeElement && document.activeElement.tagName === 'IFRAME') return; setVeil(true); }, 0); });
   window.addEventListener('pagehide', () => setVeil(true));
   window.addEventListener('focus', () => setVeil(false));
   window.addEventListener('pageshow', () => setVeil(false));
@@ -9382,69 +9561,6 @@ try {
   else { bindPriv(); bindGestures(); }
 })();
 
-const WHERE_SPOTS = [
-  { tag: '废弃工业风', name: '城郊老棉纺厂 / 旧铁道段', desc: '适合傍晚拍逆光剪影，安静不挤人，注意结伴和安全边界。', kw: '老厂房 遗址公园' },
-  { tag: '冷门看日落', name: '高架桥下江边防洪堤', desc: '视野开阔没商业街吵闹，带两杯冰美式就能坐一下午。', kw: '江边 防洪堤 湿地公园' },
-  { tag: '深夜放空', name: '24 小时旧书店 / 山顶观景台', desc: '吹风发呆或者跟死党聊通宵的好地方，远离网红打卡人潮。', kw: '观景台 山顶公园' },
-  { tag: '城市秘境', name: '老城区水塔 / 废弃温室植物园', desc: '保留着二三十年前的城市肌理，走进去像换了一个时代。', kw: '植物园 遗址' },
-  { tag: '小众野餐', name: '郊区水库大坝草坡', desc: '人少风大，傍晚水面倒影绝佳，记得把垃圾顺手带走。', kw: '水库 公园' }
-];
-let _whereLastIdx = -1;
-function openWhereToday() {
-  const uid = S.uid || 'guest';
-  const savedKey = 'ch2whereFav:' + uid;
-  const favs = LS.get(savedKey, []) || [];
-  const pool = WHERE_SPOTS.concat(favs);
-  let idx = Math.floor(Math.random() * pool.length);
-  if (pool.length > 1 && idx === _whereLastIdx) idx = (idx + 1) % pool.length;
-  _whereLastIdx = idx;
-  const pick = pool[idx];
-  const acts = [
-    { label: '换一个灵感', fn: () => setTimeout(openWhereToday, 30) },
-    { label: '打开地图搜索这个地点', fn: () => { openNavigation(null, null, true, '#q=' + encodeURIComponent(pick.kw || pick.name)); } },
-    { label: '添加我的私藏地点', fn: () => {
-      openForm('记一个我的私藏小众地点', [
-        { label: '地点名字', ph: '比如：西郊旧水塔', max: 30 },
-        { label: '标签', ph: '比如：看日落 / 安静', max: 16 },
-        { label: '为什么推荐', ph: '写一句你的私藏理由', max: 80 }
-      ], (vals) => {
-        const nm = String((vals && vals[0]) || '').trim();
-        if (!nm) return '请先填地点名字';
-        const cur = LS.get(savedKey, []) || [];
-        cur.unshift({ tag: String((vals && vals[1]) || '我的私藏').trim() || '我的私藏', name: nm, desc: String((vals && vals[2]) || '朋友私藏小众去处').trim(), kw: nm });
-        LS.set(savedKey, cur.slice(0, 50));
-        toast('已存进你的私藏探点库');
-        return null;
-      });
-    }}
-  ];
-  if (favs.length) {
-    acts.push({
-      label: '管理我的私藏（' + favs.length + ' 个）',
-      fn: () => {
-        const items = favs.map((f, i) => ({
-          label: '删除：' + f.name + '（' + f.tag + '）',
-          danger: true,
-          fn: () => { const c = LS.get(savedKey, []) || []; c.splice(i, 1); LS.set(savedKey, c); toast('已删除私藏地点'); }
-        }));
-        items.push({ label: '关闭', fn: null });
-        openActs('管理我的私藏探点', items);
-      }
-    });
-  }
-  acts.push({ label: '关闭', fn: null });
-  openActs('📍 今天去哪 · 随机小众灵感\n\n【' + pick.tag + '】' + pick.name + '\n' + pick.desc, acts);
-}
-function maybeShowOnboarding() {
-  if (!S.uid || !S.me || S.conv || S.convs.length || S.friends.length || (GRP.list && GRP.list.length) || document.querySelector('.sheet.active')) return;
-  const k = 'ch2onboard:' + S.uid;
-  if (LS.get(k, 0)) return;
-  LS.set(k, 1);
-  openActs('欢迎来到 Chatter！新号 3 步快速上手：\n1. 去「通讯录」搜账号或昵称加第一个好友\n2. 去「应用」试试内置搜索、音乐和导航\n3. 去「我」调深浅主题、气泡颜色和消息通知', [
-    { label: '去通讯录加好友', fn: () => { goTab('contacts'); setTimeout(() => { const i = $('search-input'); if (i) i.focus(); }, 120); } },
-    { label: '跳过，先随便看看', fn: null }
-  ]);
-}
 if ($('btn-recovery')) $('btn-recovery').onclick = generateRecoveryCode;
 if ($('btn-delete-acc')) $('btn-delete-acc').onclick = confirmDeleteAccount;
 if ($('btn-blocks')) $('btn-blocks').onclick = function () { openBlockList(); };
@@ -9459,7 +9575,7 @@ if ($('btn-blocks')) $('btn-blocks').onclick = function () { openBlockList(); };
     'btn-priv-blur': ['t-green', '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/>'],
     'btn-theme': ['', '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16V4z"/>'],
     'btn-bubble': ['', '<path d="M4 12a8 8 0 1 1 3.3 6.5L4 20l1.2-3.4A7.9 7.9 0 0 1 4 12z"/>'],
-    'btn-relaysave': ['#0ea5e9', '<path d="M4 17a8 8 0 0 1 16 0"/><path d="M8 17a4 4 0 0 1 8 0"/><circle cx="12" cy="17" r="1"/>'],
+    'btn-relaysave': ['t-blue', '<path d="M4 17a8 8 0 0 1 16 0"/><path d="M8 17a4 4 0 0 1 8 0"/><circle cx="12" cy="17" r="1"/>'],
     'btn-font': ['', '<path d="M4 7h16M7 12h10M10 17h4"/>'],
     'btn-night': ['', '<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/>'],
     'btn-bg': ['', '<rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="8.5" cy="10" r="1.5"/><path d="M4 17l4.5-4.5 3.5 3.5 3-3 5 4"/>'],
@@ -9522,8 +9638,11 @@ async function callAccountFn(body, needAuth) {
     headers.authorization = 'Bearer ' + tok;
   }
   let r;
-  try { r = await fetch(API_URL + '/functions/v1/chatter-account', { method: 'POST', headers, body: JSON.stringify(body) }); }
-  catch (e) { throw new Error('网络连接失败，请检查网络后重试'); }
+  const ac = typeof AbortController === 'function' ? new AbortController() : null;
+  const at = ac ? setTimeout(() => ac.abort(), 15000) : 0;
+  try { r = await fetch(API_URL + '/functions/v1/chatter-account', { method: 'POST', headers, body: JSON.stringify(body), signal: ac ? ac.signal : undefined }); }
+  catch (e) { throw new Error(e && e.name === 'AbortError' ? '请求超时，请检查网络后重试' : '网络连接失败，请检查网络后重试'); }
+  finally { clearTimeout(at); }
   if (r.status === 404) throw new Error('账号恢复与注销服务尚未部署到后台');
   let j = {}; try { j = await r.json(); } catch (e) {}
   if (!r.ok || !j.ok) throw new Error(j.msg || j.error || ('服务暂不可用（' + r.status + '）'));
@@ -9564,7 +9683,7 @@ async function generateRecoveryCode() {
             lockBackdrop: true,
             hideCancel: true,
             noFocus: true,
-            after: '<button type="button" id="fs-copy-rec" class="fs-copy-btn">📋 一键复制恢复码</button>',
+            after: '<button type="button" id="fs-copy-rec" class="fs-copy-btn">一键复制恢复码</button>',
             mount: () => { const b = $('fs-copy-rec'); if (b) b.onclick = () => copyText(code); }
           });
         } catch (e) { toast('生成失败：' + (e.message || e)); }

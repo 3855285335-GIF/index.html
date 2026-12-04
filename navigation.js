@@ -96,7 +96,7 @@
     const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms || 9000);
     try { return await fetch(url, Object.assign({ signal: ac.signal, credentials: 'omit', referrerPolicy: 'strict-origin-when-cross-origin' }, init || {})); } finally { clearTimeout(t); }
   }
-  let toastTimer = 0;
+  let toastTimer = 0, panTimer = 0, arriveTimer = 0;
   function banner(html, keep) {
     const b = $('banner');
     clearTimeout(toastTimer);
@@ -141,7 +141,7 @@
   const AM = AMC && AMC.on !== false && /^[0-9a-f]{32}$/i.test(String(AMC.key || '')) ? { key: AMC.key, sec: String(AMC.sec || '') } : null;
   const AMAP_URL = (k) => 'https://webapi.amap.com/maps?v=2.0&key=' + k;
   const AMAP_PLUGINS = 'AMap.PlaceSearch,AMap.Geocoder,AMap.Driving,AMap.Walking,AMap.Riding,AMap.Transfer';
-  let amapWhy = '';   // 高德加载不出来的原因（给“地图服务检查”和提示用）
+  let amapWhy = '', recoverTimer = 0, sheetRO = null;   // 高德加载不出来的原因（给“地图服务检查”和提示用）
   function loadAmap(ms) {
     return new Promise((res) => {
       if (!AM) { res(null); return; }
@@ -192,7 +192,7 @@
     const sat = [new A.TileLayer.Satellite(), new A.TileLayer.RoadNet()];
     let satOn = false, trf = null;
     const V = {
-      kind: 'amap', raw: m,
+      kind: 'amap', raw: m, destroy() { try { m.destroy(); } catch {} },
       setView: (lat, lon, z, anim) => { const g = w2g(lat, lon); setCZ(g.lat, g.lon, z, anim); },
       panTo: (lat, lon) => m.panTo(G(lat, lon)),
       zoom: () => m.getZoom(), setZoom: (z) => m.setZoom(z),
@@ -299,7 +299,7 @@
         return true;
       });
     }
-    setInterval(() => { if (!document.hidden) tryRecover(); }, 30000);
+    recoverTimer = setInterval(() => { if (!document.hidden) tryRecover(); }, 30000);
     addEventListener('online', () => tryRecover());
     document.addEventListener('visibilitychange', () => { if (!document.hidden) tryRecover(); });
     if (lateSvc) lateSvc.then((g) => {   // 晚到的配置：存起来；这次缺的（卫星图、搜地点的密钥）补上
@@ -317,7 +317,7 @@
 
 
     return {
-      kind: 'leaflet', raw: map,
+      kind: 'leaflet', raw: map, destroy() { try { map.remove(); } catch {} },
       setView: (lat, lon, z, anim) => map.setView([lat, lon], z, { animate: !!anim }),
       panTo: (lat, lon) => map.panTo([lat, lon], { animate: true }),
       zoom: () => map.getZoom(), setZoom: (z) => map.setZoom(z),
@@ -546,7 +546,7 @@
   }
   const _grip = document.querySelector('#sheet .grip');
   if (_grip) _grip.onclick = () => { $('sheet').classList.toggle('sheet-peek'); setTimeout(sheetSize, 240); };
-  if (window.ResizeObserver) new ResizeObserver(sheetSize).observe($('sheet'));
+  if (window.ResizeObserver) { sheetRO = new ResizeObserver(sheetSize); sheetRO.observe($('sheet')); }
   addEventListener('resize', sheetSize);
 
   /* 首页：一起导航、附近、最近去过 */
@@ -726,19 +726,20 @@
     selLayer.add(V.marker(p.lat, p.lon, pinEl('sel'), { z: 500 }));
     $('p-name').textContent = p.name || '地图上的点';
     $('p-addr').textContent = [p.addr, me ? '离你 ' + fmtDist(dist(me, p)) : ''].filter(Boolean).join(' · ');
-    const acts = ['<button class="solid" id="p-route">路线</button>'];
-    if (PEER && bridge && bridge.sendPlace) acts.push('<button id="p-send">发给' + esc(PEER_NAME) + '</button>');
+    const acts = ['<button class="solid" id="p-route">路线</button>', '<button id="p-from">设为起点</button>'];
+    if (PEER && bridge && bridge.sendPlace && !bridge.fromApps) acts.push('<button id="p-send">发给' + esc(PEER_NAME) + '</button>');
     if (PEER && bridge && bridge.rpc && !(trip && trip.active)) acts.push('<button id="p-invite">邀请' + esc(PEER_NAME) + '一起去</button>');
     if (PEER && trip && trip.active) acts.push('<button id="p-invite">改成在这里会合</button>');
     $('p-acts').innerHTML = acts.join('');
     show('place', push);
     V.setView(p.lat, p.lon, Math.max(V.zoom(), p.zoom || 16), true);
-    setTimeout(() => { const pt = V.screen(p.lat, p.lon), H = V.size().y, sh = $('sheet').getBoundingClientRect().height; if (pt.y > H - sh - 30) V.panBy(0, pt.y - (H - sh) / 2); }, 60);
+    clearTimeout(panTimer); panTimer = setTimeout(() => { const pt = V.screen(p.lat, p.lon), H = V.size().y, sh = $('sheet').getBoundingClientRect().height; if (pt.y > H - sh - 30) V.panBy(0, pt.y - (H - sh) / 2); }, 60);
     if (!p.name && !p.temp) reverseName(p);
   }
   $('p-acts').onclick = (e) => {
     const id = e.target.closest('button') && e.target.closest('button').id;
     if (id === 'p-route') { remember(place); openRoute(place); }
+    if (id === 'p-from') { origin = { name: place.name || '地图上的点', lat: place.lat, lon: place.lon }; banner('已设为起点：' + esc(origin.name) + '（选目的地后点“路线”即可）'); }
     if (id === 'p-send') { try { bridge.sendPlace({ name: place.name || '地图上的点', addr: place.addr || '', lat: place.lat, lon: place.lon }); banner('已发到和' + esc(PEER_NAME) + '的聊天'); } catch (err) { banner('没发出去：' + esc(err && err.message || '请重试')); } }
     if (id === 'p-invite') { remember(place); invite(place); }
   };
@@ -774,11 +775,11 @@
   /* ---------- 路线 ---------- */
   let mode = ['car', 'bike', 'foot', 'bus'].includes(LSget('ch2navMode', '')) ? LSget('ch2navMode', '') : 'car';
   if (mode === 'bus' && !AS) mode = 'car';
-  let plan = null, routeSeq = 0, busPlans = [];
+  let plan = null, routeSeq = 0, busPlans = [], origin = null;
   const MODE_NAME = { car: '驾车', bike: '骑行', foot: '步行', bus: '公交' };
   $('modes').querySelector('[data-mode="bus"]').hidden = !AS;   // 公交只有高德有
   async function getRoute(from, to, m) {
-    if (m === 'bus') { const ps = await amapBus(from, to); if (!ps.length) throw new Error('没找到公交路线（高德的公交只算城市里的，太近的话走路就行）'); busPlans = ps; return ps[0]; }
+    if (m === 'bus') { const ps = await amapBus(from, to); if (!ps.length) throw new Error('没找到公交路线（高德的公交只算城市里的，太近的话走路就行）'); return { rt: ps[0], plans: ps }; }
     if (AS && !amDown) { try { const rt = await amapRoute(from, to, m); if (rt) return rt; } catch { /* 换开源路线 */ } }
     return osmRoute(from, to, m);
   }
@@ -801,7 +802,7 @@
     return rt;
   }
   async function openRoute(to) {
-    $('r-to').textContent = '到 ' + (to.name || '地图上的点');
+    $('r-to').textContent = (origin ? '从 ' + origin.name + ' 到 ' : '到 ') + (to.name || '地图上的点');
     paintModes();
     show('route');
     await planRoute();
@@ -812,23 +813,44 @@
     routeLayer.clear(); plan = null;
     const to = place, seq = ++routeSeq;
     $('go').disabled = true; $('r-steps').hidden = true;
-    if (!me) {
-      $('r-sum').innerHTML = '<p class="note">' + (gpsDenied ? '没有定位权限，算不了从你这里出发的路线。在手机设置里允许使用位置后再试。' : '正在定位你的位置…') + '</p>';
+    $('r-to').textContent = (origin ? '从 ' + origin.name + ' 到 ' : '到 ') + (to && to.name || '地图上的点');
+    const bindCenterFallback = () => {
+      const btn = $('r-center');
+      if (btn) btn.onclick = () => {
+        const c = V.center();
+        origin = { name: '当前地图中心', lat: c.lat, lon: c.lon };
+        planRoute();
+      };
+    };
+    let start = origin || me;
+    if (!start) {
+      $('r-sum').innerHTML = '<p class="note">' + (gpsDenied ? '没有定位权限，你可以直接用当前地图中心当起点，或先搜地点“设为起点”。' : '正在定位你的位置…') + '</p><div class="acts"><button id="r-center">用当前地图中心当起点</button></div>';
+      bindCenterFallback();
       startGPS();
-      if (!gpsDenied) { const wait = Date.now(); while (!me && Date.now() - wait < 15000 && seq === routeSeq) await new Promise((r) => setTimeout(r, 300)); }
-      if (!me || seq !== routeSeq) { if (seq === routeSeq && !me) $('r-sum').innerHTML = '<p class="note">定位不到你的位置，到开阔的地方再试。</p>'; return; }
+      if (!gpsDenied) { const wait = Date.now(); while (!me && !origin && Date.now() - wait < 15000 && seq === routeSeq) await new Promise((r) => setTimeout(r, 300)); }
+      start = origin || me;
+      if (!start || seq !== routeSeq) {
+        if (seq === routeSeq && !start) {
+          $('r-sum').innerHTML = '<p class="note">暂时定位不到你的位置，可直接用当前地图中心当起点规划路线。</p><div class="acts"><button id="r-center">用当前地图中心当起点</button></div>';
+          bindCenterFallback();
+        }
+        return;
+      }
     }
     $('r-sum').innerHTML = '<p class="note">正在算' + MODE_NAME[mode] + '路线…</p>';
     busPlans = [];
     try {
-      const rt = await getRoute({ lat: me.lat, lon: me.lon }, to, mode);
+      const res = await getRoute({ lat: start.lat, lon: start.lon }, to, mode);
       if (seq !== routeSeq || viewNow !== 'route') return;
+      const rt = res && res.rt ? res.rt : res;
+      busPlans = res && Array.isArray(res.plans) ? res.plans : [];
       pickPlan(rt);
-      fitTo(rt.line.concat([[me.lat, me.lon]]), 17);
+      fitTo(rt.line.concat([[start.lat, start.lon]]), 17);
     } catch (e) {
       if (seq !== routeSeq) return;
-      $('r-sum').innerHTML = '<p class="note">' + esc(e && e.name === 'AbortError' ? '路线服务太慢了，稍后再试' : e && e.name === 'TypeError' ? '连不上路线服务，看看网络' : (e && e.message) || '算不出路线') + '</p>' + '<div class="acts"><button id="r-retry">重试</button></div>';
+      $('r-sum').innerHTML = '<p class="note">' + esc(e && e.name === 'AbortError' ? '路线服务太慢了，稍后再试' : e && e.name === 'TypeError' ? '连不上路线服务，看看网络' : (e && e.message) || '算不出路线') + '</p><div class="acts"><button id="r-retry">重试</button>' + (origin ? '<button id="r-clear-origin">清除自定义起点</button>' : '') + '</div>';
       $('r-retry').onclick = planRoute;
+      if ($('r-clear-origin')) $('r-clear-origin').onclick = () => { origin = null; planRoute(); };
     }
   }
   function pickPlan(rt) {   // 显示这条路线（公交有几个方案时，点哪个显示哪个）
@@ -840,6 +862,7 @@
         '<p class="note">' + (busPlans.length > 1 ? '高德给了 ' + busPlans.length + ' 个方案，点一个看路线。' : [rt.cost ? '大约 ' + rt.cost + ' 元' : '', rt.walk ? '步行 ' + fmtDist(rt.walk) : ''].filter(Boolean).join(' · ')) + '</p>';
     } else $('r-sum').innerHTML = sum + (rt.mode === 'car' && rt.src === 'osm' ? '<p class="note">时间按不堵车算。</p>' : '');
     $('r-steps').innerHTML = stepsHTML(rt);
+    if (origin) { const resetRow = '<div class="acts"><button id="r-use-me">' + (me ? '改用我的当前位置作起点' : '清除自定义起点') + '</button></div>'; $('r-sum').insertAdjacentHTML('beforeend', resetRow); const rb = $('r-use-me'); if (rb) rb.onclick = () => { origin = null; planRoute(); }; }
     $('r-credit').innerHTML = rt.src === 'amap' ? '路线：高德地图' : '路线：<a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS</a>，道路数据 © OpenStreetMap 贡献者';
     $('go').disabled = false;
   }
@@ -927,8 +950,15 @@
     keepAwake(true);
     $('n-note').textContent = navigator.wakeLock ? '导航时屏幕保持常亮。锁屏或切到别的 App，导航会暂停。' : '导航时别锁屏：锁屏或切到别的 App，网页拿不到位置，导航会暂停。';
     speak('开始导航，全程' + sayDist(rt.dist) + '，大约' + fmtTime(rt.time).replace(/ /g, '') + '。', true);   // 这一下是在按钮里：手机才肯让网页说话
+    const s0 = (rt.steps && rt.steps[0]) || { type: 'depart' };
+    $('g-ic').innerHTML = stepIcon(s0);
+    $('g-dist').textContent = me ? fmtDist(s0.d || rt.dist) : '等待定位';
+    $('g-text').textContent = stepText(s0) || '移至开阔处后自动跟随';
+    if ($('n-left')) $('n-left').textContent = fmtTime(rt.time) + ' · ' + fmtDist(rt.dist);
+    if ($('n-eta')) $('n-eta').textContent = '预计 ' + clock(Date.now() + rt.time * 1000) + ' 到';
+    if (!me) $('n-note').textContent = '当前未获取到定位，移至开阔处或开启位置权限后将自动开始实时跟随。';
     const z0 = rt.mode === 'car' || rt.mode === 'bus' ? 17 : 18;
-    if (me) followNav(false, z0); else V.setZoom(z0);   // 放大和移到我这里一步做完（两个动画叠在一起时后一个会被吞掉）
+    if (me) followNav(false, z0); else if (rt.from) V.setView(rt.from.lat, rt.from.lon, z0, false); else V.setZoom(z0);
     navTick();
   }
   function stopNav(msg) {
@@ -999,8 +1029,10 @@
     $('g-text').textContent = '正在重新规划路线…';
     const cur = nav;
     try {
-      const rt = await getRoute({ lat: me.lat, lon: me.lon }, cur.rt.to, cur.rt.mode);
+      const res = await getRoute({ lat: me.lat, lon: me.lon }, cur.rt.to, cur.rt.mode);
+      const rt = res && res.rt ? res.rt : res;
       if (nav !== cur) return;
+      if (!rt || !Array.isArray(rt.line)) throw new Error('路线数据异常');
       nav.rt = rt; nav.seg = 0; nav.along = 0; nav.off = 0; nav.said = new Set();
       drawRoute(rt);
       $('n-list').innerHTML = stepsHTML(rt);
@@ -1019,7 +1051,7 @@
     if ($('n-eta')) $('n-eta').textContent = '';
     speak('已到达目的地，导航结束');
     const to = nav.rt.to;
-    setTimeout(() => { if (nav && nav.arrived) { stopNav(''); clearRoute(); show('home', false); openPlace(to); banner('已到达' + esc(to.name || '目的地')); } }, 4000);
+    clearTimeout(arriveTimer); arriveTimer = setTimeout(() => { if (nav && nav.arrived) { stopNav(''); clearRoute(); show('home', false); openPlace(to); banner('已到达' + esc(to.name || '目的地')); } }, 4000);
   }
   $('go').onclick = () => { if (plan) startNav(plan); };
   $('n-end').onclick = () => { const to = nav && nav.rt.to; stopNav('导航已结束'); clearRoute(); show('home', false); if (to) openPlace(to); };
@@ -1216,7 +1248,7 @@
   }
   $('check-close').onclick = () => { $('check').hidden = true; $('check-raw').src = 'about:blank'; };
   $('check-again').onclick = openCheck;
-  $('check-show').onclick = () => { $('check-raw-wrap').hidden = false; $('check-raw').src = rawUrl; };
+  $('check-show').onclick = () => { const u = httpsUrl(rawUrl); if (!u) return; $('check-raw-wrap').hidden = false; $('check-raw').src = u; };
 
   /* ---------- 打开时 ---------- */
   function openFromHash() {
@@ -1239,8 +1271,12 @@
   sheetSize();
 
   function dispose() {
-    stopGPS(); clearInterval(tripTimer); keepAwake(false);
+    stopGPS(); clearInterval(tripTimer); clearTimeout(toastTimer); clearTimeout(panTimer); clearTimeout(arriveTimer);
+    if (recoverTimer) { clearInterval(recoverTimer); recoverTimer = 0; }
+    if (sheetRO) { try { sheetRO.disconnect(); } catch (e) {} sheetRO = null; }
+    keepAwake(false);
     try { speechSynthesis.cancel(); } catch { /* 没关系 */ }
+    try { if (V && V.destroy) V.destroy(); } catch {}
     nav = null;
   }
   addEventListener('pagehide', dispose, { once: true });

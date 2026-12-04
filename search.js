@@ -176,7 +176,8 @@ const CSS = `
 .ws-field{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:46px;padding:0 6px 0 14px;background:var(--surface);border-radius:16px;box-shadow:var(--shadow);margin:0}
 .ws-field>svg{color:var(--accent);flex-shrink:0}
 .ws-field input{flex:1;min-width:0;border:0;padding:0;height:44px;background:transparent;box-shadow:none;border-radius:0;font-size:16px;color:var(--ink)}
-.ws-field input:focus{box-shadow:none;border:0}
+.ws-field input:focus,.ws-field input:focus-visible{box-shadow:none;border:0;outline:none!important}
+.ws-field:focus-within{box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 28%,transparent),var(--shadow)}
 .ws-field input::-webkit-search-cancel-button{display:none}
 .ws-clr{width:34px;height:34px;border-radius:12px;padding:0;background:transparent;color:var(--muted);display:none;align-items:center;justify-content:center;flex-shrink:0}
 .ws-field.has .ws-clr{display:flex}
@@ -277,7 +278,7 @@ const CSS = `
 .ws-im span{position:absolute;left:0;right:0;bottom:0;padding:16px 8px 6px;font-size:11px;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.55));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ws-vd{display:flex;gap:12px;padding:12px;cursor:pointer}
 .ws-vd+.ws-vd{border-top:1px solid var(--line)}
-.ws-vd .th{width:132px;aspect-ratio:16/9;border-radius:12px;background:var(--surface2) center/cover no-repeat;position:relative;flex-shrink:0}
+.ws-vd .th{width:132px;aspect-ratio:16/9;border-radius:12px;background:var(--surface2);position:relative;flex-shrink:0;overflow:hidden}.ws-vd .th img{width:100%;height:100%;object-fit:cover;display:block}
 .ws-vd .th em{position:absolute;right:5px;bottom:5px;font-style:normal;font-size:11px;color:#fff;background:rgba(0,0,0,.66);padding:1px 6px;border-radius:6px}
 .ws-vd .c{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
 .ws-vd b{font-size:15px;font-weight:600;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -384,7 +385,7 @@ const CSS = `
 .ws-sug .ws-row{cursor:pointer}
 .ws-sug .ws-row>svg{color:var(--accent)}
 .ws-fl{padding:0 12px 6px;flex-shrink:0}
-.ws-fl input{width:100%;height:40px;border-radius:14px;border:0;background:var(--surface);box-shadow:var(--shadow);padding:0 14px;font-size:15px;color:var(--ink)}
+.ws-fl input{width:100%;height:40px;border-radius:14px;border:0;background:var(--surface);box-shadow:var(--shadow);padding:0 14px;font-size:16px;color:var(--ink)}
 .ws-empty{text-align:center;color:var(--muted);font-size:14px;line-height:1.75;padding:56px 16px}
 .ws-day{font-size:12.5px;color:var(--muted);margin:20px 6px 8px}
 .ws-day:first-child{margin-top:8px}
@@ -395,7 +396,7 @@ const CSS = `
 .ws-find{display:flex;align-items:center;gap:4px;padding:0 10px 8px;flex-shrink:0}
 .ws-find[hidden]{display:none}
 .ws-find input::-webkit-search-cancel-button,.ws-fl input::-webkit-search-cancel-button{display:none}
-.ws-find input{flex:1;min-width:0;height:38px;border-radius:12px;border:0;background:var(--surface);box-shadow:var(--shadow);padding:0 12px;font-size:15px;color:var(--ink)}
+.ws-find input{flex:1;min-width:0;height:38px;border-radius:12px;border:0;background:var(--surface);box-shadow:var(--shadow);padding:0 12px;font-size:16px;color:var(--ink)}
 .ws-find span{font-size:12.5px;color:var(--muted);min-width:46px;text-align:center;white-space:nowrap}
 .ws-find button{width:36px;height:36px;border-radius:12px;background:transparent;color:var(--ink);display:flex;align-items:center;justify-content:center;padding:0;flex-shrink:0}
 mark.ws-hl{background:color-mix(in srgb,#ffc928 55%,transparent);color:inherit;border-radius:3px;padding:0 1px}
@@ -420,7 +421,7 @@ function bar(id, ph, right) {
 }
 // 语音搜索：手机自带的语音识别（iPhone 用苹果的，安卓 Chrome 用谷歌的——国内可能连不上）；没有就不显示话筒
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
-const tabsBtn = '<button type="button" class="ws-ib ws-tabsb" data-act="tabs" aria-label="窗口" hidden><span class="ws-tabn">1</span></button>';
+const tabsBtn = '<button type="button" class="ws-ib ws-tabsb" data-act="tabs" aria-label="窗口"><span class="ws-tabn">1</span></button>';
 const rulesBtn = '<button type="button" class="ws-ib" data-act="rules" aria-label="搜索规则">' + ico(I.rules) + '</button>';
 function build() {
   if (root) return;
@@ -448,7 +449,6 @@ function build() {
     '<section class="ws-v dk" data-v="vid"><div class="ws-bar"><button type="button" class="ws-ib" data-act="back" aria-label="返回">' + ico(I.back) + '</button><span class="ws-site" data-r="vsite"></span><span style="width:44px"></span></div><div class="ws-big" style="align-items:flex-start;padding:0" data-r="vbox"></div><div class="ws-dkb"><button type="button" data-act="vid-out">在浏览器打开</button><button type="button" data-act="vid-send">发给好友</button></div></section>';
   (document.querySelector('.app-container') || document.body).appendChild(root);
   root.addEventListener('click', onClick);
-  window.addEventListener('resize', () => { if (W.on) fitDesk(); });
   root.addEventListener('submit', e => { e.preventDefault(); const f = e.target; const inp = f.querySelector('input'); try { inp.blur(); } catch (x) {} sugHide(); search(inp.value, W.type); });
   root.addEventListener('input', e => {
     const f = e.target.closest && e.target.closest('.ws-field'); if (f) { f.classList.toggle('has', !!e.target.value); sugShow(f.dataset.form, e.target.value); }
@@ -527,10 +527,11 @@ function close() {
   if (root) { root.classList.remove('on'); R('vbox').innerHTML = ''; R('vbox').dataset.src = ''; unmountWeb(); sugHide(); }
   document.body.classList.remove('ws-open');
 }
+window.addEventListener('resize', () => { if (W.on) fitDesk(); });
 function resetAccount() {
   accountRevision++;
   ttsStop(); artClose();
-  clearTimeout(saveT); P = null;
+  clearTimeout(saveT); clearTimeout(W.fndT); clearTimeout(W.posT); P = null;
   close();
   W.seq++; W.cur = null; W.shownRead = null; W.view = []; W.trc.clear(); W.frm.clear();
   W.type = 'web'; W.tbs = ''; W.showFarms = false; W.left = null; W.used = {}; W.keys = null; W.tabs = null;
@@ -550,7 +551,7 @@ function open(q) {
   go('home');
   if (q) { search(q, W.type); return; }
   const inp = V('home').querySelector('input'); inp.value = ''; inp.closest('.ws-field').classList.remove('has');
-  setTimeout(() => { try { inp.focus(); } catch (e) {} }, 30);
+  try { inp.blur(); } catch (e) {}
 }
 function renderTop() { if (W.on && top()) show(); }
 
@@ -707,11 +708,11 @@ function renderWeb(c, all) {
     const tags = (x.off ? '<span class="ws-tag off">官网</span>' : '') + (x.pin ? '<span class="ws-tag">置顶</span>' : '') + (x.farm ? '<span class="ws-tag" style="background:var(--surface2);color:var(--muted)">营销号</span>' : '');
     const foot = [it.d, vid ? '点开直接播放' : ''].filter(Boolean).join(' · ');
     if (c.type === 'news' && it.img) {
-      rows += '<div class="ws-r nw" data-act="r-go" data-i="' + i + '"><div class="c">' + siteRow(it.u, tags, i) + '<a class="t" href="' + esc(it.u) + '">' + esc(tx(it, 't') || it.u) + '</a>' +
+      rows += '<div class="ws-r nw" data-act="r-go" data-i="' + i + '"><div class="c">' + siteRow(it.u, tags, i) + '<a class="t" href="' + esc(safeHttpUrl(it.u) || '#') + '">' + esc(tx(it, 't') || it.u) + '</a>' +
         (it.s ? '<div class="s">' + esc(tx(it, 's')) + '</div>' : '') + (foot ? '<div class="f">' + esc(foot) + '</div>' : '') + '</div>' +
         '<img src="' + esc(it.img) + '" alt="" referrerpolicy="no-referrer" loading="lazy"></div>';
     } else {
-      rows += '<div class="ws-r' + (x.off ? ' offr' : '') + '" data-act="r-go" data-i="' + i + '">' + siteRow(it.u, tags, i) + '<a class="t" href="' + esc(it.u) + '">' + esc(tx(it, 't') || it.u) + '</a>' +
+      rows += '<div class="ws-r' + (x.off ? ' offr' : '') + '" data-act="r-go" data-i="' + i + '">' + siteRow(it.u, tags, i) + '<a class="t" href="' + esc(safeHttpUrl(it.u) || '#') + '">' + esc(tx(it, 't') || it.u) + '</a>' +
         (it.s ? '<div class="s">' + esc(tx(it, 's')) + '</div>' : '') + (foot ? '<div class="f">' + esc(foot) + '</div>' : '') + '</div>';
     }
   });
@@ -726,7 +727,8 @@ function renderImgs(all) {
   all.forEach(it => {
     if (it.u && hit(it.u, P.block)) return;
     W.view.push(it); const i = W.view.length - 1;
-    const ratio = (it.w && it.h) ? ' style="aspect-ratio:' + it.w + '/' + it.h + '"' : '';
+    const _w = Number(it.w), _h = Number(it.h);
+    const ratio = (Number.isFinite(_w) && Number.isFinite(_h) && _w > 0 && _h > 0) ? ' style="aspect-ratio:' + Math.round(_w) + '/' + Math.round(_h) + '"' : '';
     h += '<div class="ws-im" data-act="img-go" data-i="' + i + '"><img src="' + esc(it.th || it.img) + '" alt="' + esc(it.t || '') + '"' + ratio + ' referrerpolicy="no-referrer" loading="lazy" decoding="async"><span>' + esc(it.src || host(it.u || '')) + '</span></div>';
   });
   return h + '</div>';
@@ -736,7 +738,8 @@ function renderVids(all) {
   all.forEach(it => {
     if (hit(it.u, P.block)) return;
     W.view.push(it); const i = W.view.length - 1;
-    h += '<div class="ws-vd" data-act="vid-go" data-i="' + i + '"><div class="th"' + (it.img ? ' style="background-image:url(&quot;' + esc(it.img) + '&quot;)"' : '') + '>' + (it.dur ? '<em>' + esc(it.dur) + '</em>' : '') + (it.img ? '' : '<span class="pl">' + ico(I.play, 26) + '</span>') + '</div>' +
+    const vImg = safeHttpUrl(it.img);
+    h += '<div class="ws-vd" data-act="vid-go" data-i="' + i + '"><div class="th">' + (vImg ? '<img src="' + esc(vImg) + '" alt="" referrerpolicy="no-referrer" loading="lazy">' : '<span class="pl">' + ico(I.play, 26) + '</span>') + (it.dur ? '<em>' + esc(it.dur) + '</em>' : '') + '</div>' +
       '<div class="c"><b>' + esc(tx(it, 't') || it.u) + '</b><span class="f">' + esc([it.ch, it.src || host(it.u), it.d].filter(Boolean).join(' · ')) + '</span>' + (vidOf(it.u) ? '<span class="f" style="color:var(--ok)">点开直接播放</span>' : '') + '</div></div>';
   });
   return h + '</div></div>';
@@ -750,7 +753,7 @@ function renderDeep(c) {   // 深挖：几个大数据库的结果按来源分�
       const foot = (it.f ? esc(it.f) : '') + (it.c ? (it.f ? ' · ' : '') + '<button type="button" class="ws-lnk" data-act="hn-c" data-i="' + i + '">看讨论</button>' : '');
       const body = '<div class="ws-rt"><span class="h">' + esc(host(it.u)) + '</span>' + '' +
         '<button type="button" class="ws-more" data-act="r-more" data-i="' + i + '" aria-label="更多">' + ico(I.more, 18) + '</button></div>' +
-        '<a class="t" href="' + esc(it.u) + '">' + esc(tx(it, 't') || it.u) + '</a>' + (it.s ? '<div class="s">' + esc(tx(it, 's')) + '</div>' : '') + (foot ? '<div class="f">' + foot + '</div>' : '');
+        '<a class="t" href="' + esc(safeHttpUrl(it.u) || '#') + '">' + esc(tx(it, 't') || it.u) + '</a>' + (it.s ? '<div class="s">' + esc(tx(it, 's')) + '</div>' : '') + (foot ? '<div class="f">' + foot + '</div>' : '');
       h += it.img ? '<div class="ws-r nw" data-act="r-go" data-i="' + i + '"><div class="c">' + body + '</div><img src="' + esc(it.img) + '" alt="" referrerpolicy="no-referrer" loading="lazy"></div>'
         : '<div class="ws-r" data-act="r-go" data-i="' + i + '">' + body + '</div>';
     });
@@ -790,10 +793,15 @@ function vidOf(u) {
    iPhone 桌面图标版：点一个隐藏的链接，系统在 App 里弹出浏览器窗口（用新窗口会切到 Safari App）；
    别的（安卓、电脑、浏览器里）：开新窗口——安卓桌面版会用系统浏览器的页面，电脑开新标签页（点链接会把整个 Chatter 换走）。 */
 const standalone = () => { try { return navigator.standalone === true || !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches); } catch (e) { return false; } };
+function safeHttpUrl(u) {
+  if (!u) return '';
+  try { const p = new URL(String(u).trim()); return (p.protocol === 'https:' || p.protocol === 'http:') ? p.href : ''; } catch (e) { return ''; }
+}
 function ext(u) {
-  if (!u) return;
-  if (navigator.standalone === true) { try { const a = document.createElement('a'); a.href = u; a.rel = 'noreferrer'; a.style.display = 'none'; document.body.appendChild(a); a.click(); a.remove(); return; } catch (e) { /* 换下面的办法 */ } }
-  try { window.open(u, '_blank', 'noopener'); } catch (e) {}
+  const s = safeHttpUrl(u);
+  if (!s) return;
+  if (navigator.standalone === true) { try { const a = document.createElement('a'); a.href = s; a.rel = 'noreferrer'; a.style.display = 'none'; document.body.appendChild(a); a.click(); a.remove(); return; } catch (e) { /* 换下面的办法 */ } }
+  try { window.open(s, '_blank', 'noopener'); } catch (e) {}
 }
 function openBrowser(u, t) { addVisit({ u: u, t: t || '', s: host(u), m: 'web' }); ext(u); }
 /* 打开一个结果：一律先在 Chatter 里打开——
@@ -858,11 +866,10 @@ function syncTab() {   // 当前窗口记下正在看的东西（首页、规则
   if (tab.m === x.m && tab.u === x.u && tab.q === x.q && tab.t === x.t && (tab.at || '') === (x.at || '')) return;
   Object.assign(tab, { q: '', type: '' }, x, { tm: Date.now() }); tabsSave();
 }
-function paintTabsN() {   // 窗口按钮上的数字；只有一个窗口时首页、结果页不显示这个按钮
+function paintTabsN() {   // 窗口按钮上的数字
   if (!root) return;
   const n = tabsGet().list.length;
   root.querySelectorAll('.ws-tabn').forEach(e => { e.textContent = String(n); });
-  root.querySelectorAll('.ws-tabsb').forEach(e => { e.hidden = n < 2; });
 }
 function paintNav() {   // 原网页底部的“前进”能不能点
   const t = top(), b = root && R('wfwd'); if (!b) return;
@@ -1031,7 +1038,7 @@ function mountWeb(t) {
   fr.src = d.src;   // 先给网址再放进页面：不然会先加载一次空白页，被当成“加载好了”
   box.appendChild(ld); box.appendChild(fr);
   fitDesk();
-  clearTimeout(W.webT); W.webT = setTimeout(() => { if (top() === t && !d.loads && !d.pending) webTip(t, '打开得有点慢。', 0); }, 9000);
+  clearTimeout(W.webT); W.webT = setTimeout(() => { if (top() === t && !d.loads && !d.pending) webTip(t, '打开得有点慢，可切文字版。', 0, 'read'); }, 9000);
   if (foreign(d.t || '') && !d.trTip) { d.trTip = true; webTip(t, '外文网页。', 0, 'tr'); }
 }
 function unmountWeb() {
@@ -1046,7 +1053,7 @@ function webReady(t) {   // 网页加载好了、也确认能放进来：拿掉�
   if (d.tipped) return;
   d.tipped = true;
   if (d.desk) webTip(t, '电脑版网页，已缩小到整页能看全。', 8000, 'zoom');
-  else if (d.unsure) webTip(t, '服务器没能确认这个网站让不让在 App 里显示。', 0);
+  else if (d.unsure) webTip(t, '如果页面空白，可以切文字版阅读。', 0, 'read');
 }
 function fitDesk() {   // 电脑版网页：按 980 像素宽排版，再整体缩小到屏幕宽（手机浏览器打开电脑版网页也是这样）；“放大”以后按原大小显示，可以左右拖
   if (!root) return;
@@ -1060,7 +1067,7 @@ function fitDesk() {   // 电脑版网页：按 980 像素宽排版，再整体�
 }
 function webTip(t, msg, hideMs, kind) {   // 网页下面的小提示。kind：'tr' 外文（翻成中文看）、'zoom' 电脑版网页（放大），其余只有一句话
   const tip = R('wtip'); if (!tip || top() !== t) return;
-  const btn = kind === 'tr' ? ['web-read', '翻成中文看'] : kind === 'zoom' ? ['web-zoom', t.d.zoom ? '缩小到整页' : '放大'] : null;   // 不再推“阅读模式”（11-21 用户：不要阅读模式了）
+  const btn = kind === 'tr' ? ['web-read', '翻成中文看'] : kind === 'read' ? ['web-read', '文字版阅读'] : kind === 'zoom' ? ['web-zoom', t.d.zoom ? '缩小到整页' : '放大'] : null;
   tip.innerHTML = '<span>' + esc(msg) + '</span>' + (btn ? '<button type="button" class="ws-chip" data-act="' + btn[0] + '">' + btn[1] + '</button>' : '') + '<button type="button" class="ws-x" data-act="web-tipx" aria-label="关掉提示">' + ico(I.x, 14) + '</button>';
   tip.hidden = false;
   clearTimeout(W.tipT); if (hideMs) W.tipT = setTimeout(() => { if (top() === t) tip.hidden = true; }, hideMs);
@@ -1071,7 +1078,7 @@ function webFail(d) {   // 原网页显示不了：说清原因，只给按钮�
     : d.fail.noEmbed ? '这是网站自己设的。网页做的 Chatter 打不开这类网站的原网页；做成装在手机上的 Chatter App 以后就能在里面打开。' : '';
   return '<div class="ws-sc"><div class="ws-list" style="padding-top:18px"><div class="ws-card ws-err"><p>' + esc(d.fail.why) + '</p>' + '<small>' + esc((sub ? sub + '' : '') + '用手机浏览器打开会离开 Chatter。') + '</small>' +
     b('web-ext', '用手机浏览器打开', true) + (d.fail.vid && d.t && !/^https?:/i.test(d.t) ? b('web-vsearch', '找能直接播放的', false) : '') +
-    (!d.fail.vid && d.fail.why !== WHY.pdf && d.fail.why !== WHY.file ? b('web-arch', '看互联网档案馆存的这一页', false) : '') + b('web-close', '返回', false) + '</div></div></div>';
+    (!d.fail.vid && d.fail.why !== WHY.pdf && d.fail.why !== WHY.file ? b('web-read', '简洁文字版阅读', false) + b('web-arch', '看互联网档案馆存的这一页', false) : '') + b('web-close', '返回', false) + '</div></div></div>';
 }
 function fakeCard(d) {   // 像仿冒网站：先提醒
   const b = (act, label, pri) => '<button type="button" class="ws-btn' + (pri ? ' pri' : '') + '" data-act="' + act + '">' + esc(label) + '</button>';
@@ -1112,8 +1119,8 @@ function itemActs(it) {
   items.push({ label: '不看 ' + h + ' 的结果', fn: () => { P.block = [h].concat((P.block || []).filter(d => d !== h)); savePrefs(); renderTop(); B.toast('以后不显示 ' + h + '，可以在搜索规则里改回来'); } });
   const fv = isFav(it.u, '');
   items.push({ label: fv ? '取消收藏' : '收藏', fn: () => { const on = toggleFav({ u: it.u, t: it.t, s: h }); renderTop(); B.toast(on ? '已收藏，在搜索首页的“收藏”里' : '已取消收藏'); } });
-  items.push({ label: '在新窗口打开', fn: () => { newTab({}); openUrl(it.u, it.t); } });
-  items.push({ label: '翻成中文看（只有文字）', fn: () => go('read', { u: it.u, t: it.t }) });
+  items.push({ label: '在新窗口打开', fn: () => { newTab({}); unwind(1, () => openUrl(it.u, it.t)); } });
+  items.push({ label: '简洁文字版阅读（外文可翻译）', fn: () => go('read', { u: it.u, t: it.t }) });
   items.push({ label: '用手机浏览器打开（会离开 Chatter）', fn: () => openBrowser(it.u, it.t) });
   if (navigator.share) items.push({ label: '分享到其他 App', fn: () => share(it.u, it.t) });
   items.push({ label: '看互联网档案馆的存档', fn: () => go('read', { u: it.u, t: it.t, at: 'latest' }) });
@@ -1205,7 +1212,7 @@ function renderRead(t) {
   if (d.art) {
     const a = d.art;
     const arch = a.arch ? '<div class="ws-arch"><span>互联网档案馆 ' + esc(tsDay(a.arch)) + ' 的存档</span><button type="button" data-act="rd-vers">别的版本</button><button type="button" data-act="rd-now">看现在的</button></div>' : '';
-    const from = '<div class="ws-from">来源：<a href="' + esc(a.u || d.u) + '" data-act="rd-orig">' + esc(host(a.u || d.u)) + '</a></div>';
+    const from = '<div class="ws-from">来源：<a href="' + esc(safeHttpUrl(a.u || d.u) || '#') + '" data-act="rd-orig">' + esc(host(a.u || d.u)) + '</a></div>';
     if (a.kind === 'links') {   // 首页、目录页：页面上的链接，点了接着在 App 里看
       const ls = a.links || [];
       box.innerHTML = '<div class="ws-art">' + banners(d, a.u) + arch + '<div class="ws-trb" hidden></div><h1>' + esc(a.title || host(a.u || d.u)) + '</h1><div class="ws-ot" hidden></div>' +
@@ -1428,7 +1435,7 @@ function readerLink(a) {
 function renderImg(t) {
   const it = t.d.it || {};
   R('isite').textContent = it.src || host(it.u || '');
-  R('itxt').innerHTML = esc(it.t || '') + (it.w && it.h ? '<small>' + it.w + ' × ' + it.h + '</small>' : '');
+  R('itxt').innerHTML = esc(it.t || '') + ((Number(it.w) > 0 && Number(it.h) > 0) ? '<small>' + Math.round(Number(it.w)) + ' × ' + Math.round(Number(it.h)) + '</small>' : '');
   const box = R('ibig'); box.innerHTML = '';
   const im = new Image(); im.alt = it.t || ''; im.referrerPolicy = 'no-referrer';
   let tried = 0;
@@ -1886,7 +1893,7 @@ function onClick(e) {
     case 'web-more': if (t && t.v === 'web') {
       const d = t.d, u = d.src || d.u;
       B.acts(host(u), [
-        { label: '翻成中文看（只有文字）', fn: () => leaveWeb(() => go('read', { u: d.u, t: d.t, noFrame: !!d.fail })) },
+        { label: '简洁文字版阅读（外文可翻译）', fn: () => leaveWeb(() => go('read', { u: d.u, t: d.t, noFrame: !!d.fail })) },
         d.src ? { label: d.desk ? '换成手机版网页' : '换成电脑版网页', fn: () => { d.desk = !d.desk; d.zoom = false; fitDesk(); webTip(t, d.desk ? '按电脑的宽度显示，已缩小到整页。' : '按手机的宽度显示。', 6000, d.desk ? 'zoom' : 'none'); } } : null,
         d.desk ? { label: d.zoom ? '缩小到整页' : '放大（原大小）', fn: () => { d.zoom = !d.zoom; fitDesk(); } } : null,
         { label: isFav(d.u, '') ? '取消收藏' : '收藏这个网页', fn: () => { const on = toggleFav({ u: d.u, t: d.t || host(u), s: host(u) }); B.toast(on ? '已收藏，在搜索首页的“收藏”里' : '已取消收藏'); } },

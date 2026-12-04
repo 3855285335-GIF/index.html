@@ -3,7 +3,7 @@
    2) 加速打开：带版本号的程序文件（app.js?v=…）和依赖库存在手机里，第二次打开不用再下载；
       页面本身先联网取，2.5 秒取不到才用手机里存的（所以新版本照样第一次打开就生效，网不好时也能秒开）；
    3) 聊天和朋友圈的图片存在手机里（最多 300 张），看过的图再打开不用重新下载。 */
-const SW_BUILD = '4.5';
+const SW_BUILD = '4.6';
 const SHELL = 'chatter-shell-v1', IMG_MAX = 300;
 const IMG_PREFIX = 'https://uaoiqbxptnbrvkzjwguc.supabase.co/storage/v1/object/public/chat-media/';
 
@@ -12,7 +12,11 @@ self.addEventListener('install', e => e.waitUntil((async () => {
   try {
     const vendor = new URL('vendor/supabase-2.45.4.js', self.registration.scope);
     const request = new Request(vendor.href, { signal: controller.signal });
-    await (await caches.open(SHELL)).add(request);
+    const res = await fetch(request);
+    const ct = (res && res.headers && res.headers.get('content-type')) || '';
+    if (res && res.ok && /javascript|ecmascript/i.test(ct)) {
+      await (await caches.open(SHELL)).put(request, res.clone());
+    }
   } catch (x) { /* The shell can still load and cache the dependency on demand. */ }
   finally { clearTimeout(timer); }
   await self.skipWaiting();
@@ -31,7 +35,7 @@ self.addEventListener('fetch', e => {
     return;
   }
   if (url.indexOf(IMG_PREFIX) === 0) {   // 图片（不碰视频/语音：它们要分段加载）
-    if (req.destination === 'image' && !req.headers.get('range')) e.respondWith(imgFirst(req, e.clientId, e.clientId ? performance.timeOrigin + e.timeStamp : 0));
+    if (req.destination === 'image' && !req.headers.get('range')) e.respondWith(imgFirst(req, e.clientId, e.clientId ? performance.timeOrigin + e.timeStamp : 0, e));
     return;
   }
   let u; try { u = new URL(url); } catch (x) { return; }
@@ -100,7 +104,24 @@ async function keepFirst(req) {   // 带版本号的文件内容不会变：有�
   try { c = await caches.open(SHELL); hit = await c.match(req); } catch { return fetch(req); }
   if (hit) return hit;
   const r = await fetch(req);
-  if (r && r.ok) { try { await c.put(req, r.clone()); } catch (x) {} }
+  const ct = (r && r.headers && r.headers.get('content-type')) || '';
+  const p = new URL(req.url).pathname;
+  const okMime = p.endsWith('.js') ? /javascript|ecmascript/i.test(ct) : p.endsWith('.css') ? /text\/css/i.test(ct) : p.endsWith('.html') ? /text\/html/i.test(ct) : true;
+  if (r && r.ok && okMime) {
+    try {
+      await c.put(req, r.clone());
+      const curU = new URL(req.url);
+      if (curU.searchParams.has('v')) {
+        const ks = await c.keys();
+        for (const k of ks) {
+          const ku = new URL(k.url);
+          if (ku.origin === curU.origin && ku.pathname === curU.pathname && ku.searchParams.has('v') && ku.search !== curU.search) {
+            await c.delete(k);
+          }
+        }
+      }
+    } catch (x) {}
+  }
   return r;
 }
 // 每次由发起请求的页面确认本次登录。后台进程休眠、重启后也无需沿用上次的账号。
@@ -122,8 +143,8 @@ async function clientImageCache(clientId, at) {
   await caches.delete(name);
   return null;
 }
-let imgPuts = 0;
-async function imgFirst(req, clientId, at) {
+let trimmingImgs = false;
+async function imgFirst(req, clientId, at, evt) {
   let c, hit;
   const key = req.url.replace(/[?&]r=\d+$/, '');
   try { c = await clientImageCache(clientId, at); if (c) hit = await c.match(key); } catch {}
@@ -134,12 +155,18 @@ async function imgFirst(req, clientId, at) {
   catch (x) { return fetch(req, { cache: 'no-store' }); }   // 跨域取不了就按原样取（不存）
   if (r && r.ok) {
     try { await c.put(key, r.clone()); } catch (x) {}
-    if (++imgPuts % 20 === 0) await trimImgs(c);
+    const task = trimImgs(c);
+    if (evt && evt.waitUntil) evt.waitUntil(task); else await task;
   }
   return r;
 }
-async function trimImgs(c) {   // 超过 300 张就删最早存的
-  try { const ks = (await c.keys()).filter(k => k.url.startsWith(IMG_PREFIX)); for (let i = 0; i < ks.length - IMG_MAX; i++) await c.delete(ks[i]); } catch (x) {}
+async function trimImgs(c) {   // 超过 300 张就删最早存的（不依赖内存计数，防 SW 重启失效）
+  if (trimmingImgs) return;
+  trimmingImgs = true;
+  try {
+    const ks = (await c.keys()).filter(k => k.url.startsWith(IMG_PREFIX));
+    for (let i = 0; i < ks.length - IMG_MAX; i++) await c.delete(ks[i]);
+  } catch (x) {} finally { trimmingImgs = false; }
 }
 
 function readPush(e) {

@@ -11,6 +11,8 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--paper)
 button, input { font: inherit; color: inherit; }
 button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; cursor: pointer; border: 1px solid var(--line); background: var(--surface); border-radius: 12px; min-height: 42px; padding: 8px 14px; font-weight: 600; }
 button:active { filter: brightness(.94); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#search:focus-within { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent), var(--shadow); }
 button.solid { background: var(--accent); border-color: var(--accent); color: #fff; }
 button.danger { color: #e5484d; background: rgba(229,72,77,.1); border-color: transparent; }
 button.bare { border: 0; background: none; min-height: 32px; padding: 4px 6px; color: var(--muted); font-weight: 500; }
@@ -57,7 +59,7 @@ body.navigating #top { display: none; }
 body.navigating #banner { top: calc(env(safe-area-inset-top) + 96px); }
 
 /* 底部卡片 */
-#sheet { position: fixed; z-index: 600; left: 0; right: 0; bottom: 0; max-height: 58vh; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; background: var(--surface); border-top: 1px solid var(--line); border-radius: 22px 22px 0 0; box-shadow: 0 -6px 28px rgba(18,16,28,.16); padding: 6px max(16px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 12px) max(16px, env(safe-area-inset-left)); transition: max-height .22s ease; }
+#sheet { position: fixed; z-index: 600; left: 0; right: 0; bottom: 0; max-height: 58dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; background: var(--surface); border-top: 1px solid var(--line); border-radius: 22px 22px 0 0; box-shadow: 0 -6px 28px rgba(18,16,28,.16); padding: 6px max(16px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 12px) max(16px, env(safe-area-inset-left)); transition: max-height .22s ease; }
 :root[data-dark] #sheet { box-shadow: 0 -8px 32px rgba(0,0,0,.5); }
 #sheet.sheet-peek { max-height: calc(76px + env(safe-area-inset-bottom)); overflow: hidden; }
 .grip { width: 42px; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--muted) 40%, transparent); margin: 4px auto 10px; cursor: pointer; position: sticky; top: 4px; z-index: 4; }
@@ -137,7 +139,8 @@ ol#n-list li.cur { font-weight: 700; }
   #top { left: 16px; right: auto; width: 396px; padding: 14px 0 0 0; }
   #guide { left: 16px; right: auto; top: 14px; width: 396px; border-radius: 18px; padding: 14px 18px; }
   #banner { left: 16px; right: auto; width: 396px; }
-  #sheet { left: 16px; right: auto; bottom: 16px; width: 396px; max-height: calc(100vh - 96px); border-radius: 20px; border: 1px solid var(--line); padding: 8px 16px 14px; }
+  #sheet { left: 16px; right: auto; bottom: 16px; width: 396px; max-height: calc(100dvh - 96px); border-radius: 20px; border: 1px solid var(--line); padding: 8px 16px 14px; }
+  body.navigating #sheet { max-height: calc(100dvh - 150px); }
   #side { bottom: 24px; right: 20px; }
   .over { align-items: center; justify-content: center; }
   .over-box { max-width: 480px; border-radius: 20px; }

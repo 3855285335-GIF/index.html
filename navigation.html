@@ -24,12 +24,12 @@
     }catch(e){}
   })();
   </script>
-  <style>#check-raw{background:var(--paper)!important;color:var(--ink)}#sheet,.over-box{transition:transform .2s ease,opacity .18s ease}</style>
+  <style>#check-raw{background:var(--paper)!important;color:var(--ink)}</style>
   <title>导航 · Chatter</title>
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
-  <link rel="stylesheet" href="navigation.css?v=20261204k" />
+  <link rel="stylesheet" href="navigation.css?v=20261204m" />
   <script defer src="vendor/leaflet/leaflet.js"></script>
-  <script defer src="navigation.js?v=20261204k"></script>
+  <script defer src="navigation.js?v=20261204m"></script>
 </head>
 <body>
   <div id="map" aria-label="地图"></div>
@@ -98,7 +98,7 @@
       <div class="v-head"><b id="check-title">地图服务检查</b><button class="bare" id="check-close">关闭</button></div>
       <ul id="check-list"></ul>
       <p id="check-tip" class="note"></p>
-      <div id="check-raw-wrap" hidden><p class="note">服务返回的原始信息（排查故障时可截图反馈）：</p><iframe id="check-raw" title="服务返回的原始信息" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+      <div id="check-raw-wrap" hidden><p class="note">服务返回的原始信息（排查故障时可截图反馈）：</p><iframe id="check-raw" sandbox="" title="服务返回的原始信息" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
       <div class="acts"><button id="check-again">重新检查</button><button id="check-show" hidden>看天地图返回的原文</button></div>
     </div>
   </div>
