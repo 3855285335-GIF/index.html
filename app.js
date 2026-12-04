@@ -693,7 +693,7 @@ function renderList() {
   const el = $('conv-list');
   const vis = S.convs.filter(c => !convGone(c)), shown = vis.filter(c => isPinned(c.convKey)).concat(vis.filter(c => !isPinned(c.convKey)));
   const gh = '';
-  if (!shown.length && !gh) { el.innerHTML = emptyHTML(S.me ? '还没有会话<br>去通讯录找个好友，说点什么' : '加载中…'); return; }
+  if (!shown.length && !gh) { el.innerHTML = S.me ? emptyHTML('还没有会话<br>去通讯录找个好友，说点什么') : '<div class="sk-row"><div class="sk-av"></div><div class="sk-lines"><div class="sk-line s"></div><div class="sk-line l"></div></div></div>'.repeat(3); return; }
   patchKids(el, shown.map(c => ({ k: 'c:' + c.convKey, h: (function () {
     const selfConv = c.convKey === SELF_KEY();
     const name = selfConv ? (nickOf(ME()) || '我') : peerName(c.peer_acc), un = c.convKey === S.conv ? 0 : (c.unread || 0), mu = isMuted(c.convKey), gp = isGroupKey(c.convKey), gg = gp ? grpOf(c.peer_acc) : null;
@@ -763,7 +763,7 @@ function renderRequests() {
     '<div class="row-actions"><button class="btn-ok act-accept">接受</button><button class="btn-danger act-decline">拒绝</button></div></div>').join('');
   setHTML(el, html);
 }
-function renderChatTitle() { try { renderDeskInfo(); } catch (e) {}
+function renderChatTitle() { try { } catch (e) {}
   if (!S.peer) return;
   if (S.conv === SELF_KEY()) {
     setHTML($('chat-title'), '<span>' + esc(nickOf(ME()) || '我') + '</span><span class="sub">自己</span>');
@@ -2824,7 +2824,8 @@ async function runSearch(q) {
   const sequence = ++friendSearchSequence, generation = accountGeneration;
   const el = $('search-results'); q = (q || '').trim();
   if (!q) { el.innerHTML = ''; return; }
-  const safe = q.replace(/[,%_\\()[\]*]/g, ''); if (!safe) { el.innerHTML = ''; return; }
+  const safe = q.replace(/[,%\\()[\]*]/g, ''); if (!safe) { el.innerHTML = ''; return; }
+  const likeQ = safe.replace(/_/g, '\\_');
   el.innerHTML = '<div class="empty">搜索中…</div>';
   const acc = safe.toLowerCase(), sel = 'account_id,nickname,avatar_url,signature';
   const isCurrent = () => sequence === friendSearchSequence && generation === accountGeneration && $('search-input').value.trim() === q;
@@ -2832,7 +2833,7 @@ async function runSearch(q) {
   try {
     [ex, fz] = await Promise.all([
       sb.from('profiles').select(sel).eq('account_id', acc).neq('account_id', ME()).maybeSingle(),
-      sb.from('profiles').select(sel).or('account_id.ilike.%' + safe + '%,nickname.ilike.%' + safe + '%').neq('account_id', ME()).order('account_id').limit(20)
+      sb.from('profiles').select(sel).or('account_id.ilike.%' + likeQ + '%,nickname.ilike.%' + likeQ + '%').neq('account_id', ME()).order('account_id').limit(20)
     ]);
   } catch (e) {
     if (isCurrent()) el.textContent = '搜索失败，请检查网络后重试';
@@ -2844,7 +2845,7 @@ async function runSearch(q) {
   if (!ex.error && ex.data) rows.push(ex.data);
   const rank = p => p.account_id === acc ? 0 : String(p.account_id).indexOf(acc) === 0 ? 1 : String(p.nickname || '').toLowerCase() === acc ? 2 : String(p.nickname || '').toLowerCase().indexOf(acc) === 0 ? 3 : 4;
   (fz.data || []).slice().sort((a, b) => rank(a) - rank(b)).forEach(p => { if (!rows.some(x => x.account_id === p.account_id)) rows.push(p); });
-  const data = rows.slice(0, 20);
+  const data = rows.filter(p => !isBlocked(p.account_id)).slice(0, 20);
   if (!data.length) { el.innerHTML = '<div class="empty">没有找到匹配用户</div>'; return; }
   data.forEach(p => { S.profiles[p.account_id] = Object.assign({}, S.profiles[p.account_id] || {}, p); });
   el.innerHTML = data.map(p => '<div class="search-result">' + avatarHTML(p.nickname, p.avatar_url, isOnline(p.account_id), p.account_id) +
@@ -2908,6 +2909,7 @@ async function removeFriend(acc) {
 }
 /* ================= 黑名单 / 拉黑 ================= */
 function isBlocked(acc) { return !!acc && S.blocks && S.blocks.has(acc); }
+function paintBlocksBtn() { const bb = $('btn-blocks'); if (bb) bb.textContent = S.blocks && S.blocks.size ? ('黑名单：' + S.blocks.size + ' 人') : '黑名单'; }
 async function loadBlocks() {
   if (!sb || !S.uid) return;
   const generation = accountGeneration;
@@ -2915,6 +2917,8 @@ async function loadBlocks() {
     const { data, error } = await sb.rpc('my_blocks');
     if (generation !== accountGeneration || error) return;
     S.blocks = new Set((data || []).map(x => x.account_id).filter(Boolean));
+    paintBlocksBtn();
+    if (pfAcc) renderProfile();
   } catch (e) {}
 }
 async function blockUser(acc) {
@@ -2924,9 +2928,9 @@ async function blockUser(acc) {
     const { error } = await sb.rpc('block_user', { p_target: acc });
     if (generation !== accountGeneration) return;
     if (error) { toast('拉黑失败：' + (error.message || '请先运行最新的数据库安全与拉黑脚本')); return; }
-    S.blocks.add(acc);
+    S.blocks.add(acc); paintBlocksBtn();
     toast('已将 ' + peerName(acc) + ' 加入黑名单');
-    if (pfAcc === acc) renderProfile(); renderDeskInfo();
+    if (pfAcc === acc) renderProfile();
     sched('contacts'); sched('list');
   } catch (e) { toast('拉黑失败：' + (e.message || e)); }
 }
@@ -2937,9 +2941,9 @@ async function unblockUser(acc) {
     const { error } = await sb.rpc('unblock_user', { p_target: acc });
     if (generation !== accountGeneration) return;
     if (error) { toast('解除拉黑失败：' + (error.message || '')); return; }
-    S.blocks.delete(acc);
+    S.blocks.delete(acc); paintBlocksBtn();
     toast('已将 ' + peerName(acc) + ' 移出黑名单');
-    if (pfAcc === acc) renderProfile(); renderDeskInfo();
+    if (pfAcc === acc) renderProfile();
     sched('contacts'); sched('list');
   } catch (e) { toast('解除拉黑失败：' + (e.message || e)); }
 }
@@ -2963,7 +2967,7 @@ async function openBlockList() {
     const { data, error } = await sb.rpc('my_blocks');
     if (error) { toast('读取黑名单失败：请先运行最新数据库脚本'); return; }
     const rows = data || [];
-    S.blocks = new Set(rows.map(x => x.account_id).filter(Boolean));
+    S.blocks = new Set(rows.map(x => x.account_id).filter(Boolean)); paintBlocksBtn();
     const items = rows.map(x => ({
       label: (x.nickname || x.account_id) + '（@' + x.account_id + '） · 点此解除',
       fn: () => confirmBlockToggle(x.account_id)
@@ -3995,7 +3999,7 @@ function teardown() {
   });
   document.body.classList.remove('chat-open');
   S.bootInited = false; editWatchAt = 0;
-  S.me = null; S.uid = null; S.token = null; S.convs = []; S.msgs = []; S.out = new Map(); S.conv = null; S.peer = null; S.friends = []; S.blocks = new Set(); S.requests = []; S.profiles = {}; S.online = new Set(); S.fbOnline = new Set(); S.noSigDb = false; S.noPres = false; S.noInbox = false; S.seen = new Set(); S.peerRead = {}; S.reply = null; S.typingUntil = 0; hidden = new Set(); stopFlash();
+  S.me = null; S.uid = null; S.token = null; S.convs = []; S.msgs = []; S.out = new Map(); S.conv = null; S.peer = null; S.friends = []; S.blocks = new Set(); paintBlocksBtn(); S.requests = []; S.profiles = {}; S.online = new Set(); S.fbOnline = new Set(); S.noSigDb = false; S.noPres = false; S.noInbox = false; S.seen = new Set(); S.peerRead = {}; S.reply = null; S.typingUntil = 0; hidden = new Set(); stopFlash();
   S.v6 = undefined; S.v7 = undefined; S.v8 = undefined; S.v9 = undefined; S.mperm = {}; MO.aud = {}; MO.mode = 'all'; MO.vis = null; S.reqKnown = null; PUSH.srv = undefined; PUSH.last = ''; hideNBar(); S.stk = null; stkOk = false; schemaAt = 0; pmUid = null; S.remarks = {}; S.stUsed = null; hideSuggest(); $('emoji-panel').classList.remove('active'); closeProfile();
   clearInterval(GRP.chatT); GRP.chatT = 0; clearInterval(GRP.muteT); GRP.muteT = 0; GRP.list = []; GRP.members = {}; GRP.membersAt = {}; GRP.count = {}; GRP.cursor = {}; GRP.done = new Set(); GRP.loadAt = 0; GRP.invAt = 0; GRP.invLoaded = false;
   S.gInvites = [];
@@ -4156,7 +4160,7 @@ function raiseSheet(sheetId, backdropId) {
 function openForm(title, fields, onOk, okText, opts) {
   raiseSheet('form-sheet', 'form-backdrop');
   $('fs-title').textContent = title; $('fs-msg').textContent = '';
-  $('fs-fields').innerHTML = fields.map((f, i) => f.multiline ? '<textarea id="fsf' + i + '" rows="4" style="width:100%;resize:vertical" maxlength="' + (f.max || 60) + '" placeholder="' + esc(f.ph || '') + '"></textarea>' : '<input id="fsf' + i + '" type="' + (f.type || 'text') + '" placeholder="' + esc(f.ph || '') + '" value="' + esc(f.val || '') + '" maxlength="' + (f.max || 60) + '" autocomplete="' + esc(f.ac || 'off') + '" autocapitalize="none">' + (f.hint ? '<div class="fs-hint">' + esc(f.hint) + '</div>' : '')).join('') + ((opts && opts.after) || '');
+  $('fs-fields').innerHTML = fields.map((f, i) => (f.label ? '<label class="fs-hint" for="fsf' + i + '" style="margin-top:0;margin-bottom:4px;display:block">' + esc(f.label) + '</label>' : '') + (f.multiline ? '<textarea id="fsf' + i + '" rows="4" style="width:100%;resize:vertical" maxlength="' + (f.max || 60) + '" placeholder="' + esc(f.ph || '') + '"></textarea>' : '<input id="fsf' + i + '" type="' + (f.type || 'text') + '" placeholder="' + esc(f.ph || '') + '" value="' + esc(f.val || '') + '" maxlength="' + (f.max || 60) + '" autocomplete="' + esc(f.ac || 'off') + '" autocapitalize="none">' + (f.hint ? '<div class="fs-hint">' + esc(f.hint) + '</div>' : ''))).join('') + ((opts && opts.after) || '');
   fields.forEach((f, i) => { if (f.multiline) $('fsf' + i).value = f.val || ''; });
   $('fs-ok').textContent = okText || '确定'; $('fs-ok').disabled = false;
   if (opts && opts.mount) { try { opts.mount(); } catch (e) { logErr('formMount', e); } }
@@ -4445,9 +4449,9 @@ document.addEventListener('keydown', function (e) {
     if ($('vis-sheet')?.classList.contains('active')) { closeVis(); return; }
     if ($('moment-sheet')?.classList.contains('active')) { closeMomentCompose(); return; }
     if ($('profile-card')?.classList.contains('active')) { closeProfile(); return; }
-    if ($('gi-sheet')?.classList.contains('active')) { $('gi-sheet').classList.remove('active'); $('sheet-bd')?.classList.remove('active'); return; }
-    if ($('pick-sheet')?.classList.contains('active')) { $('pick-sheet').classList.remove('active'); $('sheet-bd')?.classList.remove('active'); return; }
-    if ($('lightbox')?.classList.contains('open') || $('lightbox')?.classList.contains('active')) { $('lightbox').classList.remove('open', 'active'); return; }
+    if ($('gi-sheet')?.classList.contains('active')) { closeGrpInfo(); return; }
+    if ($('pick-sheet')?.classList.contains('active')) { closePick(); return; }
+    if ($('lightbox')?.classList.contains('open') || $('lightbox')?.classList.contains('active')) { closeLightbox(); return; }
     if (document.body.classList.contains('chat-open')) { closeChat(); return; }
   } catch (x) {}
 });
@@ -5157,11 +5161,11 @@ async function grpPoll() {
   try {
     const { data, error } = await sb.from('messages').select('*')
       .in('conv_key', keys).gt('created_at', new Date(since - 5000).toISOString())
-      .order('created_at', { ascending: true }).limit(200);
+      .order('created_at', { ascending: false }).limit(200);
     if (error) throw error;
     if (generation !== accountGeneration) return;
     let fresh = 0;
-    (data || []).forEach(function (r) { if (grpRow(r)) fresh++; });
+    (data || []).slice().reverse().forEach(function (r) { if (grpRow(r)) fresh++; });
     if (fresh) resyncSoon();
   } catch (e) { logErr('grpPoll', e); }
 }
@@ -6753,9 +6757,9 @@ function onConvChange(row) {
 }
 function clearAccountStorage(uid) {
   try {
-    ['ch2bubble', 'ch2bubbleAt', 'ch2kickAt', 'ch2loginAt', 'ch2night'].forEach(k => localStorage.removeItem(k));
+    ['ch2bubble', 'ch2bubbleAt', 'ch2bubbleCustom', 'ch2kickAt', 'ch2loginAt', 'ch2night'].forEach(k => localStorage.removeItem(k));
     Object.keys(localStorage).forEach(k => {
-      if (k === 'ch2imgSession' || k.startsWith('ch2imgDrop:') || /^ch2ws(?:Hist|Seen|Pos)?:/.test(k)) return;
+      if (k === 'ch2imgSession' || k === 'ch2updTry' || k.startsWith('ch2imgDrop:') || k.startsWith('ch2muLike:') || /^ch2ws(?:Hist|Seen|Pos)?:/.test(k)) return;
       if (uid && (k === 'ch2:' + uid || k.endsWith(':' + uid) || k.includes(':' + uid + ':'))) { localStorage.removeItem(k); return; }
       if (!uid && k.startsWith('ch2') && !/^ch2(?:theme|font|lib4:|lastV|imgq|ice|dev)/.test(k)) localStorage.removeItem(k);
     });
@@ -6765,7 +6769,7 @@ let logoutPending = false;
 // 搜索模块可能尚未加载。退出时也要按原账号清理旧版留下的离线文章。
 function forgetBrowserData(uid) {
   if (!uid) return Promise.resolve();
-  for (const key of ['ch2ws', 'ch2wsHist', 'ch2wsSeen', 'ch2wsPos', 'ch2wsFrm', 'ch2wsTabs', 'ch2muNow', 'ch2muRecent', 'ch2muLike', 'ch2navRecent', 'ch2navView']) LS.del(key + ':' + uid);
+  for (const key of ['ch2ws', 'ch2wsHist', 'ch2wsSeen', 'ch2wsPos', 'ch2wsFrm', 'ch2wsTabs', 'ch2muNow', 'ch2muRecent', 'ch2navRecent', 'ch2navView']) LS.del(key + ':' + uid);
   if (!window.indexedDB) return Promise.resolve();
   return new Promise(resolve => {
     const req = indexedDB.open('chatter-ws');
@@ -6792,7 +6796,7 @@ async function logout() {
   showAuth();
   try { Object.keys(localStorage).forEach(k => {
     if (k === 'ch2imgSession' || k.startsWith('ch2imgDrop:') || /^ch2ws(?:Hist|Seen|Pos)?:/.test(k)) return; // 本账号已单独清理
-    if (k.startsWith('ch2') && !/^ch2(?:theme|font|lib4:|lastV|imgq|ice)/.test(k)) localStorage.removeItem(k);
+    if (k.startsWith('ch2') && !/^ch2(?:theme|font|lib4:|lastV|imgq|ice|updTry|muLike:)/.test(k)) localStorage.removeItem(k);
   }); } catch (e) {}
   // GoTrue may leave a local token after a network failure during sign-out.
   const afterTeardown = accountGeneration;
@@ -8943,6 +8947,67 @@ if ($('btn-forgot')) $('btn-forgot').onclick = openForgotPassword;
 if ($('btn-recovery')) $('btn-recovery').onclick = generateRecoveryCode;
 if ($('btn-delete-acc')) $('btn-delete-acc').onclick = confirmDeleteAccount;
 if ($('btn-blocks')) $('btn-blocks').onclick = function () { openBlockList(); };
+/* ================= 「我」页线性图标与左右排版美化 ================= */
+(function initMeLinearIcons() {
+  const ICONS = {
+    'btn-pass-row': ['t-green', '<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'],
+    'btn-recovery': ['t-amber', '<path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/>'],
+    'btn-devices': ['t-blue', '<rect x="3" y="4" width="14" height="10" rx="2"/><path d="M7 18h6M10 14v4"/><rect x="15" y="10" width="6" height="10" rx="1.5"/>'],
+    'btn-blocks': ['', '<circle cx="9.5" cy="8" r="3.5"/><path d="M3 19c.6-3 3-5 6.5-5 1.5 0 2.8.4 3.9 1.1"/><circle cx="17.5" cy="16.5" r="3.5"/><path d="M15.2 14.2l4.6 4.6"/>'],
+    'btn-theme': ['', '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16V4z"/>'],
+    'btn-bubble': ['', '<path d="M4 12a8 8 0 1 1 3.3 6.5L4 20l1.2-3.4A7.9 7.9 0 0 1 4 12z"/>'],
+    'btn-font': ['', '<path d="M4 7h16M7 12h10M10 17h4"/>'],
+    'btn-night': ['', '<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/>'],
+    'btn-bg': ['', '<rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="8.5" cy="10" r="1.5"/><path d="M4 17l4.5-4.5 3.5 3.5 3-3 5 4"/>'],
+    'btn-bg-clear': ['', '<path d="M9 14L4 9l5-5"/><path d="M20 20v-5a6 6 0 0 0-6-6H4"/>'],
+    'btn-sound': ['', '<path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/>'],
+    'btn-imgq': ['', '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 10h.01M16 14l-3-3-4 4"/>'],
+    'btn-imgedit': ['', '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/>'],
+    'btn-notify': ['t-blue', '<path d="M6 8a6 6 0 1 1 12 0c0 5 2 7 2 7H4s2-2 2-7"/><path d="M10 19a2 2 0 0 0 4 0"/>'],
+    'btn-store': ['t-amber', '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>'],
+    'btn-cache': ['t-amber', '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>'],
+    'btn-export': ['t-blue', '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z"/><path d="M14 3v5h5M12 11v6M9.5 14.5L12 17l2.5-2.5"/>'],
+    'btn-msearch': ['t-blue', '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>'],
+    'btn-install': ['t-blue', '<rect x="6" y="3" width="12" height="18" rx="2.5"/><path d="M12 8v6M9.5 11.5L12 14l2.5-2.5"/>'],
+    'btn-exp': ['t-blue', '<path d="M12 15V4M8.5 7.5L12 4l3.5 3.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>'],
+    'btn-imp': ['t-blue', '<path d="M12 4v11M8.5 11.5L12 15l3.5-3.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>'],
+    'btn-copylog': ['', '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'],
+    'btn-logout': ['t-red', '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/>'],
+    'btn-delete-acc': ['t-red', '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/>']
+  };
+  const stripEmoji = s => String(s || '').replace(/^[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}\s]+/u, '').trim();
+  const formatBtn = (btn) => {
+    if (!btn || !btn.id || !ICONS[btn.id] || btn.querySelector('.mi-ic')) return;
+    const raw = stripEmoji(btn.textContent);
+    if (!raw) return;
+    const idx = raw.search(/[：:]/);
+    const title = (idx >= 0 ? raw.slice(0, idx) : raw).trim();
+    const val = idx >= 0 ? raw.slice(idx + 1).trim() : '';
+    const [tone, svgPath] = ICONS[btn.id];
+    btn.innerHTML = '<span class="mi-ic ' + tone + '" aria-hidden="true"><svg viewBox="0 0 24 24">' + svgPath + '</svg></span>'
+      + '<span class="mi-t">' + esc(title) + '</span>'
+      + (val ? '<span class="mi-v">' + esc(val) + '</span>' : '')
+      + '<span class="mi-arr" aria-hidden="true">›</span>';
+  };
+  const bindAll = () => {
+    if ($('btn-pass-row')) $('btn-pass-row').onclick = () => editPass();
+    const root = $('tab-me');
+    if (!root) return;
+    root.querySelectorAll('.me-grid button').forEach(formatBtn);
+    if (typeof MutationObserver === 'function' && !root._miObs) {
+      root._miObs = new MutationObserver((muts) => {
+        muts.forEach(m => {
+          const b = m.target && m.target.closest ? m.target.closest('.me-grid button') : null;
+          if (b) formatBtn(b);
+        });
+      });
+      root._miObs.observe(root, { childList: true, subtree: true, characterData: true });
+    }
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindAll);
+  else bindAll();
+  setTimeout(bindAll, 400);
+})();
 /* ================= 恢复码找回密码 / 注销账号 ================= */
 async function callAccountFn(body, needAuth) {
   const headers = { 'content-type': 'application/json', apikey: SUPABASE_KEY };
@@ -8952,7 +9017,10 @@ async function callAccountFn(body, needAuth) {
     if (!tok) throw new Error('登录状态已失效，请重新登录');
     headers.authorization = 'Bearer ' + tok;
   }
-  const r = await fetch(API_URL + '/functions/v1/chatter-account', { method: 'POST', headers, body: JSON.stringify(body) });
+  let r;
+  try { r = await fetch(API_URL + '/functions/v1/chatter-account', { method: 'POST', headers, body: JSON.stringify(body) }); }
+  catch (e) { throw new Error('账号恢复与注销服务尚未部署到后台，请先部署 chatter-account 函数'); }
+  if (r.status === 404) throw new Error('账号恢复与注销服务尚未部署到后台，请先部署 chatter-account 函数');
   let j = {}; try { j = await r.json(); } catch (e) {}
   if (!r.ok || !j.ok) throw new Error(j.msg || j.error || ('服务暂不可用（' + r.status + '）'));
   return j;
@@ -8966,15 +9034,15 @@ function openForgotPassword() {
     const acc = String((vals && vals[0]) || '').trim().toLowerCase();
     const code = String((vals && vals[1]) || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     const pw = String((vals && vals[2]) || '');
-    if (!acc || code.length < 8) { toast('请填写完整账号和 8 位恢复码'); return; }
-    if (pw.length < 6) { toast('新密码至少需要 6 位'); return; }
-    toast('正在核对恢复码…');
+    if (!acc || code.length < 8) return '请填写完整账号和 8 位恢复码';
+    if (pw.length < 6) return '新密码至少需要 6 位';
     try {
       await callAccountFn({ op: 'reset_password', account: acc, code, new_password: pw }, false);
       toast('密码已重设，请用新密码登录（原恢复码已作废）');
       if ($('login-acc')) $('login-acc').value = acc;
       if ($('login-pass')) $('login-pass').value = '';
-    } catch (e) { toast('重设失败：' + (e.message || e)); }
+      return null;
+    } catch (e) { return '重设失败：' + (e.message || e); }
   });
 }
 async function generateRecoveryCode() {
@@ -8986,10 +9054,10 @@ async function generateRecoveryCode() {
         try {
           const j = await callAccountFn({ op: 'gen_recovery' }, true);
           const code = j.code || '';
-          openActs('你的 8 位恢复码：' + code + '（只显示这一次，请立刻复制或截图保存，忘记密码时可用它重设）', [
-            { label: '复制恢复码', fn: () => { copyText(code); toast('恢复码已复制'); } },
-            { label: '我已保存，关闭', fn: null }
-          ]);
+          copyText(code);
+          openForm('你的 8 位恢复码（只显示这一次）', [
+            { label: '请立刻截图或长按复制下方恢复码保存', ph: '8 位恢复码', val: code, max: 20, hint: '已尝试自动复制；关闭后将不再显示，忘记密码时可用它重设' }
+          ], () => null, '我已保存');
         } catch (e) { toast('生成失败：' + (e.message || e)); }
       }
     },
@@ -9007,14 +9075,14 @@ function confirmDeleteAccount() {
         openForm('二次确认：请输入你的账号名以永久注销', [
           { label: '请输入账号：' + me, ph: me, max: 30 }
         ], async function (vals) {
-          const input = String((vals && vals[0]) || '').trim();
-          if (input !== me) { toast('输入的账号名不一致，已取消注销'); return; }
-          toast('正在注销并清理账号数据…');
+          const input = String((vals && vals[0]) || '').trim().toLowerCase();
+          if (input !== me.toLowerCase()) return '输入的账号名不一致，请核对后再试';
           try {
             await callAccountFn({ op: 'delete_account', confirm_account: me }, true);
             toast('账号已永久注销');
             await logout();
-          } catch (e) { toast('注销失败：' + (e.message || e)); }
+            return null;
+          } catch (e) { return '注销失败：' + (e.message || e); }
         });
       }
     },
@@ -9022,33 +9090,6 @@ function confirmDeleteAccount() {
   ]);
 }
 if ($('btn-blocks-contacts')) $('btn-blocks-contacts').onclick = function () { openBlockList(); };
-function renderDeskInfo() {
-  const el = $('desk-info');
-  if (!el) return;
-  if (!S.conv || !S.me) { el.textContent = ''; return; }
-  if (isGroupKey(S.conv)) {
-    const g = grpOf(S.conv);
-    const cnt = (GRP.count && GRP.count[S.conv]) || (GRP.members && GRP.members[S.conv] && GRP.members[S.conv].length) || 0;
-    el.innerHTML = '<div class="di-head"><div class="di-name">' + esc((g && g.name) || '群聊') + '</div><div class="di-sub">' + (cnt ? cnt + ' 位成员' : '群聊会话') + '</div></div>'
-      + '<div class="di-acts"><button type="button" id="di-ginfo">群聊信息与成员</button><button type="button" id="di-gsearch">搜索聊天记录</button></div>';
-    if ($('di-ginfo')) $('di-ginfo').onclick = () => { if (typeof openGroupInfo === 'function') openGroupInfo(S.conv); else if ($('btn-more')) $('btn-more').click(); };
-    if ($('di-gsearch')) $('di-gsearch').onclick = () => searchMsgs();
-    return;
-  }
-  const a = S.peer;
-  if (!a) { el.textContent = ''; return; }
-  const sg = (S.profiles[a] && typeof S.profiles[a].signature === 'string') ? S.profiles[a].signature.trim() : '';
-  const blk = isBlocked(a);
-  el.innerHTML = '<div class="di-head">' + avatarHTML(nickOf(a), avatarOf(a), isOnline(a), a)
-    + '<div class="di-name">' + esc(peerName(a)) + '</div>'
-    + '<div class="di-sub">@' + esc(a) + ' · ' + (isOnline(a) ? '在线' : '离线') + '</div>'
-    + (sg ? '<div class="di-sign">' + esc(sg) + '</div>' : '') + '</div>'
-    + '<div class="di-acts"><button type="button" id="di-prof">查看完整资料</button><button type="button" id="di-search">搜索聊天记录</button>'
-    + (a !== ME() ? '<button type="button" id="di-blk">' + (blk ? '解除拉黑' : '拉黑对方') + '</button>' : '') + '</div>';
-  if ($('di-prof')) $('di-prof').onclick = () => openProfile(a);
-  if ($('di-search')) $('di-search').onclick = () => searchMsgs();
-  if ($('di-blk')) $('di-blk').onclick = () => confirmBlockToggle(a);
-}
 if ($('btn-devices')) $('btn-devices').onclick = async function () {
   try {
     const r = await sb.from('user_devices').select('device_id,ua,last_at').eq('account', ME()).order('last_at', { ascending: false }).limit(20);
@@ -9123,7 +9164,7 @@ $('btn-copylog').onclick = () => { const t = $('diag').textContent + '\n\n' + LO
     momentNotifyCheck();
     if (S.v8 !== true) checkSchema();   // 刚在 Supabase 运行完新的 SQL 回来：直接查，不等同步（同步正忙时会跳过）
   };
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { flushDrafts(); if (S.conv && readT[S.conv]) { const e = readT[S.conv]; clearTimeout(e.timer); delete readT[S.conv]; if (sb && S.me) { try { sb.rpc('mark_read', { p_conv: S.conv }).then(() => {}, () => {}); } catch (x) {} } } recAbort(); flushPush(); if (!S.call && S.me) { restRpc('heartbeat', { p_online: false }); announcePresence(false, true); } } else { try { verCheck('fg'); } catch (e) {} try { if (now() - kickAt > 20000) checkKick(); } catch (e) {} heartbeat(true).then(() => announcePresence(true)); if (S.me && sb && !S.noSigDb) pollSignals().catch(() => {}); lastSigPoll = 0; lastMsgPoll = 0; fbKick(); stopFlash(); wake(); if (S.call) wakeOn(); if (S.conv) { setAtMe(S.conv, false); clearChatNotes(S.conv); markReadSoon(S.conv); sendReadAck(S.conv, true); } } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { flushDrafts(); if (S.conv && readT[S.conv]) { clearTimeout(readT[S.conv].timer); delete readT[S.conv]; } recAbort(); flushPush(); if (!S.call && S.me) { restRpc('heartbeat', { p_online: false }); announcePresence(false, true); } } else { try { verCheck('fg'); } catch (e) {} try { if (now() - kickAt > 20000) checkKick(); } catch (e) {} heartbeat(true).then(() => announcePresence(true)); if (S.me && sb && !S.noSigDb) pollSignals().catch(() => {}); lastSigPoll = 0; lastMsgPoll = 0; fbKick(); stopFlash(); wake(); if (S.call) wakeOn(); if (S.conv) { setAtMe(S.conv, false); clearChatNotes(S.conv); markReadSoon(S.conv); sendReadAck(S.conv, true); } } });
   window.addEventListener('pagehide', () => { flushDrafts(); flushPush(); if (GC.on && GC.cid) restRpc('group_call_leave', { p_cid: GC.cid }); if (S.me && !S.call) { restRpc('heartbeat', { p_online: false }); announcePresence(false, true); } });
   window.addEventListener('online', wake); window.addEventListener('focus', wake);
 }
