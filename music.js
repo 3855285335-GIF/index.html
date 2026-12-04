@@ -188,7 +188,7 @@ const CSS = `
 #mu-mini .mu-rt{font-size:14px}
 #mu-mini .mu-ib{width:40px;height:40px}
 #mu-mini i{position:absolute;left:0;bottom:0;height:2px;background:var(--accent);width:0}
-@media (max-width:979px),(hover:none),(pointer:coarse){body.chat-open #mu-mini{display:none}}
+@media (max-width:979px){body.chat-open #mu-mini{display:none}}
 .mu-src{display:flex;gap:4px;margin:2px 12px 10px;background:var(--surface);padding:4px;border-radius:14px;box-shadow:var(--shadow)}
 .mu-src button{flex:1;height:36px;border-radius:10px;background:transparent;color:var(--muted);font-size:14px;padding:0 6px}
 .mu-src button.on{background:var(--accent);color:#fff;font-weight:600}
@@ -198,7 +198,7 @@ const CSS = `
 .mu-bv .mu-state{text-align:center;max-width:420px;line-height:1.55}
 #mu-bili{position:fixed;z-index:63;left:-9999px;top:0;width:320px;height:180px;border-radius:14px;overflow:hidden;background:#000}
 #mu-bili iframe{width:100%;height:100%;border:0;display:block}
-body.chat-open #mu-bili{left:-9999px!important}
+body.chat-open:not(.mu-open) #mu-bili{left:-9999px!important}
 `;
 
 /* ---------- 页面 ---------- */
