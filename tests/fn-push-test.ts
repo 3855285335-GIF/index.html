@@ -20,6 +20,9 @@ const handle = makeHandler((key: string) => configuration[key], (input: string, 
     if (headers.get('authorization') !== 'Bearer ' + token) return Promise.resolve(new Response(null, { status: 403 }));
     return Promise.resolve(Response.json(path === '/auth/v1/user' ? { id: actor } : alive));
   }
+  if (path === '/rest/v1/rpc/chatter_push_claim') {
+    return Promise.resolve(Response.json({ code: 'PGRST202' }, { status: 404 }));
+  }
   if (path === '/rest/v1/rpc/push_job') {
     assert.equal(headers.get('apikey'), configuration.SUPABASE_SERVICE_ROLE_KEY);
     jobs.push(JSON.parse(String(init.body)));
