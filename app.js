@@ -1383,7 +1383,7 @@ function inAppBanner(m) {
   try {
     const el = $('msg-banner'); if (!el || !m) return;
     const who = m.from_acc === ME() ? '我' : (m.conv && isGroupKey(m.conv) ? (grpName(m.conv) || '群聊') + ' · ' + peerName(m.from_acc) : peerName(m.from_acc));
-    const txt = previewOf(m) || '';
+    const txt = LS.get('ch2hideBanner', false) ? '发来一条新消息' : (previewOf(m) || '');
     const pf = S.profiles[m.from_acc] || {};
     const av = avatarHTML(who, pf.avatar_url, false, m.from_acc || '');
     el.innerHTML = '<span class="mb-av">' + av + '</span><b>' + esc(who) + '</b><span>' + esc(txt) + '</span>';
@@ -4045,6 +4045,7 @@ async function start(user) {
   later(momentNotifyCheck, 3000);
   later(loadFriendBgs, 1200);
   later(loadBlocks, 900);
+  later(maybeShowOnboarding, 1800);
 }
 async function onAuth(ev, session) {
   if (!session) { if (ev === 'INITIAL_SESSION' || ev === 'SIGNED_OUT') { const prevUid = S.uid; forgetBrowserData(prevUid); teardown(); clearAccountStorage(prevUid); showAuth(); $('login-pass').value = ''; } return; }
@@ -5243,7 +5244,7 @@ async function momentsLoad(reset) {
   MO.loading = true;
   const generation = accountGeneration, el = $('moment-list'), had = MO.list.length;
   if (reset && !had) { MO.list = []; MO.cursor = null; MO.has = true; }
-  if (reset) { MO.cursor = null; MO.has = true; if (!had) el.innerHTML = '<div class="empty">加载中…</div>'; }   // 已有内容就先留着，不重画（重画会闪）
+  if (reset) { MO.cursor = null; MO.has = true; if (!had) renderMoments(); }   // 已有内容就先留着，不重画（重画会闪）
   try {
     let q = sb.from('moments').select('id,author_acc,body,images,visibility,created_at,visible_to,video,cover').order('created_at', { ascending: false }).limit(15);
     if (!reset && MO.cursor) q = q.lt('created_at', MO.cursor);
@@ -5277,10 +5278,10 @@ async function momentsLoad(reset) {
       const accs = new Set(); rows.forEach(function (r) { accs.add(r.author_acc); }); (cm.data || []).forEach(function (c) { accs.add(c.author_acc); }); (lk.data || []).forEach(function (x) { accs.add(x.account_id); });
       const needProf = Array.from(accs).some(function (a) { return !S.profiles[a]; });
       const sig = ids.map(function (id) { return id + ':' + (likes[id] || []).length + ':' + (cmts[id] || []).length + (MO.aud[id] ? ':' + JSON.stringify(MO.aud[id]) : ''); }).join(',') + '|' + rows.length;
-      if (sig !== MO.sig) { MO.sig = sig; renderMoments(); }   // 内容没变就不重画：切回来不会闪、图片不重新加载
+      if (sig !== MO.sig) { MO.sig = sig; MO.loading = false; renderMoments(); }   // 内容没变就不重画：切回来不会闪、图片不重新加载
       Promise.all(Array.from(accs).map(function (a) { return fetchProfile(a); })).then(function () { if (generation === accountGeneration && S.me && needProf) { MO.sig = sig; renderMoments(); } }, function () {});
     } else {
-      MO.likes = likes; MO.comments = cmts; MO.loadAt = now(); renderMoments();
+      MO.likes = likes; MO.comments = cmts; MO.loadAt = now(); MO.loading = false; renderMoments();
     }
   } catch (e) {
     if (generation !== accountGeneration) return;
@@ -5316,7 +5317,7 @@ function momentCardHTML(m, i) {
 }
 function renderMoments() {
   const el = $('moment-list'); if (!el) return;
-  if (!MO.list.length) { el.innerHTML = emptyHTML('还没有朋友圈<br>点右上角发一条'); $('moment-more').style.display = 'none'; return; }
+  if (!MO.list.length) { el.innerHTML = MO.loading ? '<div class="sk-row"><div class="sk-av"></div><div class="sk-lines"><div class="sk-line s"></div><div class="sk-line l"></div></div></div>'.repeat(3) : emptyHTML('还没有朋友圈<br>点右上角发一条'); $('moment-more').style.display = 'none'; return; }
   const items = MO.list.map(function (m, i) { return { k: 'mo:' + m.id, h: momentCardHTML(m, i) }; });
   if (!MO.has) items.push({ k: 'mo-end', h: '<div class="mo-end">— 就这些了 —</div>' });
   patchKids(el, items);   // 只改变化的卡片：不再每次刷新都把所有卡片的入场动画重播一遍
@@ -7493,7 +7494,8 @@ function restoreMusicLater() {   // 上次听过歌：打开 App 一会儿后在
 const APPS = [
   { id: 'search', name: '搜索', ic: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>', open: function () { openWS(); } },
   { id: 'music', name: '音乐', ic: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>', open: function () { openMusic(); } },
-  { id: 'map', name: '导航', ic: '<circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5z"/>', open: function () { openNavigation(null); } }
+  { id: 'map', name: '导航', ic: '<circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5z"/>', open: function () { openNavigation(null); } },
+  { id: 'where', name: '今天去哪', ic: '<path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>', open: function () { openWhereToday(); } }
 ];
 const APIC = {
   play: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/>',
@@ -7776,7 +7778,7 @@ function showNBar(o) {   // o: { key, acc, title, body, go }
   nbCur = o;
   el.querySelector('.nb-av').innerHTML = avatarHTML(o.av || o.title, avatarOf(o.acc), false, o.acc);
   el.querySelector('.nb-name').textContent = o.title;
-  el.querySelector('.nb-body').textContent = (o.n > 1 ? '[' + o.n + '条] ' : '') + o.body;
+  el.querySelector('.nb-body').textContent = (o.n > 1 ? '[' + o.n + '条] ' : '') + (LS.get('ch2hideBanner', false) ? '发来一条新消息' : o.body);
   el.classList.add('show'); el.setAttribute('aria-hidden', 'false');
   clearTimeout(nbT); nbT = setTimeout(hideNBar, 4500);
 }
@@ -8176,7 +8178,7 @@ function bindUI() {
       document.querySelectorAll('.app-nav button').forEach(b => b.classList.remove('active')); btn.classList.add('active');
       document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
       $('tab-' + btn.dataset.tab).classList.add('active');
-      if (btn.dataset.tab === 'me') renderEnv();
+      if (btn.dataset.tab === 'me') { if (S.conv && window.innerWidth >= 980) backFromChat(); renderEnv(); }
       if (btn.dataset.tab === 'contacts') grpInvitesLoad(true);
       if (btn.dataset.tab === 'apps') renderApps();
       if (btn.dataset.tab === 'moments') { momentNotifyCheck(); paintMomentsHead(); applyMomentCover(); loadMyCover(); momentsLoad(true); setTimeout(markMomentsSeen, 1500); }
@@ -8944,6 +8946,155 @@ if ($('auth-install')) { $('auth-install').onclick = function () { showA2HS(fals
 if ($('btn-exp')) $('btn-exp').onclick = exportSettingsCode;
 if ($('btn-imp')) $('btn-imp').onclick = importSettingsCode;
 if ($('btn-forgot')) $('btn-forgot').onclick = openForgotPassword;
+/* ================= 账号服务探测 & 新号三步引导 ================= */
+(function probeAccountService() {
+  fetch(API_URL + '/functions/v1/chatter-account', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', apikey: SUPABASE_KEY },
+    body: JSON.stringify({ op: 'ping' })
+  }).then(r => r.ok ? r.json() : null).then(j => {
+    if (j && j.ok) {
+      ['btn-forgot', 'btn-recovery', 'btn-delete-acc'].forEach(id => { const el = $(id); if (el) el.style.display = ''; });
+    }
+  }).catch(() => {});
+})();
+
+/* ================= 20261204f 体验舒适度 + 隐私防窥 + 「今天去哪」 ================= */
+(function initComfortAndWhere() {
+  // 1. 隐私防窥双开关
+  const paintPriv = () => {
+    const hb = $('btn-hide-banner'), pb = $('btn-priv-blur');
+    if (hb) hb.textContent = '横幅藏正文：' + (LS.get('ch2hideBanner', false) ? '开' : '关');
+    if (pb) pb.textContent = '切后台毛玻璃防窥：' + (LS.get('ch2privBlur', false) ? '开' : '关');
+  };
+  const setVeil = (on) => { const v = $('priv-veil'); if (v) v.classList.toggle('on', !!on && !!LS.get('ch2privBlur', false)); };
+  const bindPriv = () => {
+    paintPriv();
+    if ($('btn-hide-banner')) $('btn-hide-banner').onclick = () => { LS.set('ch2hideBanner', !LS.get('ch2hideBanner', false)); paintPriv(); toast(LS.get('ch2hideBanner', false) ? '已开启：横幅不再显示消息正文' : '已关闭横幅藏正文'); };
+    if ($('btn-priv-blur')) $('btn-priv-blur').onclick = () => { LS.set('ch2privBlur', !LS.get('ch2privBlur', false)); paintPriv(); toast(LS.get('ch2privBlur', false) ? '已开启：切后台自动毛玻璃防窥' : '已关闭切后台防窥'); };
+  };
+  document.addEventListener('visibilitychange', () => setVeil(document.hidden));
+  window.addEventListener('blur', () => setVeil(true));
+  window.addEventListener('focus', () => setVeil(false));
+
+  // 2. 同人连发消息收紧间距 + 隐藏重复头像
+  const groupMsgs = () => {
+    const box = $('chat-messages'); if (!box) return;
+    let prevSender = '', prevTs = 0;
+    box.querySelectorAll('.msg').forEach(el => {
+      const m = S.msgs && S.msgs.find(x => String(x.id) === String(el.dataset.id));
+      const sender = (m && m.from_acc) || (el.classList.contains('mine') ? '__me__' : '');
+      const ts = m ? (Date.parse(m.created_at || 0) || 0) : 0;
+      const same = !!sender && sender === prevSender && (!ts || !prevTs || Math.abs(ts - prevTs) < 120000);
+      el.classList.toggle('same-prev', same);
+      prevSender = sender; prevTs = ts;
+    });
+  };
+
+  // 3. 气泡轻向右滑引用回复 + 看大图下拉关闭
+  const bindGestures = () => {
+    const box = $('chat-messages');
+    if (box && !box._swpBound) {
+      box._swpBound = true;
+      let sx = 0, sy = 0, target = null, active = false;
+      box.addEventListener('touchstart', e => {
+        if (!e.touches || e.touches.length !== 1) return;
+        const msgEl = e.target.closest('.msg');
+        if (!msgEl || !msgEl.dataset.id) return;
+        sx = e.touches[0].clientX; sy = e.touches[0].clientY; target = msgEl; active = false;
+      }, { passive: true });
+      box.addEventListener('touchmove', e => {
+        if (!target || !e.touches || e.touches.length !== 1) return;
+        const dx = e.touches[0].clientX - sx, dy = Math.abs(e.touches[0].clientY - sy);
+        if (!active && dx > 14 && dx > dy * 1.4 && sx > 28) active = true;
+        if (active && dx > 0) {
+          target.classList.add('swiping');
+          target.style.transform = 'translateX(' + Math.min(56, dx * 0.55) + 'px)';
+        }
+      }, { passive: true });
+      const endSwp = e => {
+        if (!target) return;
+        const el = target; target = null;
+        const dx = (e.changedTouches && e.changedTouches[0]) ? (e.changedTouches[0].clientX - sx) : 0;
+        el.classList.remove('swiping'); el.style.transform = '';
+        if (active && dx > 48) {
+          const m = S.msgs && S.msgs.find(x => String(x.id) === String(el.dataset.id));
+          if (m && m.type !== 'recalled' && typeof startReply === 'function') {
+            startReply(m);
+            if (navigator.vibrate) try { navigator.vibrate(12); } catch (x) {}
+          }
+        }
+        active = false;
+      };
+      box.addEventListener('touchend', endSwp, { passive: true });
+      box.addEventListener('touchcancel', endSwp, { passive: true });
+
+      if (typeof MutationObserver === 'function') {
+        new MutationObserver(groupMsgs).observe(box, { childList: true });
+      }
+    }
+    const lb = $('lightbox');
+    if (lb && !lb._pullBound) {
+      lb._pullBound = true;
+      let ly = 0;
+      lb.addEventListener('touchstart', e => { if (e.touches && e.touches.length === 1) ly = e.touches[0].clientY; }, { passive: true });
+      lb.addEventListener('touchend', e => {
+        if (!ly || !e.changedTouches || !e.changedTouches[0]) return;
+        if (e.changedTouches[0].clientY - ly > 85 && typeof closeLightbox === 'function') closeLightbox();
+        ly = 0;
+      }, { passive: true });
+    }
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { bindPriv(); bindGestures(); });
+  else { bindPriv(); bindGestures(); }
+  setTimeout(() => { bindPriv(); bindGestures(); }, 500);
+})();
+
+const WHERE_SPOTS = [
+  { tag: '废弃工业风', name: '城郊老棉纺厂 / 旧铁道段', desc: '适合傍晚拍逆光剪影，安静不挤人，注意结伴和安全边界。', kw: '老厂房 遗址公园' },
+  { tag: '冷门看日落', name: '高架桥下江边防洪堤', desc: '视野开阔没商业街吵闹，带两杯冰美式就能坐一下午。', kw: '江边 防洪堤 湿地公园' },
+  { tag: '深夜放空', name: '24 小时旧书店 / 山顶观景台', desc: '吹风发呆或者跟死党聊通宵的好地方，远离网红打卡人潮。', kw: '观景台 山顶公园' },
+  { tag: '城市秘境', name: '老城区水塔 / 废弃温室植物园', desc: '保留着二三十年前的城市肌理，走进去像换了一个时代。', kw: '植物园 遗址' },
+  { tag: '小众野餐', name: '郊区水库大坝草坡', desc: '人少风大，傍晚水面倒影绝佳，记得把垃圾顺手带走。', kw: '水库 公园' }
+];
+function openWhereToday() {
+  const uid = S.uid || 'guest';
+  const savedKey = 'ch2whereFav:' + uid;
+  const favs = LS.get(savedKey, []) || [];
+  const pool = WHERE_SPOTS.concat(favs);
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  openActs('📍 今天去哪 · 随机小众灵感\n\n【' + pick.tag + '】' + pick.name + '\n' + pick.desc, [
+    { label: '🎲 换一个灵感', fn: () => setTimeout(openWhereToday, 30) },
+    { label: '🧭 打开导航搜附近同类地标', fn: () => { openNavigation(null); toast('已在导航中打开，可搜“' + (pick.kw || pick.name) + '”'); } },
+    { label: '➕ 添加我的私藏秘密基地', fn: () => {
+      openForm('记一个我的私藏小众地点', [
+        { label: '地点名字', ph: '比如：西郊旧水塔', max: 30 },
+        { label: '标签', ph: '比如：看日落 / 安静', max: 16 },
+        { label: '为什么推荐', ph: '写一句你的私藏理由', max: 80 }
+      ], (vals) => {
+        const nm = String((vals && vals[0]) || '').trim();
+        if (!nm) return '请先填地点名字';
+        const cur = LS.get(savedKey, []) || [];
+        cur.unshift({ tag: String((vals && vals[1]) || '我的私藏').trim() || '我的私藏', name: nm, desc: String((vals && vals[2]) || '朋友私藏小众去处').trim(), kw: nm });
+        LS.set(savedKey, cur.slice(0, 50));
+        toast('已存进你的私藏探点库');
+        return null;
+      });
+    }},
+    { label: '关闭', fn: null }
+  ]);
+}
+function maybeShowOnboarding() {
+  if (!S.uid || !S.me || S.conv || S.convs.length || S.friends.length || (GRP.list && GRP.list.length) || document.querySelector('.sheet.active')) return;
+  const k = 'ch2onboard:' + S.uid;
+  if (LS.get(k, 0)) return;
+  LS.set(k, 1);
+  openActs('欢迎来到 Chatter！新号 3 步快速上手：\n1. 去「通讯录」搜账号或昵称加第一个好友\n2. 去「应用」试试内置搜索、音乐和导航\n3. 去「我」调深浅主题、气泡颜色和消息通知', [
+    { label: '去通讯录加好友', fn: () => { goTab('contacts'); setTimeout(() => { const i = $('search-input'); if (i) i.focus(); }, 120); } },
+    { label: '跳过，先随便看看', fn: null }
+  ]);
+}
 if ($('btn-recovery')) $('btn-recovery').onclick = generateRecoveryCode;
 if ($('btn-delete-acc')) $('btn-delete-acc').onclick = confirmDeleteAccount;
 if ($('btn-blocks')) $('btn-blocks').onclick = function () { openBlockList(); };
@@ -8954,6 +9105,8 @@ if ($('btn-blocks')) $('btn-blocks').onclick = function () { openBlockList(); };
     'btn-recovery': ['t-amber', '<path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/>'],
     'btn-devices': ['t-blue', '<rect x="3" y="4" width="14" height="10" rx="2"/><path d="M7 18h6M10 14v4"/><rect x="15" y="10" width="6" height="10" rx="1.5"/>'],
     'btn-blocks': ['', '<circle cx="9.5" cy="8" r="3.5"/><path d="M3 19c.6-3 3-5 6.5-5 1.5 0 2.8.4 3.9 1.1"/><circle cx="17.5" cy="16.5" r="3.5"/><path d="M15.2 14.2l4.6 4.6"/>'],
+    'btn-hide-banner': ['t-green', '<path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><path d="M4 4l16 16"/>'],
+    'btn-priv-blur': ['t-green', '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/>'],
     'btn-theme': ['', '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16V4z"/>'],
     'btn-bubble': ['', '<path d="M4 12a8 8 0 1 1 3.3 6.5L4 20l1.2-3.4A7.9 7.9 0 0 1 4 12z"/>'],
     'btn-font': ['', '<path d="M4 7h16M7 12h10M10 17h4"/>'],
