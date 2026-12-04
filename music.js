@@ -182,13 +182,13 @@ const CSS = `
 .mu-up{width:100%;max-width:420px;margin-top:18px}
 .mu-up .mu-sec{padding-left:4px;padding-right:4px}
 .mu-up .mu-list{margin:0}
-#mu-mini{display:none;align-items:center;gap:10px;margin:0 10px 6px;padding:7px 6px 7px 7px;border-radius:16px;background:var(--surface);box-shadow:var(--shadow);position:relative;overflow:hidden;flex-shrink:0;cursor:pointer}
+#mu-mini{display:none;align-items:center;gap:10px;margin:4px 10px 6px;padding:7px 6px 7px 7px;border-radius:16px;background:var(--surface);box-shadow:var(--shadow);position:relative;overflow:hidden;flex-shrink:0;cursor:pointer}
 #mu-mini.on{display:flex}
 #mu-mini .mu-art{width:40px;height:40px;border-radius:9px}
 #mu-mini .mu-rt{font-size:14px}
 #mu-mini .mu-ib{width:40px;height:40px}
 #mu-mini i{position:absolute;left:0;bottom:0;height:2px;background:var(--accent);width:0}
-body.chat-open #mu-mini{display:none}
+@media (max-width:979px),(hover:none),(pointer:coarse){body.chat-open #mu-mini{display:none}}
 .mu-src{display:flex;gap:4px;margin:2px 12px 10px;background:var(--surface);padding:4px;border-radius:14px;box-shadow:var(--shadow)}
 .mu-src button{flex:1;height:36px;border-radius:10px;background:transparent;color:var(--muted);font-size:14px;padding:0 6px}
 .mu-src button.on{background:var(--accent);color:#fff;font-weight:600}
