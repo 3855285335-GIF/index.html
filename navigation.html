@@ -5,11 +5,6 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
   <script>
-  // 屏蔽双击手势，保留播放器等控件连续的单次点击。
-  window.addEventListener('dblclick', function (e) {
-    e.preventDefault();
-    e.stopImmediatePropagation();
-  }, true);
   (function(){
     try{
       var t=(localStorage.getItem('ch2theme')||'').replace(/^"|"$/g,'');
@@ -31,10 +26,10 @@
   </script>
   <style>#check-raw{background:var(--paper)!important;color:var(--ink)}</style>
   <title>导航 · Chatter</title>
-  <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
-  <link rel="stylesheet" href="navigation.css?v=20261205a" />
-  <script defer src="vendor/leaflet/leaflet.js"></script>
-  <script defer src="navigation.js?v=20261205a"></script>
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css?v=20261204q" />
+  <link rel="stylesheet" href="navigation.css?v=20261204q" />
+  <script defer src="vendor/leaflet/leaflet.js?v=20261204q"></script>
+  <script defer src="navigation.js?v=20261204q"></script>
 </head>
 <body>
   <div id="map" aria-label="地图"></div>
@@ -86,7 +81,7 @@
       </div>
       <div id="r-sum"></div>
       <div class="acts"><button id="go" class="solid">开始导航</button><button id="r-steps-btn">路线详情</button></div>
-      <div class="acts" id="r-native-acts"><button id="r-amap" type="button">用高德地图导航</button><button id="r-apple" type="button">用苹果地图导航</button></div>
+      <div class="acts" id="r-native-acts"><button id="r-amap" type="button">用高德地图导航</button><button id="r-apple" type="button" hidden>用苹果地图导航</button></div>
       <ol id="r-steps" hidden></ol>
       <p class="credit" id="r-credit"></p>
     </div>

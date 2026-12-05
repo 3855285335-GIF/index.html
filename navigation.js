@@ -234,6 +234,7 @@
     el.addEventListener('touchstart', (e) => { if (e.touches.length !== 1) { clearTimeout(t); return; } const r = el.getBoundingClientRect(); sx = e.touches[0].clientX; sy = e.touches[0].clientY; t = setTimeout(() => fn(sx - r.left, sy - r.top), 600); }, { passive: true });
     el.addEventListener('touchmove', (e) => { const p = e.touches[0]; if (p && Math.hypot(p.clientX - sx, p.clientY - sy) > 10) clearTimeout(t); }, { passive: true });
     el.addEventListener('touchend', () => clearTimeout(t), { passive: true });
+    el.addEventListener('touchcancel', () => clearTimeout(t), { passive: true });
     el.addEventListener('contextmenu', (e) => { e.preventDefault(); const r = el.getBoundingClientRect(); fn(e.clientX - r.left, e.clientY - r.top); });   // 电脑上点右键
   }
 
@@ -578,16 +579,18 @@
   let me = null, watchId = null, firstFix = true, following = false, gpsDenied = false;
   const meEl = (() => { const d = document.createElement('div'); d.className = 'me-dot nohead'; d.innerHTML = '<i></i>'; return d; })();
   let meMarker = null, meCircle = null;
-  function startGPS() {
-    if (watchId != null || !navigator.geolocation) return;
-    watchId = navigator.geolocation.watchPosition(onFix, onGpsErr, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+  let gpsLowTried = false;
+  function startGPS(lowAcc) {
+    if (!navigator.geolocation) { gpsDenied = true; banner('当前浏览器不支持定位，可直接搜地点设为起点。'); return; }
+    if (watchId != null) return;
+    watchId = navigator.geolocation.watchPosition(onFix, onGpsErr, { enableHighAccuracy: !lowAcc, maximumAge: 2000, timeout: 20000 });
   }
   function stopGPS() { if (watchId != null) { navigator.geolocation.clearWatch(watchId); watchId = null; } }
   function onGpsErr(err) {
     if (err && err.code === 1) {
       gpsDenied = true; stopGPS();
       banner('没有定位权限：在手机的设置里允许 Chatter（或浏览器）使用位置，才能显示你在哪、跟着走导航。', true);
-    } else if (!me) banner('暂时定位不到，到开阔的地方试试。');
+    } else if (err && err.code === 3 && !me && !gpsLowTried) { gpsLowTried = true; stopGPS(); startGPS(true); } else if (!me) banner('暂时定位不到，到开阔的地方试试。');
   }
   function onFix(pos) {
     const c = pos.coords;
@@ -618,7 +621,7 @@
   }
   V.onDrag(() => { following = false; $('locate').classList.remove('on'); });
   $('locate').onclick = () => {
-    if (!me) { if (gpsDenied) onGpsErr({ code: 1 }); else { banner('正在定位…'); startGPS(); } return; }
+    if (!me) { gpsDenied = false; gpsLowTried = false; banner('正在定位…'); startGPS(); return; }
     following = true; $('locate').classList.add('on');
     if (nav) followNav(true); else V.setView(me.lat, me.lon, Math.max(V.zoom(), 16), true);
   };
@@ -726,7 +729,10 @@
     selLayer.add(V.marker(p.lat, p.lon, pinEl('sel'), { z: 500 }));
     $('p-name').textContent = p.name || '地图上的点';
     $('p-addr').textContent = [p.addr, me ? '离你 ' + fmtDist(dist(me, p)) : ''].filter(Boolean).join(' · ');
-    const acts = ['<button class="solid" id="p-route">路线</button>', '<button id="p-amap">高德地图</button>', '<button id="p-apple">苹果地图</button>', '<button id="p-from">设为起点</button>'];
+    const isAppleDev = /iP(hone|ad|od)|Macintosh/i.test(navigator.userAgent || '');
+    const acts = ['<button class="solid" id="p-route">路线</button>', '<button id="p-amap">高德地图</button>'];
+    if (isAppleDev) acts.push('<button id="p-apple">苹果地图</button>');
+    acts.push('<button id="p-from">设为起点</button>');
     if (PEER && bridge && bridge.sendPlace && !bridge.fromApps) acts.push('<button id="p-send">发给' + esc(PEER_NAME) + '</button>');
     if (PEER && bridge && bridge.rpc && !(trip && trip.active)) acts.push('<button id="p-invite">邀请' + esc(PEER_NAME) + '一起去</button>');
     if (PEER && trip && trip.active) acts.push('<button id="p-invite">改成在这里会合</button>');
@@ -739,8 +745,8 @@
   $('p-acts').onclick = (e) => {
     const id = e.target.closest('button') && e.target.closest('button').id;
     if (id === 'p-route') { remember(place); openRoute(place); }
-    if (id === 'p-amap' && place) { const u = nativeMapUrls(place, 'car'); if (u) window.open(u.amap, '_blank', 'noopener'); }
-    if (id === 'p-apple' && place) { const u = nativeMapUrls(place, 'car'); if (u) window.open(u.apple, '_blank', 'noopener'); }
+    if (id === 'p-amap' && place) { const u = nativeMapUrls(place, 'car'); if (u) openNativeUrl(u.amap); }
+    if (id === 'p-apple' && place) { const u = nativeMapUrls(place, 'car'); if (u) openNativeUrl(u.apple); }
     if (id === 'p-from') { origin = { name: place.name || '地图上的点', lat: place.lat, lon: place.lon }; banner('已设为起点：' + esc(origin.name) + '（选目的地后点“路线”即可）'); }
     if (id === 'p-send') { try { bridge.sendPlace({ name: place.name || '地图上的点', addr: place.addr || '', lat: place.lat, lon: place.lon }); banner('已发到和' + esc(PEER_NAME) + '的聊天'); } catch (err) { banner('没发出去：' + esc(err && err.message || '请重试')); } }
     if (id === 'p-invite') { remember(place); invite(place); }
@@ -829,7 +835,7 @@
       $('r-sum').innerHTML = '<p class="note">' + (gpsDenied ? '没有定位权限，你可以直接用当前地图中心当起点，或先搜地点“设为起点”。' : '正在定位你的位置…') + '</p><div class="acts"><button id="r-center">用当前地图中心当起点</button></div>';
       bindCenterFallback();
       startGPS();
-      if (!gpsDenied) { const wait = Date.now(); while (!me && !origin && Date.now() - wait < 15000 && seq === routeSeq) await new Promise((r) => setTimeout(r, 300)); }
+      if (!gpsDenied) { const wait = Date.now(); while (!me && !origin && !gpsDenied && Date.now() - wait < 15000 && seq === routeSeq) await new Promise((r) => setTimeout(r, 300)); }
       start = origin || me;
       if (!start || seq !== routeSeq) {
         if (seq === routeSeq && !start) {
@@ -889,16 +895,31 @@
     if (!p) return null;
     const lat = Number(p.lat), lon = Number(p.lon);
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
-    const name = (p.name || '目的地').slice(0, 80), g = w2g(lat, lon);
+    const name = (p.name || '目的地').replace(/,/g, ' ').slice(0, 80), g = w2g(lat, lon);
     const amapMode = { car: 'car', foot: 'walk', bike: 'ride', bus: 'bus' }[m] || 'car';
     const appleDir = { car: 'd', foot: 'w', bike: 'w', bus: 'r' }[m] || 'd';
+    let fromA = '', fromP = '';
+    if (origin && Number.isFinite(Number(origin.lat)) && Number.isFinite(Number(origin.lon))) {
+      const og = w2g(Number(origin.lat), Number(origin.lon));
+      fromA = 'from=' + og.lon.toFixed(6) + ',' + og.lat.toFixed(6) + ',' + encodeURIComponent((origin.name || '起点').replace(/,/g, ' ').slice(0, 60)) + '&';
+      fromP = 'saddr=' + Number(origin.lat).toFixed(6) + ',' + Number(origin.lon).toFixed(6) + '&';
+    }
     return {
-      amap: 'https://uri.amap.com/navigation?to=' + g.lon.toFixed(6) + ',' + g.lat.toFixed(6) + ',' + encodeURIComponent(name) + '&mode=' + amapMode + '&coordinate=gaode&callnative=1',
-      apple: 'https://maps.apple.com/?daddr=' + lat.toFixed(6) + ',' + lon.toFixed(6) + '&q=' + encodeURIComponent(name) + '&dirflg=' + appleDir
+      amap: 'https://uri.amap.com/navigation?' + fromA + 'to=' + g.lon.toFixed(6) + ',' + g.lat.toFixed(6) + ',' + encodeURIComponent(name) + '&mode=' + amapMode + '&coordinate=gaode&callnative=1',
+      apple: 'https://maps.apple.com/?' + fromP + 'daddr=' + lat.toFixed(6) + ',' + lon.toFixed(6) + '&dirflg=' + appleDir
     };
   }
-  if ($('r-amap')) $('r-amap').onclick = () => { const to = (plan && plan.to) || place, u = nativeMapUrls(to, mode); if (u) window.open(u.amap, '_blank', 'noopener'); };
-  if ($('r-apple')) $('r-apple').onclick = () => { const to = (plan && plan.to) || place, u = nativeMapUrls(to, mode); if (u) window.open(u.apple, '_blank', 'noopener'); };
+  const openNativeUrl = (url) => {
+    try {
+      if (navigator.standalone) { const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; document.body.appendChild(a); a.click(); a.remove(); return; }
+    } catch (e) {}
+    window.open(url, '_blank', 'noopener');
+  };
+  if ($('r-amap')) $('r-amap').onclick = () => { const to = (plan && plan.to) || place, u = nativeMapUrls(to, mode); if (u) openNativeUrl(u.amap); };
+  if ($('r-apple')) {
+    if (/iP(hone|ad|od)|Macintosh/i.test(navigator.userAgent || '')) $('r-apple').hidden = false;
+    $('r-apple').onclick = () => { const to = (plan && plan.to) || place, u = nativeMapUrls(to, mode); if (u) openNativeUrl(u.apple); };
+  }
   $('r-steps-btn').onclick = () => { $('r-steps').hidden = !$('r-steps').hidden; sheetSize(); };
 
   /* 转弯说明（中文） */
