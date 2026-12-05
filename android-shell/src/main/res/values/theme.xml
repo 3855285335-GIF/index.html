@@ -1,0 +1,13 @@
+<resources>
+    <color name="surface">#f6f3ee</color>
+    <color name="ink">#221e28</color>
+    <style name="ShellTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/surface</item>
+        <item name="android:statusBarColor">@color/surface</item>
+        <item name="android:navigationBarColor">@color/surface</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+    <string name="privacy">Chatter 隐私保护中</string>
+    <string name="unavailable">手机上没有可以打开它的应用</string>
+    <string name="retry">重新连接 Chatter</string>
+</resources>

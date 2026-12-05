@@ -1,0 +1,80 @@
+name: Build Android Shell
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'android-shell/**'
+      - '.github/workflows/build-android-shell.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-shell-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: android-shell
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: 编译并运行回归测试
+        run: gradle --no-daemon testReleaseUnitTest assembleRelease
+      - name: 签名并核对证书
+        env:
+          SIGNING_PEM: ${{ secrets.CHATTER_ANDROID_SIGNING_PEM }}
+        run: |
+          set -euo pipefail
+          umask 077
+          unsigned=build/outputs/apk/release/Chatter-release-unsigned.apk
+          out="$RUNNER_TEMP/Chatter.apk"
+          export APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          if [[ -n "${SIGNING_PEM:-}" ]]; then
+            key=$(mktemp)
+            trap 'rm -- "$key"' EXIT
+            printf '%s\n' "$SIGNING_PEM" > "$key"
+            unset SIGNING_PEM
+            bash signing/sign.sh "$key" "$unsigned" "$out"
+          else
+            # 本次发布的公开签名仅匹配已批准的内容。修改后的安装包无法复用。
+            python3 -m venv "$RUNNER_TEMP/signature-tools"
+            "$RUNNER_TEMP/signature-tools/bin/pip" install --quiet --only-binary=:all: --require-hashes -r signing/requirements.txt
+            "$RUNNER_TEMP/signature-tools/bin/apksigcopier" patch signing/release "$unsigned" "$out"
+          fi
+          "$APKSIGNER" verify --verbose --print-certs "$out" | tee "$RUNNER_TEMP/certificate.txt"
+          expected=$(cat signing/certificate.sha256)
+          grep -Fx "Signer #1 certificate SHA-256 digest: $expected" "$RUNNER_TEMP/certificate.txt"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$out" > "$RUNNER_TEMP/package.txt"
+          grep -F "package: name='io.github.chatter.shell'" "$RUNNER_TEMP/package.txt"
+          sha256sum "$out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Chatter-Android
+          path: ${{ runner.temp }}/Chatter.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: 发布免登录安装包
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-latest
+          target_commitish: ${{ github.sha }}
+          name: Chatter 安卓安装包
+          body: 下载下方 Chatter.apk，在安卓手机上打开即可安装。
+          make_latest: true
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          files: ${{ runner.temp }}/Chatter.apk
