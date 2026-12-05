@@ -812,7 +812,9 @@ function convPreview(c) {
 const pvAsked = new Set();
 function fixPreview(key) {   // 本机也没有记录：去取这个会话最后一条消息（每个会话每次打开 App 最多取一次）
   if (!sb || !S.me || pvAsked.has(key)) return; pvAsked.add(key);
+  const gen = accountGeneration, uid = S.uid;
   sb.from('messages').select('type,body,created_at').eq('conv_key', key).order('created_at', { ascending: false }).limit(10).then(r => {
+    if (gen !== accountGeneration || S.uid !== uid) return;
     const m = r && !r.error && Array.isArray(r.data) && r.data.find(x => !isCtrlMsg(x)), c = convOf(key);
     if (m && c && (isCtrlMsg({ type: 'text', body: c.last_body }) || !parseQ(c.last_body).text)) { c.last_body = previewOf(m); if (!c.last_ts && m.created_at) c.last_ts = m.created_at; sched('list'); }
   }, () => {});
@@ -953,6 +955,7 @@ async function fetchProfile(acc, force) {
   const generation = accountGeneration;
   const { data } = await sb.from('profiles').select('account_id,nickname,avatar_url,signature,bg_url,cover_url').eq('account_id', acc).maybeSingle();
   if (generation === accountGeneration && data) {
+    rememberProfileMeta(acc, data);
     S.profiles[acc] = Object.assign({}, S.profiles[acc] || {}, data, { _at: now() });
     if (acc === ME()) S.me = S.profiles[acc];
     sched('list'); sched('contacts'); sched('title'); saveCache();
@@ -1039,16 +1042,18 @@ async function syncMutes() {
 let selfConvMade = false;
 async function ensureSelfConv() {
   if (!sb || !S.me || selfConvMade) return;
-  const key = SELF_KEY();
+  const gen = accountGeneration, uid = S.uid, owner = ME(), key = SELF_KEY();
   if (S.convs.some(function (c) { return c.convKey === key; })) { selfConvMade = true; return; }
   selfConvMade = true;
   try {
-    const r = await sb.from('conversations').select('conv_key').eq('owner_acc', ME()).eq('conv_key', key).maybeSingle();
+    const r = await sb.from('conversations').select('conv_key').eq('owner_acc', owner).eq('conv_key', key).maybeSingle();
+    if (gen !== accountGeneration || S.uid !== uid) return;
     if (!r.error && !r.data) {
-      await sb.from('conversations').insert({ owner_acc: ME(), conv_key: key, peer_acc: (isGroupKey(key) ? key : ME()), last_body: '', last_ts: new Date().toISOString(), last_read_ts: new Date().toISOString(), unread: 0 });
+      await sb.from('conversations').insert({ owner_acc: owner, conv_key: key, peer_acc: (isGroupKey(key) ? key : owner), last_body: '', last_ts: new Date().toISOString(), last_read_ts: new Date().toISOString(), unread: 0 });
+      if (gen !== accountGeneration || S.uid !== uid) return;
     }
     resyncSoon();
-  } catch (e) { selfConvMade = false; }
+  } catch (e) { if (gen === accountGeneration) selfConvMade = false; }
 }
 function applyBoot(b) {
   S.me = b.me; S.profiles[b.me.account_id] = b.me;
@@ -1059,6 +1064,8 @@ function applyBoot(b) {
   loadHidden();
   loadOutQueue();
   try { bubbleColorCache = LS.get('ch2profc:' + (S.uid || ''), {}) || {}; } catch (e) {}
+  try { profileMetaCache = LS.get('ch2profcov:' + (S.uid || ''), {}) || {}; } catch (e) {}
+  try { const _mb = LS.get('ch2mybg:' + (S.uid || ''), ''); if (_mb && S.me && !S.me.bg_url) { S.me.bg_url = _mb; warmBgImage(_mb); } } catch (e) {}
   S.friends = (b.friends || []).map(p => { S.profiles[p.account_id] = p; return p.account_id; });
   (b.peers || []).forEach(p => { S.profiles[p.account_id] = p; });
   const oldConvs = S.convs || [];
@@ -1187,29 +1194,51 @@ const BUB_CSS = {
   pink: 'linear-gradient(135deg,#ff9ecb 0%,#ff6fb5 55%,#ff4f9f 100%)',
   black: 'linear-gradient(135deg,#3a3a44 0%,#1c1c22 60%,#0a0a0d 100%)'
 };
-let bubbleColorCache = {};
+let bubbleColorCache = {}, profileMetaCache = {};
+const _preloadedBg = new Set();
+function warmBgImage(u) {
+  try {
+    const s = safeCssBgUrl(disp(u || '')); if (!s || _preloadedBg.has(s)) return;
+    if (_preloadedBg.size > 120) _preloadedBg.clear();
+    _preloadedBg.add(s); const im = new Image(); im.decoding = 'async'; im.src = s;
+  } catch (e) {}
+}
 function rememberColor(acc, v) {
-  if (!acc || !v) return;
+  if (!acc || !v || !S.uid) return;
   bubbleColorCache[acc] = v;
   try { LS.set('ch2profc:' + (S.uid || ''), bubbleColorCache); } catch (e) {}
 }
-function prefetchBubbleColors() {   // 登录后一次性把会话里各人的气泡颜色拉回来：打开会话直接有颜色，不再先灰后紫地跳
+function rememberProfileMeta(acc, p) {
+  if (!acc || !p || !S.uid) return;
+  const cur = profileMetaCache[acc] || {};
+  const next = { c: typeof p.cover_url === 'string' ? p.cover_url : (cur.c || ''), s: typeof p.signature === 'string' ? p.signature : (cur.s || '') };
+  if (cur.c === next.c && cur.s === next.s && profileMetaCache[acc]) return;
+  profileMetaCache[acc] = next;
+  if (next.c) warmBgImage(next.c);
+  try { LS.set('ch2profcov:' + (S.uid || ''), profileMetaCache); } catch (e) {}
+}
+function prefetchBubbleColors() {   // 登录后一次性把好友和会话联系人的气泡色、个人背景、签名预拉回来：点开资料或聊天直接秒出，不再先闪默认背景
   if (!sb || !S.token) return;
   const seen = {}, uniq = [];
-  (S.convs || []).forEach(function (c) {
-    const a = c.peer_acc;
+  const add = function (a) {
     if (!a || isGroupKey(a) || seen[a]) return;
     seen[a] = 1;
-    if (bubbleColorCache[a]) return;
-    if (S.profiles[a] && S.profiles[a].bubble_color) return;
+    const pm = profileMetaCache[a];
+    if (pm && pm.c) warmBgImage(pm.c);
+    if (bubbleColorCache[a] && pm && S.profiles[a] && S.profiles[a].bubble_color) return;
     uniq.push(a);
-  });
+  };
+  (S.convs || []).forEach(function (c) { add(c.peer_acc); });
+  (S.friends || []).forEach(add);
   const list = uniq.slice(0, 80);
   if (!list.length) return;
-  sb.from('profiles').select('account_id,bubble_color').in('account_id', list).then(function (r) {
+  const gen = accountGeneration, uid = S.uid;
+  sb.from('profiles').select('account_id,bubble_color,cover_url,signature').in('account_id', list).then(function (r) {
+    if (gen !== accountGeneration || S.uid !== uid) return;
     ((r && r.data) || []).forEach(function (x) {
-      S.profiles[x.account_id] = Object.assign(S.profiles[x.account_id] || {}, x);
+      S.profiles[x.account_id] = Object.assign(S.profiles[x.account_id] || {}, x, { _at: now() });
       rememberColor(x.account_id, x.bubble_color);
+      rememberProfileMeta(x.account_id, x);
     });
   }, function () {});
 }
@@ -1237,6 +1266,7 @@ function glCardHTML(gid) {
 }
 function fillGlCards(root) {
   if (!root || !sb) return;
+  const gen = accountGeneration;
   root.querySelectorAll('.gl-card[data-gid]').forEach(function (el) {
     const gid = el.dataset.gid; if (!gid) return;
     if (el.dataset.done === '1' && (el.querySelector('.gl-go') || glFailed(gid))) return;   // 已显示好 / 刚失败过：不再重复请求
@@ -1251,13 +1281,16 @@ function fillGlCards(root) {
     if (GL.busy[gid]) return;
     GL.busy[gid] = 1;
     const load = function (tries) {
+      if (gen !== accountGeneration) return;
       sb.rpc('group_link_info', { p_gid: gid }).then(function (r) {
+        if (gen !== accountGeneration) return;
         const d = r && r.data;
         if (d) { GL.info[gid] = d; delete GL.fail[gid]; delete GL.busy[gid]; paint(); return; }
-        if (tries > 0) { setTimeout(function () { load(tries - 1); }, 1200); return; }
+        if (tries > 0) { setTimeout(function () { if (gen === accountGeneration) load(tries - 1); }, 1200); return; }
         GL.fail[gid] = Date.now(); delete GL.busy[gid]; paint();
       }, function () {
-        if (tries > 0) { setTimeout(function () { load(tries - 1); }, 1200); return; }
+        if (gen !== accountGeneration) return;
+        if (tries > 0) { setTimeout(function () { if (gen === accountGeneration) load(tries - 1); }, 1200); return; }
         GL.fail[gid] = Date.now(); delete GL.busy[gid]; paint();
       });
     };
@@ -1744,12 +1777,9 @@ async function deliver(m, silent) {
   const id = m.id, generation = accountGeneration;
   if (m.from_acc !== ME()) return;
   const tracked = S.out.get(id) === m;
-  // 上传可并行，每个会话按用户确认发送的顺序提交；其他会话独立写入。
-  const lane = S.uid + ':' + m.conv, previous = writeTurns.get(lane) || Promise.resolve();
-  let release;
-  const turn = new Promise(resolve => { release = resolve; });
-  const tail = previous.then(() => turn);
-  writeTurns.set(lane, tail);
+  // 上传不占会话写锁，避免弱网大文件上传阻塞同会话后续文字消息；仅在入库阶段按会话串行化。
+  const lane = S.uid + ':' + m.conv;
+  let release = null, tail = null;
   const active = () => generation === accountGeneration && (!tracked || S.out.get(id) === m);
   try {
     if (tracked) {
@@ -1783,6 +1813,10 @@ async function deliver(m, silent) {
       patchMsg(id, { body: nb, _blob: undefined, _pu: undefined });
       try { URL.revokeObjectURL(m._fm ? (parseFile(old) || {}).u : old); } catch (e) {}
     }
+    const previous = writeTurns.get(lane) || Promise.resolve();
+    const turn = new Promise(resolve => { release = resolve; });
+    tail = previous.then(() => turn);
+    writeTurns.set(lane, tail);
     await previous;
     if (!active()) return;
     const gp = isGroupKey(m.conv);
@@ -1832,8 +1866,8 @@ async function deliver(m, silent) {
     m._nextRetry = now() + Math.min(60000, 3000 * Math.pow(2, Math.min(m._tries || 0, 5)));
     if (!silent || m._fatal) toast(m._filePending && m._fatal && !m._blob ? '本机未能保留待发附件，请重新选择文件' : e && e.code === '42501' ? (isGroupKey(m.conv) ? '发送失败：你不在这个群里了' : '发送失败：对方不是你的好友') : noType ? '发送失败：' + NEED_V6 : tooBig ? '发送失败：文件超过当前大小限制，请选择较小的文件' : '发送失败，网络恢复后会自动重发，也可点消息左边的 ! 重试');
   } finally {
-    release();
-    tail.then(() => { if (writeTurns.get(lane) === tail) writeTurns.delete(lane); });
+    if (release) release();
+    if (tail) tail.then(() => { if (writeTurns.get(lane) === tail) writeTurns.delete(lane); });
   }
 }
 /* ---- @某人 ---- */
@@ -2853,12 +2887,14 @@ async function syncEdited() {
 let editWatchAt = 0; const editSeen = new Set();
 async function editWatch() {   // 别人改了消息：不管你在不在那个会话里，都要有反应（以前只在打开的那个会话里查，等于“软件内也不提示”）
   if (!sb || !S.me || document.hidden) return;
+  const gen = accountGeneration, uid = S.uid;
   // 用「上次时间 - 60 秒」当窗口，不拿本机时钟直接当边界（手机时间快一点就会把新编辑全漏掉，这就是“第二次没横幅”）
   const from = editWatchAt ? (editWatchAt - 60000) : (Date.now() - 180000);
   const since = new Date(from).toISOString();
   editWatchAt = Date.now();
   try {
     const { data, error } = await sb.from('messages').select('*').gt('edited_at', since).order('edited_at', { ascending: true }).limit(50);
+    if (gen !== accountGeneration || S.uid !== uid) return;
     if (error || !data || !data.length) return;
     data.forEach(onEditedRow);
   } catch (e) {}
@@ -2887,10 +2923,11 @@ function onEditedRow(row) {   // 一条“别人改过的消息”：轮询查�
   if (!isMuted(key)) { try { inAppBanner(m); } catch (e) {} if (!nightOnAt(new Date())) { try { SFX.recv(false); } catch (e) {} } }   // 免打扰时段不响
 }
 async function loadOlder() {
-  if (S.loadingOlder || !S.hasMore || !S.conv || !olderCursor) return;
+  if (S.loadingOlder) return 'busy';
+  if (!S.hasMore || !S.conv || !olderCursor) return 'end';
   S.loadingOlder = true; const conv = S.conv, generation = chatGeneration;
   try {
-    const rows = await fetchMsgs(conv, olderCursor); if (generation !== chatGeneration) return;
+    const rows = await fetchMsgs(conv, olderCursor); if (generation !== chatGeneration) return 'end';
     const have = new Set(S.msgs.map(m => m.id)), add = rows.filter(r => !have.has(r.id));
     S.hasMore = rows.length >= PAGE;
     if (rows.length) olderCursor = rows[0];
@@ -2898,7 +2935,8 @@ async function loadOlder() {
       const b = $('chat-messages'), h = b.scrollHeight, t = b.scrollTop;
       S.msgs = add.concat(S.msgs); S.renderLimit = Math.max(S.renderLimit || 200, S.msgs.length); chatRender(false); b.scrollTop = b.scrollHeight - h + t;
     }
-  } catch (e) { logErr('older', e); } finally { if (generation === chatGeneration) S.loadingOlder = false; }
+    return S.hasMore ? 'ok' : 'end';
+  } catch (e) { logErr('older', e); return 'err'; } finally { if (generation === chatGeneration) S.loadingOlder = false; }
 }
 
 /* ---- 语音播放 ---- */
@@ -3261,8 +3299,10 @@ function confirmBlockToggle(acc) {
 }
 async function openBlockList() {
   if (!sb || !S.uid) return;
+  const gen = accountGeneration, uid = S.uid;
   try {
     const { data, error } = await sb.rpc('my_blocks');
+    if (gen !== accountGeneration || S.uid !== uid) return;
     if (error) { toast('读取黑名单失败：请先运行最新数据库脚本'); return; }
     const rows = data || [];
     S.blocks = new Set(rows.map(x => x.account_id).filter(Boolean)); paintBlocksBtn();
@@ -4103,7 +4143,7 @@ function startRealtime() {
         sched('reqs'); saveCache();
       } catch (e) { logErr('db-req', e); }
     })
-    .on('postgres_changes', Object.assign({ event: '*' }, filt('friendships', 'owner_acc')), () => resyncSoon())
+    .on('postgres_changes', Object.assign({ event: '*' }, filt('friendships', 'owner_acc')), () => { if (gen !== S.rtGen) return; resyncSoon(); })
     .subscribe((st, err) => {
       if (gen !== S.rtGen) return;
       S.rt.db = st === 'SUBSCRIBED';
@@ -4111,14 +4151,14 @@ function startRealtime() {
       else if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') rtFailLog('rt-db', err || st);
     });
   S.chUser = sb.channel('u:' + acc, { config: { private: true } })
-    .on('broadcast', { event: 'm' }, ({ payload }) => onFastMsg(payload))
-    .on('broadcast', { event: 'r' }, ({ payload }) => { try { onFastRecall(payload); } catch (e) { logErr('fast-r', e); } })
-    .on('broadcast', { event: 'ty' }, ({ payload }) => { try { onTyping(payload); } catch (e) { logErr('ty', e); } })
-    .on('broadcast', { event: 'rd' }, ({ payload }) => { try { onReadAck(payload); } catch (e) { logErr('rd', e); } })
-    .on('broadcast', { event: 'rq' }, ({ payload }) => { try { onReadReq(payload); } catch (e) { logErr('rq', e); } })
-    .on('broadcast', { event: 'pr' }, ({ payload }) => { try { onPresence(payload); } catch (e) { logErr('pr', e); } })
-    .on('broadcast', { event: 'fr' }, () => resyncSoon())
-    .on('broadcast', { event: 'sig' }, ({ payload }) => { try { onSig(payload); } catch (e) { logErr('sig', e); } })
+    .on('broadcast', { event: 'm' }, ({ payload }) => { if (gen !== S.rtGen) return; onFastMsg(payload); })
+    .on('broadcast', { event: 'r' }, ({ payload }) => { if (gen !== S.rtGen) return; try { onFastRecall(payload); } catch (e) { logErr('fast-r', e); } })
+    .on('broadcast', { event: 'ty' }, ({ payload }) => { if (gen !== S.rtGen) return; try { onTyping(payload); } catch (e) { logErr('ty', e); } })
+    .on('broadcast', { event: 'rd' }, ({ payload }) => { if (gen !== S.rtGen) return; try { onReadAck(payload); } catch (e) { logErr('rd', e); } })
+    .on('broadcast', { event: 'rq' }, ({ payload }) => { if (gen !== S.rtGen) return; try { onReadReq(payload); } catch (e) { logErr('rq', e); } })
+    .on('broadcast', { event: 'pr' }, ({ payload }) => { if (gen !== S.rtGen) return; try { onPresence(payload); } catch (e) { logErr('pr', e); } })
+    .on('broadcast', { event: 'fr' }, () => { if (gen !== S.rtGen) return; resyncSoon(); })
+    .on('broadcast', { event: 'sig' }, ({ payload }) => { if (gen !== S.rtGen) return; try { onSig(payload); } catch (e) { logErr('sig', e); } })
     .subscribe((st, err) => {
       if (gen !== S.rtGen) return;
       S.rt.user = st === 'SUBSCRIBED';
@@ -4221,12 +4261,15 @@ async function pollMsgs() {
 }
 async function heartbeat(on) {
   if (S.noPres || !sb || !S.me) return;
-  try { const r = await sb.rpc('heartbeat', { p_online: on !== false }); if (r && r.error && isMissingFn(r.error)) S.noPres = true; } catch (e) {}
+  const gen = accountGeneration;
+  try { const r = await sb.rpc('heartbeat', { p_online: on !== false }); if (gen !== accountGeneration) return; if (r && r.error && isMissingFn(r.error)) S.noPres = true; } catch (e) {}
 }
 async function pollSeen() {
   if (S.noPres || !sb || !S.me) return;
+  const gen = accountGeneration;
   try {
     const { data, error } = await sb.rpc('friends_seen');
+    if (gen !== accountGeneration) return;
     if (error) { if (isMissingFn(error)) S.noPres = true; return; }
     const n = new Set(); (data || []).forEach(r => { if (r && r.online) n.add(r.account_id); });
     Object.keys(prAt).forEach(a => { const x = prAt[a]; if (now() - x.t < 10000) { if (x.on) n.add(a); else n.delete(a); } });   // 10 秒内刚收到的上下线推送比数据库更新，以推送为准
@@ -4286,7 +4329,7 @@ function teardown() {
   if (window.ChatterMusic?.resetAccount) window.ChatterMusic.resetAccount();   // 换账号：停掉音乐、收起迷你条
   try { const ab = $('apps-body'); if (ab) ab.textContent = ''; } catch (e) {}   // 应用页里“接着看”“常去的网站”是上一个账号的：清掉
   lastChat = null; S.loadingOlder = false; S.syncing = false; S.hist = false;
-  S.atMe = null; bubbleColorCache = {}; editSeen.clear(); kickedOut = false;
+  S.atMe = null; bubbleColorCache = {}; profileMetaCache = {}; _preloadedBg.clear(); editSeen.clear(); kickedOut = false;
   Object.values(PUSH.q).forEach(q => clearTimeout(q.t));
   PUSH.q = {};
   $('search-input').value = ''; $('search-results').textContent = '';
@@ -4308,7 +4351,7 @@ function teardown() {
   try { exitMulti(); closeGrpInfo(); closeSearch(); closePick(); const g1 = $('gi-members'), g2 = $('gi-files'), g3 = $('gi-requests'), cs = $('cs-list'); if (g1) g1.innerHTML = ''; if (g2) g2.innerHTML = ''; if (g3) g3.innerHTML = ''; if (cs) cs.innerHTML = ''; } catch (e) {}
   S.bootInited = false; convsReady = false; convsHydrated = false; selfConvMade = false; bgFetched = false; _whereLiveQ = []; _whereBag = []; _whereTdt = null; linkWait = ''; clr = {}; clrUid = null; pvh = null; pvhUid = null; stAt = 0; rmkAt = 0; rmkLoading = null; kickAt = 0; myCoverAt = 0; editWatchAt = 0; clearTimeout(saveT); saveT = 0; clearTimeout(S.callHideT); S.callHideT = 0; pvAsked.clear(); pendingMentions = []; S.pendingIce = {}; Object.keys(prLast).forEach(k => delete prLast[k]); Object.keys(prAt).forEach(k => delete prAt[k]); window.__chatterManualVeil = false; try { const _pv = $('priv-veil'); if (_pv) { _pv.classList.remove('on'); _pv.setAttribute('aria-hidden', 'true'); } window.__chatterPaintPriv && window.__chatterPaintPriv(); } catch (e) {}
   S.me = null; S.uid = null; S.token = null; S.convs = []; S.msgs = []; S.out = new Map(); S.conv = null; S.peer = null; S.friends = []; S.blocks = new Set(); paintBlocksBtn(); S.requests = []; S.profiles = {}; S.online = new Set(); S.fbOnline = new Set(); S.noSigDb = false; S.noPres = false; S.noInbox = false; S.seen = new Set(); S.peerRead = {}; S.reply = null; S.typingUntil = 0; hidden = new Set(); stopFlash();
-  S.v6 = undefined; S.v7 = undefined; S.v8 = undefined; S.v9 = undefined; S.mperm = {}; MO.aud = {}; MO.mode = 'all'; MO.vis = null; S.reqKnown = null; PUSH.srv = undefined; PUSH.last = ''; hideNBar(); S.stk = null; stkOk = false; schemaAt = 0; pmUid = null; S.remarks = {}; S.stUsed = null; hideSuggest(); $('emoji-panel').classList.remove('active'); closeProfile();
+  S.v6 = undefined; S.v7 = undefined; S.v8 = undefined; S.v9 = undefined; S.mperm = {}; Object.keys(MV).forEach(k => delete MV[k]); MO.aud = {}; MO.mode = 'all'; MO.vis = null; S.reqKnown = null; PUSH.srv = undefined; PUSH.last = ''; PUSH.busy = false; hideNBar(); S.stk = null; stkOk = false; stkManage = false; stkSel.clear(); schemaAt = 0; pmUid = null; S.remarks = {}; S.stUsed = null; hideSuggest(); $('emoji-panel').classList.remove('active'); closeProfile();
   clearInterval(GRP.chatT); GRP.chatT = 0; clearInterval(GRP.muteT); GRP.muteT = 0; clearInterval(GC.tipT); GC.tipT = 0; gcTipHide(); clearTimeout(S._juT); closeTextZoom(); closeLightbox(); GRP.list = []; GRP.members = {}; GRP.membersAt = {}; GRP.count = {}; GRP.cursor = {}; GRP.done = new Set(); GRP.loadAt = 0; GRP.invAt = 0; GRP.invLoaded = false;
   GL.info = {}; GL.busy = {}; GL.fail = {}; GL.link = {};
   wsThen = null; muThen = null;
@@ -4550,18 +4593,23 @@ async function squareJpeg(file, size) {
 }
 async function setAvatar(file) {
   if (!file || !/^image\//.test(file.type)) { toast('请选择图片'); return; }
+  const gen = accountGeneration, uid = S.uid, meAcc = ME();
+  if (!uid || !meAcc) return;
   toast('正在上传头像…');
   let blob = null; try { blob = await squareJpeg(file, 400); } catch (e) { logErr('avatar', e); }
+  if (gen !== accountGeneration || S.uid !== uid) return;
   if (!blob) { if (file.size > 5 * 1048576) { toast('这张图片无法处理，请换一张'); return; } blob = file; }
-  const path = ME() + '/avatar_' + now() + '.jpg';
+  const path = meAcc + '/avatar_' + now() + '.jpg';
   const up = await sb.storage.from('chat-media').upload(path, blob, { contentType: uploadContentType(blob.type || 'image/jpeg'), cacheControl: '31536000' });
+  if (gen !== accountGeneration || S.uid !== uid) return;
   if (up.error) throw up.error;
   const url = canon(sb.storage.from('chat-media').getPublicUrl(path).data.publicUrl);
-  const { data, error } = await sb.from('profiles').update({ avatar_url: url }).eq('id', S.uid).select('id');
+  const { data, error } = await sb.from('profiles').update({ avatar_url: url }).eq('id', uid).select('id');
+  if (gen !== accountGeneration || S.uid !== uid) return;
   if (error || !data || !data.length) throw error || new Error('保存失败');
-  const old = S.me.avatar_url;
-  S.me = Object.assign({}, S.me, { avatar_url: url }); S.profiles[ME()] = S.me; renderMe(); saveCache(); notifyFriends(); toast('头像已更新');
-  try { const m = old && /\/chat-media\/([^?]+)/.exec(old); if (m) { const key = decodeURIComponent(m[1]); if (key.indexOf(ME() + '/avatar_') === 0) sb.storage.from('chat-media').remove([key]); } } catch (e) {}
+  const old = S.me && S.me.avatar_url;
+  S.me = Object.assign({}, S.me, { avatar_url: url }); S.profiles[meAcc] = S.me; renderMe(); saveCache(); notifyFriends(); toast('头像已更新');
+  try { const m = old && /\/chat-media\/([^?]+)/.exec(old); if (m) { const key = decodeURIComponent(m[1]); if (key.indexOf(meAcc + '/avatar_') === 0) sb.storage.from('chat-media').remove([key]); } } catch (e) {}
 }
 
 /* ================= 聊天背景 ================= */
@@ -4631,9 +4679,10 @@ function applyMomentCover() {
 let myCoverAt = 0;
 function loadMyCover() {
   if (!sb || !S.uid || now() - myCoverAt < 30000) return;
+  const gen = accountGeneration, uid = S.uid;
   myCoverAt = now();
-  sb.from('profiles').select('cover_url').eq('id', S.uid).maybeSingle().then(function (r) {
-    if (!r || r.error) return;
+  sb.from('profiles').select('cover_url').eq('id', uid).maybeSingle().then(function (r) {
+    if (gen !== accountGeneration || S.uid !== uid || !r || r.error) return;
     const u = (r.data && r.data.cover_url) || '';
     if (S.me) { S.me.cover_url = u; S.profiles[ME()] = S.me; }
     try { if (u) LS.set(moCoverKey(), u); else LS.del(moCoverKey()); } catch (e) {}
@@ -4650,6 +4699,7 @@ async function loadFriendBgs() {
     (data || []).forEach(function (x) { if (x && x.peer_acc && x.url) nextFbg[x.peer_acc] = x.url; });
     FBG = nextFbg; fbgUid = S.uid;
     LS.set('ch2fbg:' + S.uid, FBG);
+    Object.keys(FBG).slice(0, 12).forEach(function (k) { warmBgImage(FBG[k]); });
     if (S.conv && !isGroupKey(S.conv)) applyChatFor(S.conv, S.peer);
   } catch (e) { logErr('loadFbg', e); }
 }
@@ -4660,29 +4710,39 @@ let bgFetched = false;
 function ensureChatBg() {
   if (!S.uid) { bgFetched = false; return; }
   if (bgFetched) return; bgFetched = true;
-  if (S.me && typeof S.me.bg_url === 'string') { applyChatFor(S.conv, S.peer); return; }
-  sb.from('profiles').select('bg_url').eq('id', S.uid).maybeSingle().then(function (r) {
+  if (S.me && typeof S.me.bg_url === 'string') applyChatFor(S.conv, S.peer);
+  const gen = accountGeneration, uid = S.uid;
+  sb.from('profiles').select('bg_url').eq('id', uid).maybeSingle().then(function (r) {
+    if (gen !== accountGeneration || S.uid !== uid) return;
     if (r && r.error) { hideBgUI(); return; }
     const v = (r && r.data && r.data.bg_url) || '';
     if (S.me) S.me.bg_url = v;
+    try { if (v) LS.set('ch2mybg:' + uid, v); else LS.del('ch2mybg:' + uid); } catch (e) {}
+    if (v) warmBgImage(v);
     applyChatFor(S.conv, S.peer); applyMomentCover();
-  }).catch(hideBgUI);
+  }).catch(function () { if (gen === accountGeneration) hideBgUI(); });
 }
 async function setChatBg(file) {
   if (!file || !/^image\//.test(file.type)) { toast('请选择图片'); return; }
+  const gen = accountGeneration, uid = S.uid, meAcc = ME();
+  if (!uid || !meAcc) return;
   toast('正在上传背景…');
   let blob = null; try { blob = await fitJpeg(file, 1280, 0.82); } catch (e) { logErr('bg', e); }
+  if (gen !== accountGeneration || S.uid !== uid) return;
   if (!blob) { if (file.size > 8 * 1048576) { toast('图片太大，换一张'); return; } blob = file; }
-  const path = ME() + '/bg_' + now() + '.jpg';
+  const path = meAcc + '/bg_' + now() + '.jpg';
   const up = await sb.storage.from('chat-media').upload(path, blob, { contentType: uploadContentType(blob.type || 'image/jpeg'), cacheControl: '31536000' });
+  if (gen !== accountGeneration || S.uid !== uid) return;
   if (up.error) throw up.error;
   const url = canon(sb.storage.from('chat-media').getPublicUrl(path).data.publicUrl);
-  const { data, error } = await sb.from('profiles').update({ bg_url: url }).eq('id', S.uid).select('id');
+  const { data, error } = await sb.from('profiles').update({ bg_url: url }).eq('id', uid).select('id');
+  if (gen !== accountGeneration || S.uid !== uid) return;
   if (error || !data || !data.length) throw error || new Error('保存失败');
-  const old = S.me.bg_url;
-  S.me = Object.assign({}, S.me, { bg_url: url }); S.profiles[ME()] = S.me;
+  const old = S.me && S.me.bg_url;
+  S.me = Object.assign({}, S.me, { bg_url: url }); S.profiles[meAcc] = S.me;
+  try { LS.set('ch2mybg:' + uid, url); } catch (e) {} warmBgImage(url);
   applyChatFor(S.conv, S.peer); applyMomentCover(); saveCache(); toast('聊天背景已更新');
-  try { const m = old && /\/chat-media\/([^?]+)/.exec(old); if (m) { const k = decodeURIComponent(m[1]); if (k.indexOf(ME() + '/bg_') === 0) sb.storage.from('chat-media').remove([k]); } } catch (e) {}
+  try { const m = old && /\/chat-media\/([^?]+)/.exec(old); if (m) { const k = decodeURIComponent(m[1]); if (k.indexOf(meAcc + '/bg_') === 0) sb.storage.from('chat-media').remove([k]); } } catch (e) {}
 }
 async function setPersonalCover(file) {
   if (!file || !/^image\//.test(file.type)) { toast('请选择图片'); return; }
@@ -4748,9 +4808,13 @@ function openFriendBgMenu() {
   openActs('和“' + peerName(S.peer) + '”的聊天背景', items);
 }
 async function clearChatBg() {
-  const { error } = await sb.from('profiles').update({ bg_url: null }).eq('id', S.uid);
+  const gen = accountGeneration, uid = S.uid, meAcc = ME();
+  if (!uid || !meAcc) return;
+  const { error } = await sb.from('profiles').update({ bg_url: null }).eq('id', uid);
+  if (gen !== accountGeneration || S.uid !== uid) return;
   if (error) throw error;
-  S.me = Object.assign({}, S.me, { bg_url: '' }); S.profiles[ME()] = S.me;
+  S.me = Object.assign({}, S.me, { bg_url: '' }); S.profiles[meAcc] = S.me;
+  try { LS.del('ch2mybg:' + uid); } catch (e) {}
   applyChatFor(S.conv, S.peer); applyMomentCover(); saveCache(); toast('已恢复默认背景');
 }
 (function wireChatBg() {
@@ -4863,19 +4927,23 @@ function grpCacheSave() { try { LS.set('ch2grp:' + (S.uid || ''), GRP.list.map(f
 async function grpLoad(force) {
   if (!sb || !S.me) return;
   if (!force && now() - GRP.loadAt < 5000) return;
+  const gen = accountGeneration, uid = S.uid, meAcc = ME();
   GRP.loadAt = now();
   try {
-    const r = await sb.from('chat_group_members').select('group_id').eq('account_id', ME());
+    const r = await sb.from('chat_group_members').select('group_id').eq('account_id', meAcc);
+    if (gen !== accountGeneration || S.uid !== uid) return;
     if (r.error) throw r.error;
     const ids = [];
     (r.data || []).forEach(function (x) { if (x && x.group_id && ids.indexOf(x.group_id) < 0) ids.push(x.group_id); });
     let list = [];
     if (ids.length) {
       const g = await sb.from('chat_groups').select('id,name,owner_acc,avatar_url,mute_all,join_approval,notice,notice_at').in('id', ids);
+      if (gen !== accountGeneration || S.uid !== uid) return;
       if (g.error) throw g.error;
       list = g.data || [];
       try {   // 成员数一次查出来，通讯录里的群聊也显示人数
         const cm = await sb.from('chat_group_members').select('group_id').in('group_id', ids);
+        if (gen !== accountGeneration || S.uid !== uid) return;
         if (!cm.error) { const cnt = {}; (cm.data || []).forEach(function (r) { cnt[r.group_id] = (cnt[r.group_id] || 0) + 1; }); list.forEach(function (x) { GRP.count[x.id] = cnt[x.id] || 0; }); }
       } catch (e) {}
     }
@@ -4897,7 +4965,9 @@ async function grpLoad(force) {
 async function grpMembers(gid, force) {
   if (!gid) return [];
   if (!force && GRP.members[gid] && now() - (GRP.membersAt[gid] || 0) < 10000) return GRP.members[gid];
+  const gen = accountGeneration, uid = S.uid;
   const r = await sb.from('chat_group_members').select('account_id,role,title,title_on,muted_until').eq('group_id', gid);
+  if (gen !== accountGeneration || S.uid !== uid) return [];
   if (r.error) throw r.error;
   const ms = r.data || [];
   GRP.members[gid] = ms; GRP.membersAt[gid] = now(); GRP.count[gid] = ms.length;
@@ -4906,10 +4976,12 @@ async function grpMembers(gid, force) {
   const need = ms.map(function (m) { return m.account_id; }).filter(function (a) { return a && !S.profiles[a]; });
   if (need.length) {
     const p = await sb.from('profiles').select('account_id,nickname,avatar_url,bubble_color').in('account_id', need);
+    if (gen !== accountGeneration || S.uid !== uid) return [];
     if (p && p.data) p.data.forEach(function (x) { S.profiles[x.account_id] = x; });
     const needC = ms.map(function (m) { return m.account_id; }).filter(function (a) { return a && !(S.profiles[a] && S.profiles[a].bubble_color); });
     if (needC.length) {
       const pc = await sb.from('profiles').select('account_id,bubble_color').in('account_id', needC);
+      if (gen !== accountGeneration || S.uid !== uid) return [];
       if (pc && pc.data) pc.data.forEach(function (x) { S.profiles[x.account_id] = Object.assign(S.profiles[x.account_id] || {}, x); rememberColor(x.account_id, x.bubble_color); });
       if (S.conv === 'g:' + gid && S.msgs.length) chatRender(S.stick);
     }
@@ -4992,9 +5064,11 @@ function grpChatMode() {
 async function grpInvitesLoad(force) {
   if (!sb || !S.me) return;
   if (!force && now() - GRP.invAt < 10000) return;
+  const gen = accountGeneration, uid = S.uid;
   GRP.invAt = now();
   try {
     const { data, error } = await sb.rpc('my_group_invites');
+    if (gen !== accountGeneration || S.uid !== uid) return;
     if (error) { if (isMissingFn(error)) return; throw error; }
     const arr = Array.isArray(data) ? data : [];
     const prev = new Set((S.gInvites || []).map(function (x) { return String(x.id); }));
@@ -5013,17 +5087,21 @@ function noteGroupInvite(i) {
 }
 async function grpInviteAccept(id) {
   if (!id) return;
+  const gen = accountGeneration;
   try {
     const { data, error } = await sb.rpc('group_invite_accept', { p_id: id });
+    if (gen !== accountGeneration) return;
     if (error) { if (isMissingFn(error)) throw new Error('数据库还没更新：请执行 sql/group-join-approval-v1.sql'); throw error; }
     const r = (data && typeof data === 'object') ? data : { status: 'joined', group_id: data };
     await grpInvitesLoad(true);
+    if (gen !== accountGeneration) return;
     if (r.status === 'waiting') { toast('已申请，等群主或管理员同意'); return; }
     const gid = String(r.group_id || '');
     await grpLoad(true);
+    if (gen !== accountGeneration) return;
     if (gid) openConv('g:' + gid, 'g:' + gid);
     toast('已加入群聊');
-  } catch (e) { logErr('grpAccept', e); toast('加入失败：' + grpErr(e)); }
+  } catch (e) { if (gen !== accountGeneration) return; logErr('grpAccept', e); toast('加入失败：' + grpErr(e)); }
 }
 async function grpInviteDecline(id) {
   if (!id) return;
@@ -5081,41 +5159,46 @@ function grpNew() {
 async function grpInvite(key) {
   const k = key || S.conv;
   if (!isGroupKey(k)) return;
-  const gid = gidOf(k);
+  const gid = gidOf(k), gen = accountGeneration;
   let ms = [];
-  try { ms = await grpMembers(gid, true); } catch (e) { toast('读取群成员失败：' + grpErr(e)); return; }
+  try { ms = await grpMembers(gid, true); } catch (e) { if (gen === accountGeneration) toast('读取群成员失败：' + grpErr(e)); return; }
+  if (gen !== accountGeneration) return;
   const has = new Set(ms.map(function (m) { return m.account_id; }));
   const cand = S.friends.filter(function (a) { return !has.has(a); }).slice(0, 100).map(function (a) { return { acc: a, name: peerName(a) }; });
   if (!cand.length) { toast('好友都已经在群里了'); return; }
   openPick('邀请好友进群（可多选）', cand, async function (picked) {
-    if (!picked.length) return;
+    if (!picked.length || gen !== accountGeneration) return;
     let ok = 0, last = null;
     for (const a of picked) {
+      if (gen !== accountGeneration) return;
       const r = await sb.rpc('invite_to_group', { p_gid: gid, p_acc: a });
+      if (gen !== accountGeneration) return;
       if (r.error) { last = r.error; logErr('grpInvite', r.error); }
       else { ok++; if (r.data) firePush('ginv', a, r.data); }
     }
     delete GRP.members[gid];
     try { await grpMembers(gid, true); } catch (e) {}
+    if (gen !== accountGeneration) return;
     toast(ok ? '已邀请 ' + ok + ' 人，等对方同意' : '邀请失败：' + grpErr(last));
     if (S.conv === k) renderChatTitle();
     sched('list');
   });
 }
-let giKey = null;
-function closeGrpInfo() { $('gi-backdrop').classList.remove('active'); $('gi-sheet').classList.remove('active'); giKey = null; }
+let giKey = null, giGen = 0;
+function closeGrpInfo() { giGen++; $('gi-backdrop').classList.remove('active'); $('gi-sheet').classList.remove('active'); giKey = null; }
 /* ---- 群文件 ---- */
 const gfSize = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round((n || 0) / 1024)) + ' KB';
 function gfURL(path) { try { return canon(sb.storage.from('chat-media').getPublicUrl(path).data.publicUrl); } catch (e) { return ''; } }
 async function loadGroupFiles(gid) {
   const box = $('gi-files'); if (!box || !gid) return;
+  const gen = accountGeneration, myGi = giGen;
   box.innerHTML = '<div class="gi-file-empty">读取中…</div>';
   try {
     const r = await sb.from('group_files').select('id,group_id,uploader,name,size,mime,path,created_at').eq('group_id', gid).order('created_at', { ascending: false }).limit(100);
-    if (giKey !== 'g:' + gid) return;
+    if (gen !== accountGeneration || myGi !== giGen || giKey !== 'g:' + gid) return;
     if (r.error) { box.innerHTML = '<div class="gi-file-empty">读取失败</div>'; return; }
     renderGroupFiles(gid, r.data || []);
-  } catch (e) { box.innerHTML = '<div class="gi-file-empty">读取失败</div>'; }
+  } catch (e) { if (gen === accountGeneration && myGi === giGen && giKey === 'g:' + gid) box.innerHTML = '<div class="gi-file-empty">读取失败</div>'; }
 }
 function renderGroupFiles(gid, list) {
   const box = $('gi-files'); if (!box) return;
@@ -5146,13 +5229,16 @@ function renderGroupFiles(gid, list) {
 }
 async function uploadGroupFile(gid, file) {
   if (!file || !gid) return;
+  const gen = accountGeneration, meAcc = ME(); if (!meAcc) return;
   if (file.size > 50 * 1048576) { toast('文件最大 50MB'); return; }
   toast('正在上传 ' + file.name + '…');
   const ext = (String(file.name || '').match(/\.([a-z0-9]{1,6})$/i) || [])[1] || 'bin';
-  const path = ME() + '/gf_' + now() + '_' + Math.random().toString(36).slice(2, 7) + '.' + ext.toLowerCase();
+  const path = meAcc + '/gf_' + now() + '_' + Math.random().toString(36).slice(2, 7) + '.' + ext.toLowerCase();
   const up = await sb.storage.from('chat-media').upload(path, file, { contentType: /html|xml|javascript|ecmascript|svg/i.test(file.type) ? 'text/plain' : uploadContentType(file.type), cacheControl: '31536000' });
+  if (gen !== accountGeneration) return;
   if (up.error) { logErr('gf-up', up.error); toast('上传失败：' + (up.error.message || '请重试')); return; }
-  const r = await sb.from('group_files').insert({ group_id: gid, uploader: ME(), name: file.name || ('文件.' + ext), size: file.size, mime: file.type || '', path: path });
+  const r = await sb.from('group_files').insert({ group_id: gid, uploader: meAcc, name: file.name || ('文件.' + ext), size: file.size, mime: file.type || '', path: path });
+  if (gen !== accountGeneration) return;
   if (r.error) { sb.storage.from('chat-media').remove([path]).catch(function () {}); logErr('gf-ins', r.error); toast('保存失败：' + (r.error.message || '请重试')); return; }
   toast('已上传到群文件');
   if (giKey === 'g:' + gid) loadGroupFiles(gid);
@@ -5178,33 +5264,37 @@ function deleteGroupFile(gid, id) {
 async function grpInfo(key) {
   const k = key || S.conv;
   if (!isGroupKey(k)) return;
-  const gid = gidOf(k);
+  const gid = gidOf(k), gen = accountGeneration, myGi = ++giGen;
   const cached = GRP.members[gid] || [];
   openGrpInfo(k, cached, [], !cached.length);   // 先用缓存/占位打开，网络回来再补，不要等
   let ms = [];
-  try { ms = await grpMembers(gid, true); } catch (e) { $('gi-sub').textContent = '读取成员失败，点群名重试'; toast('读取群成员失败：' + grpErr(e)); return; }
+  try { ms = await grpMembers(gid, true); } catch (e) { if (gen === accountGeneration && myGi === giGen && giKey === k) { $('gi-sub').textContent = '读取成员失败，点群名重试'; toast('读取群成员失败：' + grpErr(e)); } return; }
+  if (gen !== accountGeneration || myGi !== giGen || giKey !== k) return;
   let pend = [];
   try {
     const p = await sb.from('group_invites').select('to_acc').eq('group_id', gid).eq('status', 'pending');
+    if (gen !== accountGeneration || myGi !== giGen || giKey !== k) return;
     pend = (p && p.data ? p.data : []).map(function (x) { return peerName(x.to_acc); });
   } catch (e) {}
   let reqs = [];
   try {
     const r = await sb.rpc('group_join_requests', { p_gid: gid });
+    if (gen !== accountGeneration || myGi !== giGen || giKey !== k) return;
     if (!r.error) reqs = Array.isArray(r.data) ? r.data : [];
   } catch (e) {}
   let ja = null;
   try {
     const r = await sb.from('chat_groups').select('join_approval').eq('id', gid).maybeSingle();
+    if (gen !== accountGeneration || myGi !== giGen || giKey !== k) return;
     if (r && !r.error && r.data) ja = !!r.data.join_approval;
     const g = grpOf(k); if (g && ja != null) g.join_approval = ja;
   } catch (e) {}
+  if (gen !== accountGeneration || myGi !== giGen || giKey !== k) return;
   if (reqs.length) {
     GRP.reqSeen = GRP.reqSeen || {};
     if (reqs.length > (GRP.reqSeen[gid] || 0)) SFX.notify();
     GRP.reqSeen[gid] = reqs.length;
   }
-  if (giKey !== k) return;
   openGrpInfo(k, ms, pend, false, reqs, ja);
 }
 function openGrpInfo(k, ms, pend, loading, reqs, joinApproval) {
@@ -5282,18 +5372,21 @@ function renderGiMembers(q) {
   el.innerHTML = list.length ? list.map(giMemberHTML).join('') : '<div class="gi-empty">没有匹配的成员</div>';
 }
 async function grpKick(gid, acc) {
+  const gen = accountGeneration;
   try {
     const { data: krr, error } = await sb.rpc('kick_member_v2', { p_gid: gid, p_acc: acc });
+    if (gen !== accountGeneration) return;
       if (!error && krr && krr !== 'ok') { toast(krr === 'denied' ? '没有权限踢人' : krr === 'self' ? '不能踢自己' : '操作失败'); return; }
     if (error) throw error;
     delete GRP.members[gid];
     try { await grpMembers(gid, true); } catch (e) {}
+    if (gen !== accountGeneration) return;
     grpLoad(true);
     if (S.conv === 'g:' + gid) renderChatTitle();
     sched('list'); sched('contacts');
-    await grpInfo('g:' + gid);
-    toast('已移出群聊');
-  } catch (e) { logErr('grpKick', e); toast('移出失败：' + grpErr(e)); }
+    if (giKey === 'g:' + gid) await grpInfo('g:' + gid);
+    if (gen === accountGeneration) toast('已移出群聊');
+  } catch (e) { if (gen !== accountGeneration) return; logErr('grpKick', e); toast('移出失败：' + grpErr(e)); }
 }
 function confirmGrpKick(gid, acc) {
   openActs('把“' + peerName(acc) + '”移出群聊？\n移出后对方要重新被邀请才能进来。', [
@@ -5320,13 +5413,16 @@ function grpRoleOf(gid, acc) {
 }
 function grpCanManage(gid) { return (grpOf('g:' + gid) || {}).owner_acc === ME() || grpRoleOf(gid, ME()) === 'admin'; }
 async function afterGroupChange(gid, msg) {
+  const gen = accountGeneration;
   delete GRP.members[gid];
   try { await grpMembers(gid, true); } catch (e) {}
+  if (gen !== accountGeneration) return;
   try { await grpLoad(true); } catch (e) {}
+  if (gen !== accountGeneration) return;
   if (S.conv === 'g:' + gid) { renderChatTitle(); applyMuteState(); }
   sched('list'); sched('contacts');
   if (giKey === 'g:' + gid) { try { await grpInfo('g:' + gid); } catch (e) {} }
-  if (msg) toast(msg);
+  if (gen === accountGeneration && msg) toast(msg);
 }
 async function setGroupAdmin(gid, acc, on) {
   try { const { error } = await sb.rpc('set_group_admin', { p_gid: gid, p_acc: acc, p_on: !!on }); if (error) throw error; await afterGroupChange(gid, on ? '已设为管理员' : '已取消管理员'); }
@@ -5422,21 +5518,25 @@ function openGroupSettings(gid) {
 }
 async function uploadGroupIcon(gid, file) {
   if (!file || !/^image\//.test(file.type)) { toast('请选择图片'); return; }
+  const gen = accountGeneration, meAcc = ME(); if (!meAcc) return;
   toast('正在上传群图标…');
   const old = (grpOf('g:' + gid) || {}).avatar_url || '';
   let blob = null;
   try { blob = await squareJpeg(file, 400); } catch (e) { logErr('groupIcon', e); }
+  if (gen !== accountGeneration) return;
   if (!blob) blob = file;
-  const path = ME() + '/g_' + gid + '_' + now() + '.jpg';
+  const path = meAcc + '/g_' + gid + '_' + now() + '.jpg';
   const up = await sb.storage.from('chat-media').upload(path, blob, { contentType: uploadContentType(blob.type || 'image/jpeg'), cacheControl: '31536000' });
+  if (gen !== accountGeneration) return;
   if (up.error) throw up.error;
   const url = canon(sb.storage.from('chat-media').getPublicUrl(path).data.publicUrl);
   const { error } = await sb.rpc('set_group_avatar', { p_gid: gid, p_url: url });
+  if (gen !== accountGeneration) return;
   if (error) throw error;
   if (old) {
     const m = /\/chat-media\/([^?]+)/.exec(old);
     const key = m ? decodeURIComponent(m[1]) : '';
-    if (key && key.indexOf(ME() + '/g_') === 0) sb.storage.from('chat-media').remove([key]).catch(function () {});
+    if (key && key.indexOf(meAcc + '/g_') === 0) sb.storage.from('chat-media').remove([key]).catch(function () {});
   }
   await afterGroupChange(gid, '群图标已更新');
 }
@@ -5449,15 +5549,17 @@ function groupMuteState(gid) {
 }
 async function refreshMyMuteState(gid) {
   if (!sb || !S.me || !gid) return;
+  const gen = accountGeneration, acc = ME();
   try {
     const [m, g] = await Promise.all([
-      sb.from('chat_group_members').select('role,title,title_on,muted_until').eq('group_id', gid).eq('account_id', ME()).maybeSingle(),
+      sb.from('chat_group_members').select('role,title,title_on,muted_until').eq('group_id', gid).eq('account_id', acc).maybeSingle(),
       sb.from('chat_groups').select('mute_all').eq('id', gid).maybeSingle()
     ]);
+    if (gen !== accountGeneration || ME() !== acc) return;
     if (m.data) {
       const arr = GRP.members[gid] || [];
-      const i = arr.findIndex(function (x) { return x.account_id === ME(); });
-      const row = Object.assign({ account_id: ME() }, arr[i] || {}, m.data);
+      const i = arr.findIndex(function (x) { return x.account_id === acc; });
+      const row = Object.assign({ account_id: acc }, arr[i] || {}, m.data);
       if (i >= 0) arr[i] = row; else arr.push(row);
       GRP.members[gid] = arr;
     }
@@ -5504,7 +5606,7 @@ function canSendHere() {
 async function grpLeave(key) {
   const k = key || S.conv;
   if (!isGroupKey(k)) return;
-  const gid = gidOf(k), me = ME();
+  const gid = gidOf(k), me = ME(), gen = accountGeneration;
   const g = grpOf(k) || {};
   const owner = g.owner_acc === me;
   try {
@@ -5521,6 +5623,7 @@ async function grpLeave(key) {
       if (r.error) throw r.error;
     }
     try { await sb.from('conversations').delete().eq('owner_acc', me).eq('conv_key', k); } catch (e) {}
+    if (gen !== accountGeneration) return;
     S.convs = S.convs.filter(function (c) { return c.convKey !== k; });
     GRP.list = GRP.list.filter(function (x) { return x.id !== gid; }); grpCacheSave();
     delete GRP.members[gid]; delete GRP.count[gid]; delete GRP.cursor[k];
@@ -5588,24 +5691,26 @@ function startGrpRealtime() {   // 订阅“我所在的群”的新消息；连
 /* ================= 朋友圈 ================= */
 const MV = {};
 async function loadMomentViews(rows) {
+  const gen = accountGeneration, uid = S.uid, meAcc = ME();
+  if (!uid || !meAcc) return;
   try {
     const mine = [], others = [];
-    const mvKey = 'ch2mv:' + (S.uid || '');
+    const mvKey = 'ch2mv:' + uid;
     let mvDone = {}; try { mvDone = LS.get(mvKey, {}) || {}; } catch (e) {}
-    rows.forEach(function (r) { if (r.author_acc === ME()) mine.push(r.id); else if (!mvDone[r.id]) others.push(r.id); });
+    rows.forEach(function (r) { if (r.author_acc === meAcc) mine.push(r.id); else if (!mvDone[r.id]) others.push(r.id); });
     if (others.length) {
-      // 记过的那行只有作者读得到，先查一遍永远是空的；以前每次打开都对每条重发、被数据库以“已记过”拒掉（409）。
-      // 现在直接记，记上了或者“已记过”都算记好，等这一批都回来再存进手机，下次不再发。
       await Promise.all(others.map(function (id) {
-        return sb.from('moment_views').insert({ moment_id: id, viewer_acc: ME() }).then(function (r) {
+        return sb.from('moment_views').insert({ moment_id: id, viewer_acc: meAcc }).then(function (r) {
           const e = r && r.error;
           if (!e || r.status === 409 || e.code === '23505') mvDone[id] = 1;
         }, function () {});
       }));
+      if (gen !== accountGeneration || S.uid !== uid) return;
       try { const keys = Object.keys(mvDone); if (keys.length > 400) { const keep = keys.slice(-300), o = {}; keep.forEach(function (k) { o[k] = 1; }); mvDone = o; } LS.set(mvKey, mvDone); } catch (e) {}
     }
     if (mine.length) {
       const c = await sb.from('moment_views').select('moment_id').in('moment_id', mine);
+      if (gen !== accountGeneration || S.uid !== uid) return;
       const cnt = {};
       (c.data || []).forEach(function (x) { cnt[x.moment_id] = (cnt[x.moment_id] || 0) + 1; });
       mine.forEach(function (id) { MV[id] = cnt[id] || 0; });
@@ -5613,7 +5718,9 @@ async function loadMomentViews(rows) {
   } catch (e) { logErr('mv', e); }
 }
 async function openMomentViews(mid) {
+  const gen = accountGeneration;
   const r = await sb.from('moment_views').select('viewer_acc,created_at').eq('moment_id', mid).order('created_at', { ascending: false }).limit(100);
+  if (gen !== accountGeneration) return;
   if (r.error) { toast('读取失败：' + (r.error.message || '请重试')); return; }
   const list = r.data || [];
   if (!list.length) { toast('还没有人看过'); return; }
@@ -5976,11 +6083,13 @@ function commentMoment(id, reply) {
   moAtSel = [];
   openForm(title, [{ ph: title + '…（最多 200 字）', max: 200 }], async ([v]) => {
     v = String(v || '').trim(); if (!v) return '写点什么';
+    const gen = accountGeneration, actor = ME();
     const parent = reply && reply.cid && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(reply.cid) ? reply.cid : null;
-    const tmp = { id: 'tmp' + now(), moment_id: id, author_acc: ME(), body: v, created_at: new Date().toISOString(), reply_to_acc: toAcc || null, parent_id: parent };
+    const tmp = { id: 'tmp' + now(), moment_id: id, author_acc: actor, body: v, created_at: new Date().toISOString(), reply_to_acc: toAcc || null, parent_id: parent };
     const ats = moAtSel.slice();
     (MO.comments[id] = MO.comments[id] || []).push(tmp); refreshMomentReact(id);
-    sb.from('moment_comments').insert({ moment_id: id, author_acc: ME(), body: v, reply_to_acc: tmp.reply_to_acc, parent_id: tmp.parent_id }).select('id,created_at').single().then(function (r) {
+    sb.from('moment_comments').insert({ moment_id: id, author_acc: actor, body: v, reply_to_acc: tmp.reply_to_acc, parent_id: tmp.parent_id }).select('id,created_at').single().then(function (r) {
+      if (gen !== accountGeneration) return;
       if (r.error) {
         MO.comments[id] = (MO.comments[id] || []).filter(function (c) { return c !== tmp; }); refreshMomentReact(id);
         toast('评论失败：' + ((r.error && r.error.message) || '请重试'));
@@ -5988,7 +6097,7 @@ function commentMoment(id, reply) {
         tmp.id = r.data.id; tmp.created_at = r.data.created_at; refreshMomentReact(id);
         if (ats.length) {
           const rows = ats.map(function (x) {
-            return { moment_id: id, comment_id: r.data.id, from_acc: ME(), to_acc: x.acc, body: v.slice(0, 120) };
+            return { moment_id: id, comment_id: r.data.id, from_acc: actor, to_acc: x.acc, body: v.slice(0, 120) };
           });
           sb.from('moment_mentions').insert(rows).then(function (rr) {
             if (rr.error) logErr('momentMention', rr.error);
@@ -5996,6 +6105,7 @@ function commentMoment(id, reply) {
         }
       }
     }, function (e) {
+      if (gen !== accountGeneration) return;
       MO.comments[id] = (MO.comments[id] || []).filter(function (c) { return c !== tmp; }); refreshMomentReact(id);
       logErr('momentComment', e); toast('评论失败：' + ((e && e.message) || '请重试'));
     });
@@ -6029,7 +6139,9 @@ function deleteMoment(id) {
   const mm = MO.list.find(function (m) { return m.id === id; });
   openActs('删除这条朋友圈？\n点赞和评论也会一起删除。', [
     { label: '删除', danger: true, fn: async function () {
+      const gen = accountGeneration, meAcc = ME();
       const { error } = await sb.from('moments').delete().eq('id', id);
+      if (gen !== accountGeneration) return;
       if (error) { toast('删除失败：' + ((error && error.message) || '请重试')); return; }
       if (mm && Array.isArray(mm.images)) {
         const keys = [];
@@ -6328,10 +6440,18 @@ async function gotoMsg(id) {
   };
   revealInMem();
   if (!msgElOf(id) && S.hasMore && S.conv) toast('正在定位历史消息…');
-  for (let i = 0; generation === chatGeneration && i < 40 && !msgElOf(id) && S.hasMore && S.conv; i++) { await loadOlder(); revealInMem(); }
+  let netErr = false;
+  for (let i = 0; generation === chatGeneration && i < 40 && !msgElOf(id) && S.hasMore && S.conv; i++) {
+    const st = await loadOlder();
+    revealInMem();
+    if (msgElOf(id)) break;
+    if (st === 'err') { netErr = true; break; }
+    if (st === 'end') break;
+    if (st === 'busy') { await new Promise(r => setTimeout(r, 150)); }
+  }
   if (generation !== chatGeneration) return;
   revealInMem();
-  if (msgElOf(id)) jumpTo(id); else toast('这条消息太久远，没能定位到');
+  if (msgElOf(id)) jumpTo(id); else toast(netErr ? '网络不好，暂时无法加载更早的消息' : '这条消息太久远，没能定位到');
 }
 
 /* ================= 管理已发送的聊天附件 ================= */
@@ -6582,51 +6702,63 @@ function dropRecent(b) { LS.set(recKey(), recentList().filter(x => x !== b)); }
 async function addStickerBlob(blob, kw) {
   if (S.v6 === false) throw new Error(NEED_V6);
   if ((S.stk || []).length >= STK_LIMIT) throw new Error('“我的表情”最多 ' + STK_LIMIT + ' 个，先删掉一些再加');
+  const gen = accountGeneration;
   const ct = blob.type || 'image/png';
   const url = await upload(blob, extOfType(ct, 'png'), ct, 'sticker_');
-  try { return await insertSticker(url, kw); }
+  if (gen !== accountGeneration) throw new Error('账号已切换');
+  try { return await insertSticker(url, kw, gen); }
   catch (e) {   // 记录没存上：把刚传的文件删掉，免得白占空间
-    try { const m = /\/chat-media\/([^?#]+)/.exec(url); if (m) sb.storage.from('chat-media').remove([decodeURIComponent(m[1])]); } catch (x) {}
+    try { if (gen === accountGeneration) { const m = /\/chat-media\/([^?#]+)/.exec(url); if (m) sb.storage.from('chat-media').remove([decodeURIComponent(m[1])]); } } catch (x) {}
     throw e;
   }
 }
-async function insertSticker(url, kw) {
-  const { data, error } = await sb.from('stickers').insert({ owner_acc: ME(), url, kw: cpSlice((kw || '').trim(), 60) }).select('id,url,kw,created_at').single();
+async function insertSticker(url, kw, expectedGen) {
+  const gen = expectedGen == null ? accountGeneration : expectedGen, owner = ME();
+  if (gen !== accountGeneration || !owner) throw new Error('账号已切换');
+  const { data, error } = await sb.from('stickers').insert({ owner_acc: owner, url, kw: cpSlice((kw || '').trim(), 60) }).select('id,url,kw,created_at').single();
+  if (gen !== accountGeneration) throw new Error('账号已切换');
   if (error) { if (isMissingFn(error)) S.v6 = false; throw error; }
   S.stk = [data].concat(S.stk || []); stkSave(); return data;
 }
 async function addStickerFiles(files) {
+  const gen = accountGeneration;
   const list = Array.from(files || []).filter(f => /^image\//.test(f.type));
   if (!list.length) { if (files && files.length) toast('请选择图片（GIF 动图也可以）'); return; }
   let ok = 0, big = 0, fail = 0, err = '';
   toast('正在添加 ' + list.length + ' 个表情…');
   for (const f of list) {
+    if (gen !== accountGeneration) return;
     if (f.size > STK_MAX) { big++; continue; }
-    try { await addStickerBlob(f, ''); ok++; renderEp(); }
-    catch (e) { fail++; err = (e && e.message) || ''; logErr('stk-add', e); if (S.v6 === false || /最多/.test(err)) break; }
+    try { await addStickerBlob(f, ''); if (gen !== accountGeneration) return; ok++; renderEp(); }
+    catch (e) { if (gen !== accountGeneration) return; fail++; err = (e && e.message) || ''; logErr('stk-add', e); if (S.v6 === false || /最多/.test(err)) break; }
   }
+  if (gen !== accountGeneration) return;
   renderEp();
   toast((ok ? '已添加 ' + ok + ' 个表情（原图），长按可以设置搜索关键词' : '没有添加成功') + (big ? '；' + big + ' 个超过 10MB 已跳过' : '') + (fail ? '；' + fail + ' 个失败' + (err ? '：' + err : '') : ''));
 }
 async function addToStickers(m) {
   if (S.v6 === false) { toast(NEED_V6); return; }
+  const gen = accountGeneration, meAcc = ME();
   const url = m.body;
   if (m.type === 'sticker' && !isStoreUrl(url)) { toast('这是表情库里的表情，在“表情库”里就能找到'); return; }
   if (!isStoreUrl(url)) { toast('这条消息还没发送完成'); return; }
   if (!stkOk) await loadStickers(true);
+  if (gen !== accountGeneration) return;
   if ((S.stk || []).some(s => s.url === url)) { toast('已经在“我的表情”里了'); return; }
   try {
     toast('正在添加到表情…');
-    if (url.indexOf('/chat-media/' + ME() + '/') > 0) await insertSticker(url, '');   // 自己发的图：直接用同一个文件，不重复占空间
+    if (url.indexOf('/chat-media/' + meAcc + '/') > 0) await insertSticker(url, '', gen);   // 自己发的图：直接用同一个文件，不重复占空间
     else {                                                                          // 对方发的图：复制一份到自己文件夹，对方清理空间也不影响
-      const r = await fetch(disp(url)); if (!r.ok) throw new Error('图片读取失败（HTTP ' + r.status + '）');
-      const b = await r.blob();
+      const r = await fetch(disp(url)); if (gen !== accountGeneration) return;
+      if (!r.ok) throw new Error('图片读取失败（HTTP ' + r.status + '）');
+      const b = await r.blob(); if (gen !== accountGeneration) return;
       if (!/^image\//.test(b.type || '')) throw new Error('这个文件不是图片');
       if (b.size > STK_MAX) throw new Error('图片超过 10MB，不能做表情');
       await addStickerBlob(b, '');
     }
+    if (gen !== accountGeneration) return;
     renderEp(); toast('已添加到“我的表情”，长按可以设置搜索关键词');
-  } catch (e) { logErr('stk-from', e); toast('添加失败：' + ((e && e.message) || '请重试')); }
+  } catch (e) { if (gen !== accountGeneration) return; logErr('stk-from', e); toast('添加失败：' + ((e && e.message) || '请重试')); }
 }
 function stkActs(id) {
   const s = (S.stk || []).find(x => x.id === id); if (!s) return;
@@ -6637,35 +6769,46 @@ function stkActs(id) {
     { label: '取消', fn: null }]);
 }
 function editStkKw(s) {
+  const gen = accountGeneration;
   openForm('搜索关键词（多个用空格隔开）', [{ ph: '比如：猫 可爱 摸头', val: s.kw || '', max: 60 }], async ([v]) => {
+    if (gen !== accountGeneration) return null;
     v = cpSlice(String(v || '').replace(/\s+/g, ' ').trim(), 60);
     if (v === (s.kw || '')) return null;
     const { data, error } = await sb.from('stickers').update({ kw: v }).eq('id', s.id).select('id');
+    if (gen !== accountGeneration) return null;
     if (error || !data || !data.length) return '保存失败：' + ((error && error.message) || '没有权限');
     s.kw = v; stkSave(); renderEp(); toast(v ? '关键词已保存，搜索“' + v.split(' ')[0] + '”就能找到' : '关键词已清除'); return null;
   }, '保存');
 }
 async function stkTop(s) {
+  const gen = accountGeneration;
   const t = new Date().toISOString();
   const { data, error } = await sb.from('stickers').update({ created_at: t }).eq('id', s.id).select('id');
+  if (gen !== accountGeneration) return;
   if (error || !data || !data.length) { toast('操作失败，请重试'); return; }
   s.created_at = t; S.stk = [s].concat(S.stk.filter(x => x.id !== s.id)); stkSave(); renderEp();
 }
 let stkManage = false, stkSel = new Set();
 async function stkDelSel() {
+  const gen = accountGeneration;
   const ids = Array.from(stkSel); if (!ids.length) { toast('先选几个表情'); return; }
   let n = 0;
   for (const id of ids) {
+    if (gen !== accountGeneration) return;
     const s = (S.stk || []).find(x => x.id === id); if (!s) continue;
     const { data, error } = await sb.from('stickers').delete().eq('id', id).select('id');
+    if (gen !== accountGeneration) return;
     if (error || !data || !data.length) continue;
     S.stk = S.stk.filter(x => x.id !== id); dropRecent(s.url); n++;
   }
+  if (gen !== accountGeneration) return;
   stkSave(); stkSel.clear(); stkManage = false; renderEp();
   toast(n ? '已删除 ' + n + ' 个表情' : '删除失败，请重试');
 }
 async function stkDel(s) {
+  const gen = accountGeneration;
   const { data, error } = await sb.from('stickers').delete().eq('id', s.id).select('id');
+  if (gen !== accountGeneration) return;
   if (error || !data || !data.length) { toast('删除失败，请重试'); return; }
   S.stk = S.stk.filter(x => x.id !== s.id); stkSave(); dropRecent(s.url); renderEp();
   // 文件不删：已经发出去的这个表情在聊天记录里还要能看到。以后在“存储空间”里按时间清理时会一起清掉。
@@ -7495,13 +7638,16 @@ function rmkRender() { sched('list'); sched('contacts'); sched('title'); if (S.p
 let rmkLoading = null, rmkAt = 0;
 function loadRemarks() {
   if (!sb || !S.me || S.v7 !== true || rmkLoading || now() - rmkAt < 3000) return rmkLoading;
+  const gen = accountGeneration, uid = S.uid, meAcc = ME();
   rmkAt = now();
-  rmkLoading = (async () => {
+  const task = (async () => {
     try {
-      let { data, error } = await sb.from('friendships').select(S.v9 === false ? 'friend_acc,remark,created_at' : 'friend_acc,remark,created_at,hide_moments,skip_moments').eq('owner_acc', ME());
+      let { data, error } = await sb.from('friendships').select(S.v9 === false ? 'friend_acc,remark,created_at' : 'friend_acc,remark,created_at,hide_moments,skip_moments').eq('owner_acc', meAcc);
+      if (gen !== accountGeneration || S.uid !== uid) return;
       if (error && S.v9 !== false && /hide_moments|skip_moments/.test(error.message || '')) {   // 还没运行 11-19 的朋友圈权限 SQL
         S.v9 = false;
-        ({ data, error } = await sb.from('friendships').select('friend_acc,remark,created_at').eq('owner_acc', ME()));
+        ({ data, error } = await sb.from('friendships').select('friend_acc,remark,created_at').eq('owner_acc', meAcc));
+        if (gen !== accountGeneration || S.uid !== uid) return;
       }
       if (error) { if (isMissingFn(error) || /remark/.test(error.message || '')) S.v7 = false; else logErr('remarks', error); return; }
       if (S.v9 !== false) {
@@ -7516,25 +7662,32 @@ function loadRemarks() {
       S.frAt = at;
       for (const a in old) {   // 这台手机上先存着、还没同步的备注：现在传上去
         if (!old[a].p) continue;
+        if (gen !== accountGeneration || S.uid !== uid) return;
         next[a] = old[a];
-        try { const { error: e2 } = await sb.rpc('set_remark', { p_friend: a, p_remark: old[a].r || '' }); if (!e2) { if (old[a].r) next[a] = { r: old[a].r }; else delete next[a]; } } catch (x) {}
+        try { const { error: e2 } = await sb.rpc('set_remark', { p_friend: a, p_remark: old[a].r || '' }); if (gen !== accountGeneration || S.uid !== uid) return; if (!e2) { if (old[a].r) next[a] = { r: old[a].r }; else delete next[a]; } } catch (x) {}
       }
+      if (gen !== accountGeneration || S.uid !== uid) return;
       S.remarks = next; rmkSave(); rmkRender();
     } catch (e) { logErr('remarks', e); }
-  })().finally(() => { rmkLoading = null; });
-  return rmkLoading;
+  })();
+  rmkLoading = task;
+  task.finally(() => { if (rmkLoading === task) rmkLoading = null; });
+  return task;
 }
 async function setRemark(acc, text) {
+  const gen = accountGeneration, uid = S.uid;
   const r = cpSlice(String(text || '').replace(/\s+/g, ' ').trim(), 20);
   let synced = false;
   if (S.v7 !== false) {
     try {
       const { error } = await sb.rpc('set_remark', { p_friend: acc, p_remark: r });
+      if (gen !== accountGeneration || S.uid !== uid) return null;
       if (!error) synced = true;
       else if (isMissingFn(error)) S.v7 = false;
       else return '保存失败：' + (/not friends/.test(error.message) ? '你们已经不是好友了' : error.message);
-    } catch (e) { if (!isNetErr(e)) return '保存失败：' + (e.message || '请重试'); }
+    } catch (e) { if (gen !== accountGeneration || S.uid !== uid) return null; if (!isNetErr(e)) return '保存失败：' + (e.message || '请重试'); }
   }
+  if (gen !== accountGeneration || S.uid !== uid) return null;
   S.remarks = S.remarks || {};
   if (r || !synced) S.remarks[acc] = synced ? { r } : { r, p: 1 }; else delete S.remarks[acc];
   if (!r && synced) delete S.remarks[acc];
@@ -7598,15 +7751,36 @@ function renderProfile() {
   const friend = S.friends.indexOf(a) >= 0, rm = remarkOf(a);
   $('pf-av').innerHTML = avatarHTML(nickOf(a), avatarOf(a), isOnline(a), a);
   const coverEl = $('pf-cover');
+  const _pm = profileMetaCache[a];
+  const _hasKnownCover = !!(S.profiles[a] && (S.profiles[a]._at || typeof S.profiles[a].cover_url === 'string')) || !!_pm;
   if (coverEl) {
-    const cu = (S.profiles[a] && S.profiles[a].cover_url) || '';
+    const cu = (S.profiles[a] && typeof S.profiles[a].cover_url === 'string' ? S.profiles[a].cover_url : '') || (_pm && _pm.c) || '';
     const _scu = safeCssBgUrl(disp(cu));
-    if (_scu) { coverEl.style.background = ''; coverEl.style.backgroundImage = 'url("' + _scu + '")'; coverEl.style.backgroundPosition = 'center'; coverEl.style.backgroundSize = 'cover'; coverEl.style.backgroundRepeat = 'no-repeat'; }
-    else { coverEl.style.backgroundImage = ''; const h = hueOf(a); coverEl.style.background = 'linear-gradient(135deg,hsl(' + h + ',68%,62%),hsl(' + ((h + 55) % 360) + ',70%,52%))'; }
+    if (_scu) {
+      if (coverEl.dataset.cu !== _scu) {
+        coverEl.dataset.cu = _scu;
+        const _applyCov = function () {
+          if (pfAcc !== a || coverEl.dataset.cu !== _scu) return;
+          coverEl.style.background = ''; coverEl.style.backgroundImage = 'url("' + _scu + '")';
+          coverEl.style.backgroundPosition = 'center'; coverEl.style.backgroundSize = 'cover'; coverEl.style.backgroundRepeat = 'no-repeat';
+        };
+        const _im = new Image(); _im.onload = _applyCov;
+        _im.onerror = function () { if (pfAcc === a && coverEl.dataset.cu === _scu) { coverEl.style.backgroundImage = ''; const h = hueOf(a); coverEl.style.background = 'linear-gradient(135deg,hsl(' + h + ',68%,62%),hsl(' + ((h + 55) % 360) + ',70%,52%))'; } };
+        _im.src = _scu;
+        if (_im.complete && _im.naturalWidth) _applyCov();
+        else { coverEl.style.backgroundImage = ''; coverEl.style.background = 'var(--surface2)'; }
+      }
+    } else if (!_hasKnownCover) {
+      delete coverEl.dataset.cu;
+      coverEl.style.backgroundImage = ''; coverEl.style.background = 'var(--surface2)';
+    } else {
+      delete coverEl.dataset.cu;
+      coverEl.style.backgroundImage = ''; const h = hueOf(a); coverEl.style.background = 'linear-gradient(135deg,hsl(' + h + ',68%,62%),hsl(' + ((h + 55) % 360) + ',70%,52%))';
+    }
   }
   $('pf-name').textContent = peerName(a);
   $('pf-sub').innerHTML = (rm ? '<div>昵称：' + esc(nickOf(a)) + '</div>' : '') + '<div>账号：@' + esc(a) + '</div><div class="pf-on' + (isOnline(a) ? ' on' : '') + '">' + (isOnline(a) ? '在线' : '离线') + '</div>';
-  const sg = (S.profiles[a] && typeof S.profiles[a].signature === 'string') ? S.profiles[a].signature.trim() : '';
+  const sg = ((S.profiles[a] && typeof S.profiles[a].signature === 'string' ? S.profiles[a].signature : '') || (_pm && _pm.s) || '').trim();
   const se = $('pf-sign'); if (se) { se.textContent = sg; se.style.display = sg ? '' : 'none'; }
   $('pf-remark').textContent = rm ? '修改备注' : '设置备注';
   const mpb = $('pf-mperm');
@@ -7633,18 +7807,26 @@ function pfCall(video) {
 function xhrUpload(path, blob, ct, tok, onPct) {
   return new Promise((res, rej) => {
     const x = new XMLHttpRequest();
+    let settled = false, stallT = 0;
+    const clearStall = () => { if (stallT) { clearTimeout(stallT); stallT = 0; } };
+    const done = (ok, val) => { if (settled) return; settled = true; clearStall(); if (ok) res(val); else rej(val); };
+    const bumpStall = () => {
+      clearStall();
+      stallT = setTimeout(() => { try { x.abort(); } catch (e) {} const e = new Error('上传超时'); e.status = 0; done(false, e); }, 30000);
+    };
     x.open('POST', API_URL + '/storage/v1/object/chat-media/' + path.split('/').map(encodeURIComponent).join('/'));
     x.setRequestHeader('Authorization', 'Bearer ' + tok); x.setRequestHeader('apikey', SUPABASE_KEY); x.setRequestHeader('x-upsert', 'false');
-    if (x.upload) x.upload.onprogress = e => { if (e.lengthComputable && e.total > 0) onPct(e.loaded / e.total); };
+    if (x.upload) x.upload.onprogress = e => { bumpStall(); if (e.lengthComputable && e.total > 0) onPct(e.loaded / e.total); };
     x.onload = () => {
-      if (x.status >= 200 && x.status < 300) { res(); return; }
+      if (x.status >= 200 && x.status < 300) { done(true); return; }
       let j = {}; try { j = JSON.parse(x.responseText || '{}'); } catch (e) {}
-      const err = new Error(j.message || j.error || ('HTTP ' + x.status)); err.status = x.status; err.statusCode = String(j.statusCode || x.status); rej(err);
+      const err = new Error(j.message || j.error || ('HTTP ' + x.status)); err.status = x.status; err.statusCode = String(j.statusCode || x.status); done(false, err);
     };
-    x.onerror = () => { const e = new Error('Failed to fetch'); e.status = 0; rej(e); };
+    x.onerror = () => { const e = new Error('Failed to fetch'); e.status = 0; done(false, e); };
     x.onabort = x.onerror;
     const fd = new FormData(); fd.append('cacheControl', '31536000');
     fd.append('', ct && blob.type !== ct ? new Blob([blob], { type: ct }) : blob);
+    bumpStall();
     x.send(fd);
   });
 }
@@ -8140,28 +8322,33 @@ function subErr(e) {
   if (/NotAllowed|denied|permission/i.test(s)) return '没有通知权限：要在系统设置里允许 Chatter 发通知';
   return (e && e.message) || '开启失败';
 }
-async function pushSubscribe() {
-  if (S.v8 !== true) { await checkSchema(true); if (S.v8 === false) throw new Error(NEED_V8); }
-  const pub = await pushPub();
-  const reg = await swActive();
-  let sub = await reg.pushManager.getSubscription();
-  if (sub && !sameKey(sub, pub)) { try { await sub.unsubscribe(); } catch (e) {} sub = null; }
+async function pushSubscribe(expectedGen) {
+  const gen = expectedGen == null ? accountGeneration : expectedGen;
+  if (gen !== accountGeneration) return;
+  if (S.v8 !== true) { await checkSchema(true); if (gen !== accountGeneration) return; if (S.v8 === false) throw new Error(NEED_V8); }
+  const pub = await pushPub(); if (gen !== accountGeneration) return;
+  const reg = await swActive(); if (gen !== accountGeneration) return;
+  let sub = await reg.pushManager.getSubscription(); if (gen !== accountGeneration) return;
+  if (sub && !sameKey(sub, pub)) { try { await sub.unsubscribe(); } catch (e) {} if (gen !== accountGeneration) return; sub = null; }
   if (!sub) { try { sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(pub) }); } catch (e) { logErr('subscribe', e); throw new Error(subErr(e)); } }
+  if (gen !== accountGeneration) return;
   const pv = !hideMsgPreview();
-  await pushSave(sub, pv);
+  await pushSave(sub, pv); if (gen !== accountGeneration) return;
   LS.set(pushKey(), { on: 1, ep: sub.endpoint, pv, at: now() });
-  const j = await firePush('test');
+  const j = await firePush('test'); if (gen !== accountGeneration) return;
   toast(j && j.sent ? '通知已开启，测试通知几秒内会弹出来' : j && j.skip === 'dup' ? '通知已开启' : '通知已开启，但测试通知没发出去' + (j && j.codes ? '（推送服务回应 ' + j.codes.join('、') + '）' : PUSH.srv === false ? '：' + NO_FN : ''));
 }
 function pushEnableClick() {   // 必须在点击里直接请求权限（iPhone 的要求），中间不能先等别的
   const why = pushWhy(); if (why) { toast(why); paintPush(); return; }
+  const gen = accountGeneration;
   const pp = notePerm() === 'granted' ? Promise.resolve('granted') : new Promise(res => { const r = Notification.requestPermission(res); if (r && r.then) r.then(res, () => res('default')); });
   PUSH.busy = true; paintPush();
   pp.then(perm => {
-    if (perm === 'granted') return pushSubscribe();
+    if (gen !== accountGeneration) return;
+    if (perm === 'granted') return pushSubscribe(gen);
     toast(perm === 'denied' ? '你没有允许通知。要开的话，到系统设置里允许 Chatter 发通知' : '没有允许通知');
-  }).catch(e => { logErr('push-enable', e); toast(e.message || '开启失败'); })
-    .then(() => { PUSH.busy = false; paintPush(); });
+  }).catch(e => { if (gen !== accountGeneration) return; logErr('push-enable', e); toast(e.message || '开启失败'); })
+    .then(() => { if (gen === accountGeneration) { PUSH.busy = false; paintPush(); } });
 }
 async function pushDisable(quiet) {
   const generation = accountGeneration;
@@ -8302,6 +8489,9 @@ function goRequests() {   // 好友请求、群邀请：在通讯录顶上的“
   setTimeout(function () { const s = $('req-sec'); if (s && !s.hidden) try { s.scrollIntoView({ block: 'start' }); } catch (e) {} }, 60);
 }
 function goTab(name) {
+  closeNavigation(false);
+  try { if (window.ChatterSearch && window.ChatterSearch.isOpen()) window.ChatterSearch.closeNow(); } catch (e) {}
+  try { if (window.ChatterMusic && window.ChatterMusic.isOpen()) window.ChatterMusic.closeNow(); } catch (e) {}
   if (name === 'requests') name = 'contacts';   // 以前的“请求”页并进了通讯录
   if (S.conv) backFromChat();
   const b = document.querySelector('.app-nav button[data-tab="' + name + '"]'); if (b) b.click();
@@ -8335,22 +8525,26 @@ function goLink(u) {
     if (!S.started || !S.me) { linkWait = h; return; }
     linkWait = '';
     const k = 'g:' + gm[1].toLowerCase();
-    const gid = gm[1].toLowerCase(), kTok = gm[2] || null;
+    const gid = gm[1].toLowerCase(), kTok = gm[2] || null, gen = accountGeneration;
     (async function () {
       try { await grpLoad(true); } catch (e) {}
+      if (gen !== accountGeneration) return;
       const known = (GRP.list || []).some(function (g) { return g.id === gid; });
       if (known) { openConv(k, k); return; }
       let member = false;
       try {
         const r = await sb.from('chat_group_members').select('account_id').eq('group_id', gid).eq('account_id', ME()).maybeSingle();
+        if (gen !== accountGeneration) return;
         member = !!(r && r.data);
       } catch (e) {}
+      if (gen !== accountGeneration) return;
       if (member) { openConv(k, k); return; }
       openActs('加入这个群聊？', [
         { label: '加入', fn: function () {
           sb.rpc('join_group_by_link', { p_gid: gid, p_token: kTok }).then(function (r) {
+            if (gen !== accountGeneration) return;
             const d = r && r.data;
-            if (d === 'ok' || d === 'member') { grpLoad(true).then(function () { openConv(k, k); }); toast(d === 'member' ? '已经在群里了' : '已加入群聊'); }
+            if (d === 'ok' || d === 'member') { grpLoad(true).then(function () { if (gen === accountGeneration) openConv(k, k); }); toast(d === 'member' ? '已经在群里了' : '已加入群聊'); }
             else toast(d === 'full' ? '群人数已满' : d === 'nogroup' ? '群不存在或已解散' : d === 'approval' ? '这个群开启了入群审批，请让群成员邀请你' : d === 'badlink' ? '链接已失效，请让群成员重新发' : d === 'kicked' ? '你已被移出这个群，不能再加入' : '无法加入');
           }, function () { toast('加入失败，检查网络'); });
         } },
@@ -8370,11 +8564,12 @@ function goLink(u) {
   if (!S.started || !S.me) { linkWait = h; return; }
   linkWait = '';
   if (m[1] === 'req') { goRequests(); return; }
+  const _glGen = accountGeneration, _glChatGen = chatGeneration;
   openChatWith(m[2]);
   // 推送点进来时数据库/网络可能刚醒：1.5 秒后如果还是空的，自动重开一次，不用用户退出重进
   setTimeout(function () {
     try {
-      if (S.me && S.conv === convKeyOf(m[2], ME()) && !document.querySelector('#chat-messages .msg')) openConv(S.conv, m[2]);
+      if (_glGen === accountGeneration && S.me && S.conv === convKeyOf(m[2], ME()) && !document.querySelector('#chat-messages .msg')) openConv(S.conv, m[2]);
     } catch (e) {}
   }, 1500);
   if (m[1] === 'call' && sb && !S.noSigDb) pollSignals().catch(() => {});
@@ -8837,7 +9032,7 @@ function _whereFetchMore(cat) {
   return p;
 }
 
-/* ================= 20261205h 聊天媒体与文件相册 + 轻量投票 ================= */
+/* ================= 20261205j 聊天媒体与文件相册 + 轻量投票 ================= */
 let cmState = { conv: '', tab: 'image', items: [], cursor: null, hasMore: false, loading: false, gen: 0 };
 let cmVideoMsg = null;
 function closeCmVideo() {
@@ -9247,6 +9442,17 @@ function bindUI() {
     if ($('chat-search')?.classList.contains('active')) { closeSearch(); keepState(); return; }
     if ($('msg-menu')?.classList.contains('active')) { closeMenu(); keepState(); return; }
     if ($('emoji-panel')?.classList.contains('active')) { $('emoji-panel').classList.remove('active'); keepState(); return; }
+    if ($('act-sheet')?.classList.contains('active')) { closeActs(); keepState(); return; }
+    if ($('form-sheet')?.classList.contains('active')) { if ($('form-sheet').dataset.locked !== '1') closeForm(); keepState(); return; }
+    if ($('vis-sheet')?.classList.contains('active')) { closeVis(); keepState(); return; }
+    if ($('moment-sheet')?.classList.contains('active')) { closeMomentCompose(); keepState(); return; }
+    if ($('profile-card')?.classList.contains('active')) { closeProfile(); keepState(); return; }
+    if ($('gi-sheet')?.classList.contains('active')) { closeGrpInfo(); keepState(); return; }
+    if ($('bub-sheet')?.classList.contains('active')) { $('bub-sheet').classList.remove('active'); $('bub-backdrop').classList.remove('active'); keepState(); return; }
+    if ($('pick-sheet')?.classList.contains('active')) { closePick(); keepState(); return; }
+    if ($('imgedit-sheet')?.classList.contains('active')) { ieClose(); keepState(); return; }
+    if ($('ipv-sheet')?.classList.contains('active')) { closeImgPreview(false); keepState(); return; }
+    if ($('vpv-sheet')?.classList.contains('active')) { if (!VPV.busy) closeVideoPreview(null); keepState(); return; }
     if (S.conv) { S.hist = false; closeChat(); return; }
     const st = (e && e.state) || history.state;
     // 关掉聊天后浏览器会留一条“前进”记录：从右边缘往左滑（前进）时，真的把刚才那个聊天打开，
@@ -9785,8 +9991,9 @@ function bindUI() {
   $('moment-cover-file').onchange = async function (e) {
     const f = (e.target.files || [])[0]; e.target.value = '';
     if (!f || !MO.vid) return;
-    try { toast('正在上传封面…'); MO.cover = await upload(f, 'jpg', f.type || 'image/jpeg', 'mcover_'); toast('封面已设置'); }
-    catch (x) { logErr('mcover', x); toast('封面上传失败'); }
+    const gen = accountGeneration, comp = momentComposeGeneration;
+    try { toast('正在上传封面…'); const u = await upload(f, 'jpg', f.type || 'image/jpeg', 'mcover_'); if (gen !== accountGeneration || comp !== momentComposeGeneration || !MO.vid) return; MO.cover = u; toast('封面已设置'); }
+    catch (x) { if (gen !== accountGeneration) return; logErr('mcover', x); toast('封面上传失败'); }
   };
   $('moment-vis').onclick = function () { openVisPicker(); };
   $('vis-backdrop').onclick = closeVis;
@@ -10002,7 +10209,7 @@ $('btn-export').onclick = () => {
   openActs('导出哪个聊天？', list);
 };
 $('btn-msearch').onclick = searchMsgs;
-/* ================= 20261205h 消息收藏夹 + 输入栏快捷加号 ================= */
+/* ================= 20261205j 消息收藏夹 + 输入栏快捷加号 ================= */
 function msgFavKey() { return 'ch2mfav:' + (S.uid || 'guest'); }
 function getMsgFavs() { try { const a = LS.get(msgFavKey(), []); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
 function isMsgFav(id) { return !!id && getMsgFavs().some(x => x && x.id === id); }
@@ -10084,14 +10291,15 @@ $('gi-leave').onclick = function () { const k = giKey; closeGrpInfo(); if (k) se
 $('gi-settings').onclick = function () { if (giKey) openGroupSettings(gidOf(giKey)); };
 $('gi-approve-toggle').onclick = async function () {
   const k = giKey; if (!k) return;
-  const gid = gidOf(k), on = !$('gi-approve-toggle').classList.contains('on');
+  const gid = gidOf(k), on = !$('gi-approve-toggle').classList.contains('on'), gen = accountGeneration, myGi = giGen;
   try {
     const r = await sb.rpc('set_group_join_approval', { p_gid: gid, p_on: on });
+    if (gen !== accountGeneration) return;
     if (r.error) throw r.error;
     const g = grpOf(k); if (g) g.join_approval = on;
-    $('gi-approve-toggle').classList.toggle('on', on);
+    if (myGi === giGen && giKey === k) $('gi-approve-toggle').classList.toggle('on', on);
     toast(on ? '已打开：新成员需要群主或管理员同意' : '已关闭：被邀请的人可以直接进群');
-  } catch (e) { toast('设置失败：' + grpErr(e)); }
+  } catch (e) { if (gen === accountGeneration) toast('设置失败：' + grpErr(e)); }
 };
 $('gi-notice').onclick = function (e) { const b = e.target.closest('#gi-note-edit'), h = e.target.closest('#gi-note-hist'); if (!giKey) return; if (b) { editGroupNotice(gidOf(giKey)); return; } if (h) { noticeHistory(gidOf(giKey)); } };
 $('gi-search').addEventListener('input', function () { renderGiMembers(this.value); });
@@ -10104,13 +10312,15 @@ $('gi-requests').onclick = async function (e) {
   const row = e.target.closest('.gi-req'); if (!row || !giKey) return;
   const ok = !!e.target.closest('[data-ok]'), no = !!e.target.closest('[data-no]');
   if (!ok && !no) return;
+  const gen = accountGeneration, myGi = giGen, k = giKey;
   try {
     const r = await sb.rpc('group_invite_approve', { p_id: row.dataset.id, p_ok: ok });
+    if (gen !== accountGeneration) return;
     if (r.error) throw r.error;
     toast(ok ? '已同意，对方已进群' : '已拒绝');
     if (ok) SFX.approve();
-    await grpInfo(giKey);
-  } catch (err) { toast('处理失败：' + grpErr(err)); }
+    if (myGi === giGen && giKey === k) await grpInfo(k);
+  } catch (err) { if (gen === accountGeneration) toast('处理失败：' + grpErr(err)); }
 };
 $('gi-av').onclick = function () { if (!giKey) return; const gid = gidOf(giKey); if (grpCanManage(gid)) { groupIconGid = gid; $('group-icon-input').click(); } };
 $('gi-name').onclick = function () { if (!giKey) return; const gid = gidOf(giKey); if (grpCanManage(gid)) editGroupName(gid); };
@@ -10150,7 +10360,7 @@ try {
   }
 } catch (e) {}
 
-/* ================= 20261205h 体验舒适度 + 隐私防窥 + 「今天去哪」 ================= */
+/* ================= 20261205j 体验舒适度 + 隐私防窥 + 「今天去哪」 ================= */
 (function initComfortAndWhere() {
   const paintPriv = () => {
     setBtnVal('btn-hide-banner', '横幅藏正文', hideMsgPreview() ? '开' : '关');
@@ -10494,8 +10704,10 @@ function confirmDeleteAccount() {
 }
 if ($('btn-blocks-contacts')) $('btn-blocks-contacts').onclick = function () { openBlockList(); };
 if ($('btn-devices')) $('btn-devices').onclick = async function () {
+  const gen = accountGeneration, meAcc = ME(); if (!meAcc) return;
   try {
-    const r = await sb.from('user_devices').select('device_id,ua,last_at').eq('account', ME()).order('last_at', { ascending: false }).limit(20);
+    const r = await sb.from('user_devices').select('device_id,ua,last_at').eq('account', meAcc).order('last_at', { ascending: false }).limit(20);
+    if (gen !== accountGeneration) return;
     const rows = (r && r.data) || [];
     const items = rows.map(function (x) {
       return { label: (x.device_id === devId() ? '本机 · ' : '') + String(x.ua || '未知设备').slice(0, 28) + ' · ' + (x.last_at ? fmtTime(x.last_at) : ''), fn: null };

@@ -533,7 +533,7 @@ function resetAccount() {
   ttsStop(); artClose();
   clearTimeout(saveT); clearTimeout(W.fndT); clearTimeout(W.posT); P = null;
   close();
-  W.seq++; W.cur = null; W.shownRead = null; W.view = []; W.trc.clear(); W.frm.clear();
+  W.seq++; W.quiet = false; W.afterQuiet = null; W.cur = null; W.shownRead = null; W.view = []; W.trc.clear(); W.frm.clear();
   W.type = 'web'; W.tbs = ''; W.showFarms = false; W.left = null; W.used = {}; W.keys = null; W.tabs = null;
   if (root) { root.remove(); root = null; }
 }
@@ -915,18 +915,20 @@ function voice(f) {   // 说话搜索
   if (W.rec) { try { W.rec.stop(); } catch (e) { /* 已经停了 */ } return; }
   const inp = f.querySelector('input'); let txt = '', failed = false;
   let r; try { r = new SR(); } catch (e) { B.toast('现在不能用语音，打字搜吧'); return; }
+  const rev = accountRevision;
   W.rec = r; r.lang = 'zh-CN'; r.interimResults = true; r.maxAlternatives = 1;
   f.classList.add('listen'); B.toast('请说话…说完会自动搜');
-  r.onresult = e => { txt = Array.prototype.map.call(e.results, x => x[0] && x[0].transcript || '').join(''); inp.value = txt; f.classList.toggle('has', !!txt); };
+  r.onresult = e => { if (rev !== accountRevision) return; txt = Array.prototype.map.call(e.results, x => x[0] && x[0].transcript || '').join(''); inp.value = txt; f.classList.toggle('has', !!txt); };
   r.onerror = e => {
     failed = true;
+    if (rev !== accountRevision) return;
     const c = e && e.error;
     if (c === 'not-allowed' || c === 'service-not-allowed') B.toast('没有麦克风或语音识别的权限：在手机设置里允许以后再试');
     else if (c === 'no-speech') B.toast('没听到声音，再点一下话筒试试');
     else if (c === 'network') B.toast('语音识别连不上（安卓上它用的是谷歌的服务，国内可能用不了），打字搜吧');
     else if (c !== 'aborted') B.toast('语音识别出错了，打字搜吧');
   };
-  r.onend = () => { W.rec = null; f.classList.remove('listen'); txt = txt.trim(); if (txt && !failed) search(txt, W.type); };
+  r.onend = () => { if (W.rec === r) W.rec = null; f.classList.remove('listen'); if (rev !== accountRevision) return; txt = txt.trim(); if (txt && !failed) search(txt, W.type); };
   try { r.start(); } catch (e) { W.rec = null; f.classList.remove('listen'); B.toast('现在不能用语音，打字搜吧'); }
 }
 function prefetchFrames(c) {   // 结果一出来，先替前 8 个结果问好“能不能放进 App”（一次请求）：点的时候直接打开，不用等
@@ -1095,7 +1097,7 @@ function fakeCard(d) {   // 像仿冒网站：先提醒
     b('fake-real', '去真的' + d.fake.n, true) + b('fake-ok', '仍然打开（小心）', false) + b('web-close', '返回', false) + '</div></div></div>';
 }
 function unwind(toDepth, next) {   // 退回到第 toDepth 层：画面马上换，网页框留下的历史在后面悄悄退；next：退完以后要去的页面
-  const depth = W.stack.length;
+  const depth = W.stack.length, rev = accountRevision;
   if (toDepth >= depth) { if (next) next(); return; }
   let n = 0, timer = 0, ended = false;
   unmountVid(); unmountWeb();
@@ -1104,6 +1106,7 @@ function unwind(toDepth, next) {   // 退回到第 toDepth 层：画面马上换
   const finish = () => {
     if (ended) return; ended = true;
     removeEventListener('popstate', onStep); clearTimeout(timer);
+    if (rev !== accountRevision) return;
     W.quiet = false; if (root) root.classList.remove('gone');
     const later = W.afterQuiet; W.afterQuiet = null;
     if (!W.on) return;
@@ -1111,6 +1114,7 @@ function unwind(toDepth, next) {   // 退回到第 toDepth 层：画面马上换
     if (later && W.on) later();   // 退历史的时候点了别的：现在再打开
   };
   const step = () => {
+    if (rev !== accountRevision) { finish(); return; }
     const ws = history.state && history.state.ws;
     if (!W.on || !ws || ws <= toDepth || n++ >= 60) { finish(); return; }
     try { history.back(); } catch (e) { finish(); return; }
@@ -1409,10 +1413,10 @@ async function qEn(c) {   // 中文搜索词翻成英文再搜：外文资料多
 }
 async function fetchRead(t) {
   const account = accountRevision, d = t.d, at = d.at || '', force = !!d.force; d.loading = true; d.force = false;
-  const c = force ? null : await artGet(d.u, at);
+  const c = await artGet(d.u, at);
   if (account !== accountRevision) return;
-  // 手机里存着的直接用（不联网、不花服务器次数）：收藏的、固定日期的存档、6 小时内看过的
-  if (c && c.art && (isFav(d.u, c.art.arch || at) || (at && at !== 'latest') || Date.now() - c.tm < 6 * 3600000)) {
+  // 手机里存着的直接用（不联网、不花服务器次数）：收藏的、固定日期的存档、6 小时内看过的；强制刷新失败时仍可回退到 c.art
+  if (!force && c && c.art && (isFav(d.u, c.art.arch || at) || (at && at !== 'latest') || Date.now() - c.tm < 6 * 3600000)) {
     d.loading = false; d.dirty = true; d.art = c.art; d.cachedAt = c.tm; d.stale = false; addSeen(d);
     if (top() === t) renderRead(t);
     return;

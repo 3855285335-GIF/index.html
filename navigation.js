@@ -302,7 +302,7 @@
       });
     }
     recoverTimer = setInterval(() => { if (!document.hidden) tryRecover(); }, 30000);
-    addEventListener('online', () => tryRecover());
+    addEventListener('online', () => { tdtDownUntil = 0; tryRecover(); });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) tryRecover(); });
     if (lateSvc) lateSvc.then((g) => {   // 晚到的配置：存起来；这次缺的（卫星图、搜地点的密钥）补上
       if (!g || typeof g !== 'object') return;
@@ -628,7 +628,7 @@
   };
 
   /* ---------- 搜地点 ---------- */
-  let results = [], tdtDown = false, lastSrc = '';
+  let results = [], tdtDownUntil = 0, lastSrc = '';
   function tdtUrl(path, post, type) { return 'https://api.tianditu.gov.cn/' + path + '?postStr=' + encodeURIComponent(JSON.stringify(post)) + (type ? '&type=' + type : '') + '&tk=' + TDT; }
   const lonlat = (s) => { const m = /(-?\d+(?:\.\d+)?)[,\s]+(-?\d+(?:\.\d+)?)/.exec(String(s || '')); return m ? { lon: +m[1], lat: +m[2] } : null; };
   async function tdtSearch(q, nearby, specify) {
@@ -680,8 +680,8 @@
       try { out = await amapSearch(q, nearby, specify); src = '高德'; } catch (e) { err = String(e && e.message || e); }
       if (seq !== searchSeq) return;
     }
-    if (!out.places.length && !(out.cities && out.cities.length) && TDT && !tdtDown) {
-      try { out = await tdtSearch(q, nearby, /^\d+$/.test(String(specify || '')) && src !== '高德' ? specify : undefined); src = '天地图'; } catch (e) { if (e && (e.name === 'TypeError' || e.name === 'AbortError')) tdtDown = true; err = err || String(e && e.message || e); }
+    if (!out.places.length && !(out.cities && out.cities.length) && TDT && Date.now() >= tdtDownUntil) {
+      try { out = await tdtSearch(q, nearby, /^\d+$/.test(String(specify || '')) && src !== '高德' ? specify : undefined); src = '天地图'; } catch (e) { if (e && (e.name === 'TypeError' || e.name === 'AbortError')) tdtDownUntil = Date.now() + 60000; err = err || String(e && e.message || e); }
     }
     if (seq !== searchSeq) return;
     if (!out.places.length && !(out.cities && out.cities.length)) {
@@ -699,7 +699,7 @@
     }
     $('list').onclick = onListClick;
     renderList();
-    if (!results.length) $('list-note').textContent = err ? '搜不到：' + (amDown ? amDown + '；' : '') + (tdtDown ? '天地图问不通，' : '') + '网络不太好，稍后再试' : '没找到，换个说法试试';
+    if (!results.length) $('list-note').textContent = err ? '搜不到：' + (amDown ? amDown + '；' : '') + (Date.now() < tdtDownUntil ? '天地图问不通，' : '') + '网络不太好，稍后再试' : '没找到，换个说法试试';
   }
   function renderList() {
     $('list-note').textContent = results.length ? '共 ' + results.length + ' 个' + (lastSrc ? ' · 来自' + lastSrc : '') : $('list-note').textContent;
@@ -765,12 +765,12 @@
     if (AS && !amDown) {
       try { const r = await amapRegeo(p.lat, p.lon); if (r) { name = r.name; addr = r.addr; } } catch { /* 换下一家 */ }
     }
-    if (!name && !addr && TDT && !tdtDown) {
+    if (!name && !addr && TDT && Date.now() >= tdtDownUntil) {
       try {
         const r = await fetchT(tdtUrl('geocoder', { lon: +p.lon.toFixed(6), lat: +p.lat.toFixed(6), ver: 1 }, 'geocode'), 8000);
         const d = await r.json(); const res = d && d.result;
         if (res) { const ac = res.addressComponent || {}; name = ac.poi || ac.road || ''; addr = res.formatted_address || ''; }
-      } catch (e) { if (e && e.name === 'TypeError') tdtDown = true; }
+      } catch (e) { if (e && e.name === 'TypeError') tdtDownUntil = Date.now() + 60000; }
     }
     if (!name && !addr) {
       try {
@@ -1208,10 +1208,10 @@
     if (!force && Date.now() - lastShare < 5000) return;
     if (Date.now() - me.t > 60000) return;   // 太旧的定位不发
     lastShare = Date.now();
-    const id = trip.id;
+    const id = trip.id, seq = tripSeq;
     try {
       const v = await bridge.rpc('fix', id, { lat: me.lat, lon: me.lon, accuracy: Math.min(100000, Math.max(0, me.acc || 50)), time: Math.round(serverNow() - (Date.now() - me.t)) });
-      if (trip && trip.id === id) setTripQuiet(v);
+      if (seq === tripSeq && !tripBusy && trip && trip.id === id) setTripQuiet(v);
     } catch (e) { if (e && /过期/.test(e.message || '')) return; }
   }
   function setTripQuiet(v) { if (!v) { setTrip(null); return; } trip = v; if (Number.isFinite(v.serverTime)) offset = v.serverTime - Date.now(); drawTrip(); renderTrip(); }
@@ -1283,7 +1283,8 @@
         tips.push('天地图不给图，但别的服务都通。最常见的原因是<b>手机现在的网络出口不在国内</b>：天地图只认国内的网络。换回国内的普通网络，地图会自动换回天地图。网络是国内的还这样，再看天地图密钥的“应用类型”是不是“浏览器端”、“域名白名单”是不是空的。');
         rawUrl = tileUrlOf(sets.street, 15); $('check-show').hidden = !rawUrl;
       } else if (!tdtTile && !(R.backup && R.backup.ok)) tips.push('地图服务都连不上：手机网络可能有问题，换个网络试试。');
-      else if (R.tdtSearch && !R.tdtSearch.ok && !AS) tips.push('天地图的地图正常，但搜地点不让手机直接问，现在用开源地图数据搜（中文地点会少一些）。');
+      else if (R.tdtSearch && R.tdtSearch.ok) { tdtDownUntil = 0; }
+      if (R.tdtSearch && !R.tdtSearch.ok && !AS) tips.push('天地图的地图正常，但搜地点不让手机直接问，现在用开源地图数据搜（中文地点会少一些）。');
     }
     tip.innerHTML = tips.length ? tips.join('<br><br>') : '都正常。';
   }
