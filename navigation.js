@@ -334,7 +334,7 @@
         const w = o.w || 30, h = o.h || 40;
         const mk = L.marker([lat, lon], { icon: L.divIcon({ className: '', html: node, iconSize: [w, h], iconAnchor: o.center ? [w / 2, h / 2] : [w / 2, h - 1] }), interactive: !!o.onClick, zIndexOffset: o.z || 0, keyboard: false });
         if (o.onClick) mk.on('click', o.onClick);
-        if (o.title) mk.bindTooltip(o.title, { direction: 'top', offset: [0, o.center ? -h / 2 : -h + 4] });
+        if (o.title) mk.bindTooltip(esc(o.title), { direction: 'top', permanent: true, offset: [0, o.center ? -h / 2 : -h + 4] });
         mk.addTo(map);
         return { move: (la, lo) => mk.setLatLng([la, lo]), remove: () => map.removeLayer(mk) };
       },
@@ -671,7 +671,10 @@
     const seq = ++searchSeq;
     $('list-title').textContent = nearby ? '附近的' + q : '“' + q + '”';
     $('list-note').textContent = '正在找…'; $('list').innerHTML = '';
-    show('list');
+    selLayer.clear(); resLayer.clear(); results = [];
+    if (viewNow === 'route') clearRoute();
+    if (viewNow === 'route' || viewNow === 'place') { stack.length = 0; stack.push('home'); show('list', false); }
+    else show('list');
     let out = { places: [] }, src = '', err = '';
     if (AS && !amDown) {
       try { out = await amapSearch(q, nearby, specify); src = '高德'; } catch (e) { err = String(e && e.message || e); }

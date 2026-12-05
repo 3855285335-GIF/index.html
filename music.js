@@ -553,6 +553,7 @@ let bhost = null;
 const biliSrc = bv => 'https://player.bilibili.com/player.html?isOutside=true&bvid=' + encodeURIComponent(bv) + '&p=1&autoplay=0&danmaku=0';
 function playBili(list, i) {
   const x = list && list[i]; if (!x) return;
+  M.playSeq++; M.wait = false;
   if (audio && !audio.paused) audio.pause();   // Audius 的歌先停，不叠在一起
   M.bili = { list: list.slice(0, 100), i: Math.min(i, 99), item: x };
   M.biliVid = false;
@@ -577,8 +578,12 @@ function paintBiliRows() { if (!root) return; const c = M.bili && M.bili.item; r
 function placeBili() {   // B 站的播放器一直留在页面里（挪位置会重新加载）：展开画面时盖在框上，默认收起时挪到屏幕外接着放
   if (!bhost) return;
   const slot = M.on && M.bili && M.biliVid && top() && top().v === 'bili' && root && R('slot');
-  if (slot) { const r = slot.getBoundingClientRect(); bhost.style.left = r.left + 'px'; bhost.style.top = r.top + 'px'; bhost.style.width = r.width + 'px'; bhost.style.height = r.height + 'px'; }
-  else { bhost.style.left = '-9999px'; bhost.style.top = '0px'; bhost.style.width = '320px'; bhost.style.height = '180px'; }
+  if (slot) {
+    const r = slot.getBoundingClientRect(), bar = V('bili')?.querySelector('.mu-bar'), barBot = bar ? bar.getBoundingClientRect().bottom : 0;
+    const topClip = barBot > 0 ? Math.max(0, barBot - r.top) : 0;
+    if (barBot > 0 && r.bottom <= barBot) { bhost.style.left = '-9999px'; bhost.style.clipPath = ''; }
+    else { bhost.style.left = r.left + 'px'; bhost.style.top = r.top + 'px'; bhost.style.width = r.width + 'px'; bhost.style.height = r.height + 'px'; bhost.style.clipPath = topClip > 0 ? 'inset(' + topClip + 'px 0 0 0)' : ''; }
+  } else { bhost.style.left = '-9999px'; bhost.style.top = '0px'; bhost.style.width = '320px'; bhost.style.height = '180px'; bhost.style.clipPath = ''; }
 }
 addEventListener('resize', placeBili);
 function renderBiliNow() {
@@ -630,6 +635,7 @@ function startCur(autoplay, keepPos) {   // keepPos：重开 App 后第一次点
   const seq = ++M.playSeq;
   if (!keepPos) M.resumeAt = 0;
   ensureAudio();
+  if (autoplay && M.bili) stopBili();
   try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (e) {}
   revokeBlobUrl();
   M.wait = !!autoplay;
@@ -763,7 +769,7 @@ function paint() {   // 播放 / 暂停按钮、列表里正在放的那首、�
   const playing = audio && !audio.paused;
   if (root) {
     const pp = R('pp'); if (pp) pp.innerHTML = ico(playing ? I.pause : I.play, 32);
-    root.querySelectorAll('.mu-row').forEach(r => { const L = r.dataset.from === 'up' ? M.upList : (listOf(r.dataset.from) || {}).items, it = L && L[+r.dataset.i]; r.classList.toggle('cur', !!(it && cur() && it.id === cur().id)); });
+    root.querySelectorAll('.mu-row[data-from]').forEach(r => { const L = r.dataset.from === 'up' ? M.upList : (listOf(r.dataset.from) || {}).items, it = L && L[+r.dataset.i]; r.classList.toggle('cur', !!(it && cur() && it.id === cur().id)); });
     paintState();
   }
   try { if (navigator.mediaSession) navigator.mediaSession.playbackState = playing ? 'playing' : (cur() ? 'paused' : 'none'); } catch (e) { /* 不支持就算了 */ }
@@ -974,7 +980,7 @@ function resetAccount() {
   if (audio) { try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (e) { /* 没关系 */ } }
   revokeBlobUrl();
   if (localDb) { try { localDb.close(); } catch (e) {} localDb = null; } localDbUid = ''; localDbP = null;
-  M.q = []; M.i = -1; M.order = null; M.nextUp = null; M.lists = {}; M.restored = false; M.genre = ''; M.upList = []; M.resumeAt = 0; M.local = []; M.localLoaded = false;
+  M.q = []; M.i = -1; M.order = null; M.nextUp = null; M.lists = {}; M.restored = false; M.genre = ''; M.upList = []; M.resumeAt = 0; M.local = []; M.localLoaded = false; M.wait = false; M.failRow = 0; M.seeking = false;
   close();
   if (root) { root.remove(); root = null; }   // 页面整个拿掉、下次重建：搜索框、列表里不会留着上一个账号的东西
   if (mini) { mini.remove(); mini = null; }
@@ -984,7 +990,7 @@ function resetAccount() {
 window.ChatterMusic = {
   open: open, onPop: onPop, isOpen: () => M.on, closeNow: close, resetAccount: resetAccount, restore: () => { restore(); },
   toggle: () => { if (M.bili) stopBili(); else toggle(); }, next: () => { if (M.bili) biliStep(1); else step(1); },
-  pause: () => { if (audio && !audio.paused) audio.pause(); stopBili(); },
+  pause: () => { const wasWait = M.wait; M.playSeq++; M.wait = false; if (audio && !audio.paused) audio.pause(); stopBili(); if (wasWait) paint(); },
   stop: stopAudio,   // 来电、打电话、录语音：B 站的没法暂停，只能停掉
   now: () => { if (M.bili) { const x = M.bili.item; return { t: x.t, a: 'B 站 · ' + (x.a || ''), art: x.pic ? x.pic + '@160w_100h_1c.jpg' : '', playing: true, bili: true }; } const t = cur(); return t ? { t: t.t, a: t.a, art: t.s, playing: !!(audio && !audio.paused) } : null; },
   _m: M, _toTrack: toTrack, _au: AU, _play: (list, i) => playAt(list, i), _next: t => playNext(t), _bili: (list, i) => playBili(list, i)
