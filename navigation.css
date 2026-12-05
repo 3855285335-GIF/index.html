@@ -144,4 +144,7 @@ ol#n-list li.cur { font-weight: 700; }
   #side { bottom: 24px; right: 20px; }
   .over { align-items: center; justify-content: center; }
   .over-box { max-width: 480px; border-radius: 20px; }
+  .leaflet-bottom.leaflet-right { bottom: 8px; }
+  #map.amap .amap-copyright { left: 504px !important; bottom: 8px !important; }
+  #map.amap .amap-logo { left: 424px !important; bottom: 8px !important; }
 }

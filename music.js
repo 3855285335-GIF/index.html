@@ -550,13 +550,13 @@ function renderBiliList(t) {
   R('list').innerHTML = srcTabs('bili') + h;
 }
 let bhost = null;
-const biliSrc = bv => 'https://player.bilibili.com/player.html?isOutside=true&bvid=' + encodeURIComponent(bv) + '&p=1&autoplay=0&danmaku=0';
+const biliSrc = bv => 'https://player.bilibili.com/player.html?isOutside=true&bvid=' + encodeURIComponent(bv) + '&p=1&autoplay=1&danmaku=0';
 function playBili(list, i) {
   const x = list && list[i]; if (!x) return;
   M.playSeq++; M.wait = false;
   if (audio && !audio.paused) audio.pause();   // Audius 的歌先停，不叠在一起
   M.bili = { list: list.slice(0, 100), i: Math.min(i, 99), item: x };
-  M.biliVid = false;
+  if (typeof M.biliVid !== 'boolean') M.biliVid = true;
   addRecent(biliToLike(x));
   if (!bhost) { bhost = document.createElement('div'); bhost.id = 'mu-bili'; document.body.appendChild(bhost); }
   bhost.innerHTML = '<iframe referrerpolicy="no-referrer" scrolling="no" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen title="B 站播放器" src="' + esc(biliSrc(x.bv)) + '"></iframe>';
@@ -992,7 +992,7 @@ window.ChatterMusic = {
   toggle: () => { if (M.bili) stopBili(); else toggle(); }, next: () => { if (M.bili) biliStep(1); else step(1); },
   pause: () => { const wasWait = M.wait; M.playSeq++; M.wait = false; if (audio && !audio.paused) audio.pause(); stopBili(); if (wasWait) paint(); },
   stop: stopAudio,   // 来电、打电话、录语音：B 站的没法暂停，只能停掉
-  now: () => { if (M.bili) { const x = M.bili.item; return { t: x.t, a: 'B 站 · ' + (x.a || ''), art: x.pic ? x.pic + '@160w_100h_1c.jpg' : '', playing: true, bili: true }; } const t = cur(); return t ? { t: t.t, a: t.a, art: t.s, playing: !!(audio && !audio.paused) } : null; },
+  now: () => { if (M.bili) { const x = M.bili.item; return { t: x.t, a: 'B 站 · ' + (x.a || ''), art: x.pic ? x.pic + '@160w_160h_1c.jpg' : '', playing: true, bili: true }; } const t = cur(); return t ? { t: t.t, a: t.a, art: t.s, playing: !!(audio && !audio.paused) } : null; },
   _m: M, _toTrack: toTrack, _au: AU, _play: (list, i) => playAt(list, i), _next: t => playNext(t), _bili: (list, i) => playBili(list, i)
 };
 })();

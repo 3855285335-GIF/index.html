@@ -568,7 +568,7 @@
   function renderHome() {
     const r = recentGet();
     $('recent').innerHTML = r.length ? '<div class="v-head"><p class="sec-t">最近去过</p><button class="bare" id="recent-clear">清除</button></div>' + r.map((p, i) => rowHTML(p, i, 'data-recent')).join('') : '<p class="note">搜地点，或者长按地图选一个点。</p>';
-    $('credit-home').innerHTML = '';
+    $('credit-home').innerHTML = '<button type="button" class="bare" data-act="check">地图服务检查</button>';
     renderTrip();
   }
   $('recent').onclick = (e) => {
@@ -743,7 +743,7 @@
     $('p-acts').innerHTML = acts.join('');
     show('place', push);
     V.setView(p.lat, p.lon, Math.max(V.zoom(), p.zoom || 16), true);
-    clearTimeout(panTimer); panTimer = setTimeout(() => { const pt = V.screen(p.lat, p.lon), H = V.size().y, sh = $('sheet').getBoundingClientRect().height; if (pt.y > H - sh - 30) V.panBy(0, pt.y - (H - sh) / 2); }, 60);
+    clearTimeout(panTimer); panTimer = setTimeout(() => { const pt = V.screen(p.lat, p.lon), sz = V.size(); if (window.innerWidth >= 768) { if (pt.x < 424) V.panBy(pt.x - (424 + (sz.x - 424) / 2), 0); } else { const sh = $('sheet').getBoundingClientRect().height; if (pt.y > sz.y - sh - 30) V.panBy(0, pt.y - (sz.y - sh) / 2); } }, 60);
     if (!p.name && !p.temp) reverseName(p);
   }
   $('p-acts').onclick = (e) => {
@@ -1062,7 +1062,7 @@
     if (!me) return;
     const z = zoom || V.zoom();
     const gh = $('guide').getBoundingClientRect().height, sh = $('sheet').getBoundingClientRect().height;
-    V.followAt(me.lat, me.lon, z, (sh - gh) / 2, animate);
+    V.followAt(me.lat, me.lon, z, window.innerWidth >= 768 ? 0 : (sh - gh) / 2, animate);
   }
   async function reroute() {
     if (!nav || nav.rerouting) return;

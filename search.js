@@ -174,6 +174,7 @@ const CSS = `
 .ws-bar{display:flex;align-items:center;gap:6px;padding:10px 12px 8px;padding-top:calc(10px + env(safe-area-inset-top));flex-shrink:0}
 .ws-ib{width:44px;height:44px;border-radius:14px;padding:0;background:transparent;color:var(--ink);display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .ws-field{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:46px;padding:0 6px 0 14px;background:var(--surface);border-radius:16px;box-shadow:var(--shadow);margin:0}
+@media (max-width:380px){.ws-bar{padding:calc(8px + env(safe-area-inset-top)) 6px 8px;gap:2px}.ws-ib{width:38px}.ws-field{gap:6px;padding:0 4px 0 10px}}
 .ws-field>svg{color:var(--accent);flex-shrink:0}
 .ws-field input{flex:1;min-width:0;border:0;padding:0;height:44px;background:transparent;box-shadow:none;border-radius:0;font-size:16px;color:var(--ink)}
 .ws-field input:focus,.ws-field input:focus-visible{box-shadow:none;border:0;outline:none!important}
@@ -230,7 +231,7 @@ const CSS = `
 .ws-tabs{display:flex;gap:2px;padding:0 12px;border-bottom:1px solid var(--line);flex-shrink:0;overflow-x:auto;scrollbar-width:none}
 .ws-tabs::-webkit-scrollbar{display:none}
 .ws-tab{height:42px;padding:0 10px;font-size:15px;color:var(--muted);background:transparent;border-radius:0;flex-shrink:0}
-.ws-srcb{margin-left:auto;align-self:center;height:30px;padding:0 6px 0 10px;border-radius:15px;background:var(--surface2);color:var(--muted);font-size:12.5px;display:flex;align-items:center;gap:2px;flex-shrink:0;white-space:nowrap}
+.ws-srcb{margin-left:auto;align-self:center;height:30px;padding:0 6px 0 10px;border-radius:15px;background:var(--surface2);color:var(--muted);font-size:12.5px;display:flex;align-items:center;gap:2px;flex-shrink:0;white-space:nowrap;position:sticky;right:0;box-shadow:-8px 0 8px var(--bg)}
 .ws-tab.on{color:var(--accent);font-weight:700;box-shadow:inset 0 -3px 0 var(--accent)}
 .ws-list{padding:6px 12px calc(28px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
 .ws-r{padding:14px 12px 14px 16px;display:flex;flex-direction:column;gap:5px;cursor:pointer;position:relative}
