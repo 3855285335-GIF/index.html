@@ -78,9 +78,27 @@ const uuid = () => (window.crypto && crypto.randomUUID && window.isSecureContext
 const pad2 = n => String(n).padStart(2, '0');
 const fmtDur = s => pad2(Math.floor(s / 60)) + ':' + pad2(s % 60);
 const isTemp = id => S.out.has(id);
+let lsWarnAt = 0;
 const LS = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { try { const idx = JSON.parse(localStorage.getItem('ch2midx:' + (S.uid || '')) || '[]'); idx.slice(0, 6).forEach(function (cc) { localStorage.removeItem('ch2m:' + (S.uid || '') + ':' + cc); }); localStorage.setItem(k, JSON.stringify(v)); } catch (x) {} } },
+  set(k, v, silent) {
+    const raw = JSON.stringify(v);
+    try { localStorage.setItem(k, raw); return true; }
+    catch (e) {
+      try {
+        const idx = JSON.parse(localStorage.getItem('ch2midx:' + (S.uid || '')) || '[]');
+        idx.slice(0, 8).forEach(function (cc) { localStorage.removeItem('ch2m:' + (S.uid || '') + ':' + cc); });
+        localStorage.setItem(k, raw);
+        return true;
+      } catch (x) {
+        if (!silent && /^ch2(?:outq|dr|mfav|del|pvh):/.test(String(k || '')) && typeof toast === 'function' && now() - lsWarnAt > 8000) {
+          lsWarnAt = now();
+          toast('本机存储空间不足，部分本地数据未能保存，请清理缓存或释放空间');
+        }
+        return false;
+      }
+    }
+  },
   del(k) { try { localStorage.removeItem(k); } catch (e) {} }
 };
 function fmtTime(t) {
@@ -245,9 +263,24 @@ const peerReadOf = conv => (S.peerRead && S.peerRead[conv]) || 0;
 function loadPeerRead() { S.peerRead = LS.get('ch2rd:' + (S.uid || ''), {}) || {}; }
 function isRead(m) { return m.from_acc === ME() && !m._st && m.type !== 'call' && m.type !== 'recalled' && !isGroupKey(m.conv) && peerReadOf(m.conv) >= Date.parse(m.created_at); }
 const PREV = { image: '[图片]', voice: '[语音]', call: '[通话]', recalled: '[已撤回]', sticker: '[表情]', video: '[视频]' };
-const GL_RE_FULL = /(?:https?:\/\/)?[A-Za-z0-9._~:/?@!$&'()*+,;=%-]{0,256}#g=[0-9a-f-]{36}[A-Za-z0-9._~:/?@!$&'()*+,;=%-]*/ig;
-const GL_RE_PART = /(?:https?:\/\/)?[A-Za-z0-9._~:/?@!$&'()*+,;=%-]{0,256}#g=[0-9a-f-]{4,36}[A-Za-z0-9._~:/?@!$&'()*+,;=%-]*/ig;
-function maskGroupLinks(s, rep, partial) { if (typeof s !== 'string' || (s.indexOf('#g=') < 0 && s.indexOf('#G=') < 0)) return s; return s.replace(partial ? GL_RE_PART : GL_RE_FULL, rep); }
+const GL_UUID_RE = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const GL_PRE_RE = '(?:https?:\\/\\/[A-Za-z0-9._~:\\/?@!$&*+;=%-]{1,256}|\\.?\\/[A-Za-z0-9._~\\/-]{0,128})?';
+const GL_RE_FULL = new RegExp(GL_PRE_RE + '#g=' + GL_UUID_RE + '(?:&k=[0-9a-f]{18})?', 'ig');
+const GL_RE_PART = new RegExp(GL_PRE_RE + '#g=(?:' + GL_UUID_RE + '(?:&k=[0-9a-f]{0,18})?|(?:[0-9a-f]{1,8}(?:-[0-9a-f]{0,4}){0,3}(?:-[0-9a-f]{0,12})?)?(?=$|\\s))', 'ig');
+function maskGroupLinks(s, rep, partial) {
+  if (typeof s !== 'string') return s;
+  if (s.indexOf('#g=') >= 0 || s.indexOf('#G=') >= 0) return s.replace(partial ? GL_RE_PART : GL_RE_FULL, rep);
+  if (partial && typeof location !== 'undefined' && location.origin) {
+    const origin = location.origin + '/';
+    const i = s.indexOf(origin);
+    if (i >= 0) {
+      const rest = s.slice(i + origin.length);
+      if (/^(?:index\.html\/?)?(?:#g?)?$/i.test(rest) && (rest.includes('#') || s.length >= 48)) return s.slice(0, i) + rep;
+      if (s.length >= 48 && 'index.html/#g='.startsWith(rest.toLowerCase())) return s.slice(0, i) + rep;
+    }
+  }
+  return s;
+}
 const previewOf = m => { if (isCtrlMsg(m)) return ''; if (m.type === 'text') { const mu = parseMusicMsg(m.body); if (mu) return '[音乐] ' + mu.t; const pl = parsePollMsg(m.body); if (pl) return '[投票] ' + pl.q; const lc = parseLocMsg(m.body); if (lc) return '[位置] ' + lc.name; return maskGroupLinks(parseQ(m.body).text, '[群链接]', false); } return m.type === 'file' ? '[文件] ' + cpSlice((parseFile(m.body) || {}).n || '', 60) : PREV[m.type] || '[消息]'; };
 
 const LOG = [];
@@ -1933,7 +1966,7 @@ function pickMention(acc, name) {
 function chatGrow() {
   const i = $('chat-input'); if (!i) return;
   i.style.height = 'auto';
-  i.style.height = Math.min(132, Math.max(44, i.scrollHeight)) + 'px';
+  const minH = parseFloat(getComputedStyle(i).minHeight) || 44; i.style.height = Math.min(132, Math.max(minH, i.scrollHeight)) + 'px';
   if (document.activeElement === i) i.scrollTop = i.scrollHeight;   // 打字时始终看见刚输入的那行
 }
 function sendText() {
@@ -2426,7 +2459,8 @@ function savePendingFile(m) {
     await idbSet(key, { bytes, poster });
     m._fileSaved = true;
   })().catch(() => {
-    if (uid === S.uid && S.out.get(m.id) === m) toast('这台设备无法保存待发附件。请保持页面打开，直到发送成功。');
+    m._fileSaveFailed = true;
+    if (uid === S.uid && S.out.get(m.id) === m) toast('这台设备无法保存待发附件（存储受限或空间不足）。请保持页面打开，直到发送成功。');
   });
 }
 async function restorePendingFile(m, uid) {
@@ -2459,8 +2493,13 @@ function saveOutQueue() {
       if (m._fatal) row._fatal = true;
       arr.push(row);
     });
-    LS.set(outKey(), arr);
-  } catch (e) {}
+    const ok = LS.set(outKey(), arr, true);
+    if (!ok && arr.length && typeof toast === 'function' && now() - lsWarnAt > 8000) {
+      lsWarnAt = now();
+      toast('待发送消息队列写入本机失败（存储空间不足），请保持页面打开直到发送完成');
+    }
+    return ok;
+  } catch (e) { return false; }
 }
 function loadOutQueue() {
   try {
@@ -2490,7 +2529,7 @@ function retryFailed(immediate) {
 /* ---- 撤回 ---- */
 let menuId = null;
 let menuOpenAt = 0;
-/* ================= 20261205l 消息收藏夹 + 输入栏快捷加号 ================= */
+/* ================= 20261205u 消息收藏夹 + 输入栏快捷加号 ================= */
 function msgFavKey() { return 'ch2mfav:' + (S.uid || 'guest'); }
 function getMsgFavs() { try { const a = LS.get(msgFavKey(), []); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
 function isMsgFav(id) { return !!id && getMsgFavs().some(x => x && x.id === id); }
@@ -4365,7 +4404,7 @@ function startTimers() {
     if (S.conv && !isGroupKey(S.conv) && n % 5 === 0) fetchPeerRead(S.conv);
   }, 3000);
 }
-function teardown() {
+function teardown(opts) {
   try { const pv = $('priv-veil'); if (pv) pv.classList.remove('on'); } catch (e) {}
   closeNavigation(false);
   navTrips.clear(); navEnds.clear();
@@ -4421,7 +4460,8 @@ function teardown() {
   try { const _mb = $('msg-banner'); if (_mb) { _mb.classList.remove('on'); _mb.textContent = ''; _mb.onclick = null; } } catch (e) {}
   S.gInvites = []; S._polls = new Map(); S._reacts = new Map();
   msgCacheClear();
-  return Promise.all([imageCleanup, outgoingUid && idbClear(outgoingUid, true)]);
+  const purgePending = !!(opts && opts.purgePending);
+  return Promise.all([imageCleanup, outgoingUid && idbClear(outgoingUid, purgePending)]);
 }
 
 /* ================= 登录 / 启动 ================= */
@@ -4578,7 +4618,9 @@ function raiseSheet(sheetId, backdropId) {
   if (b) b.style.zIndex = z;
   if (s) s.style.zIndex = z + 1;
 }
+let formSeq = 0, formPending = 0;
 function openForm(title, fields, onOk, okText, opts) {
+  const mySeq = ++formSeq;
   raiseSheet('form-sheet', 'form-backdrop');
   $('fs-title').textContent = title; $('fs-msg').textContent = '';
   $('fs-fields').innerHTML = fields.map((f, i) => (f.label ? '<label class="fs-hint" for="fsf' + i + '" style="margin-top:0;margin-bottom:4px;display:block">' + esc(f.label) + '</label>' : '') + (f.multiline ? '<textarea id="fsf' + i + '" rows="4" style="width:100%;resize:vertical" maxlength="' + (f.max || 60) + '" placeholder="' + esc(f.ph || '') + '"' + (f.readonly ? ' readonly' : '') + '></textarea>' : '<input id="fsf' + i + '" class="' + (f.mono ? 'fs-mono' : '') + '" type="' + (f.type || 'text') + '" placeholder="' + esc(f.ph || '') + '" value="' + esc(f.val || '') + '" maxlength="' + (f.max || 60) + '" autocomplete="' + esc(f.ac || 'off') + '" autocapitalize="none"' + (f.readonly ? ' readonly' : '') + '>' + (f.hint ? '<div class="fs-hint">' + esc(f.hint) + '</div>' : ''))).join('') + ((opts && opts.after) || '');
@@ -4588,14 +4630,28 @@ function openForm(title, fields, onOk, okText, opts) {
   if ($('fs-cancel')) $('fs-cancel').style.display = (opts && opts.hideCancel) ? 'none' : '';
   if (opts && opts.mount) { try { opts.mount(); } catch (e) { logErr('formMount', e); } }
   fsOk = async () => {
-    const vals = fields.map((f, i) => $('fsf' + i).value); $('fs-ok').disabled = true;
-    try { const err = await onOk(vals); if (err) { $('fs-msg').textContent = err; $('fs-ok').disabled = false; return; } closeForm(); }
-    catch (e) { logErr('form', e); $('fs-msg').textContent = '失败：' + ((e && e.message) || e); $('fs-ok').disabled = false; }
+    if (mySeq !== formSeq || $('fs-ok').disabled) return;
+    const vals = fields.map((f, i) => $('fsf' + i).value);
+    $('fs-ok').disabled = true;
+    formPending++;
+    try {
+      const err = await onOk(vals);
+      if (mySeq !== formSeq) return;
+      if (err) { $('fs-msg').textContent = err; $('fs-ok').disabled = false; return; }
+      closeForm();
+    } catch (e) {
+      logErr('form', e);
+      if (mySeq !== formSeq) return;
+      $('fs-msg').textContent = '失败：' + ((e && e.message) || e);
+      $('fs-ok').disabled = false;
+    } finally {
+      formPending = Math.max(0, formPending - 1);
+    }
   };
   $('form-backdrop').classList.add('active'); $('form-sheet').classList.add('active');
-  if (!(opts && opts.noFocus)) setTimeout(() => { const f = $('fsf0'); if (f && !f.readOnly) f.focus(); }, 60);
+  if (!(opts && opts.noFocus)) setTimeout(() => { if (mySeq !== formSeq) return; const f = $('fsf0'); if (f && !f.readOnly) f.focus(); }, 60);
 }
-function closeForm() { $('form-backdrop').classList.remove('active'); $('form-sheet').classList.remove('active'); $('form-sheet').dataset.locked = ''; if ($('fs-cancel')) $('fs-cancel').style.display = ''; fsOk = null; }
+function closeForm() { formSeq++; $('form-backdrop').classList.remove('active'); $('form-sheet').classList.remove('active'); $('form-sheet').dataset.locked = ''; if ($('fs-cancel')) $('fs-cancel').style.display = ''; if ($('fs-ok')) $('fs-ok').disabled = false; fsOk = null; }
 function openActs(title, items) {
   raiseSheet('act-sheet', 'act-backdrop');
   actItems = items; $('as-title').textContent = title;
@@ -4640,7 +4696,7 @@ function editPass() {
     const v = await sb.auth.signInWithPassword({ email, password: o });
     if (v.error) return /rate|too many/i.test(v.error.message || '') ? '尝试次数太多，请稍后再试' : '当前密码不对';
     const r = await sb.auth.updateUser({ password: n });
-    if (r.error) return '修改失败：' + r.error.message;
+    if (r.error) return authErrText(r.error, '修改密码');
     toast('密码已修改'); return null;
   }, '修改');
 }
@@ -6056,6 +6112,14 @@ async function postMoment() {
   if (hidden && S.v9 === false) { toast('“不给谁看”要先运行 11-19 的数据库更新（朋友圈权限），这条还没发'); return; }
   const current = () => momentComposeGeneration === compose && ME() === actor;
   const btn = $('moment-post'); if (btn.disabled) return; btn.disabled = true;
+  criticalAsyncCount++;
+  const uploadedPaths = [];
+  let inserted = false;
+  const cleanupOrphans = () => {
+    if (inserted || !uploadedPaths.length || !sb) return;
+    const batch = uploadedPaths.splice(0);
+    try { sb.storage.from('chat-media').remove(batch).catch(function () {}); } catch (e) {}
+  };
   toast('正在发表…');
   try {
     const urls = [];
@@ -6065,12 +6129,13 @@ async function postMoment() {
       if (!current()) return;
       const path = actor + '/moment_' + now() + '_' + i + '.jpg';
       let _tok = false;
-      try { const tb = await makeThumb(blob); if (tb && current()) { const ut = await sb.storage.from('chat-media').upload(path + '.t', tb, { contentType: 'image/jpeg', cacheControl: '31536000' }); _tok = !ut.error; } } catch (e) { logErr('momentThumb', e); }
+      try { const tb = await makeThumb(blob); if (tb && current()) { const ut = await sb.storage.from('chat-media').upload(path + '.t', tb, { contentType: 'image/jpeg', cacheControl: '31536000' }); _tok = !ut.error; if (_tok) uploadedPaths.push(path + '.t'); } } catch (e) { logErr('momentThumb', e); }
       let _iw = 0, _ih = 0;
       try { const _bm = await createImageBitmap(blob); _iw = _bm.width; _ih = _bm.height; if (_bm.close) _bm.close(); } catch (e) {}
       if (!current()) return;
       const up = await sb.storage.from('chat-media').upload(path, blob, { contentType: uploadContentType(blob.type || 'image/jpeg'), cacheControl: '31536000' });
       if (up.error) throw up.error;
+      uploadedPaths.push(path);
       const _fr = [(_iw && _ih) ? 'w=' + _iw + '&h=' + _ih : '', _tok ? 't=1' : ''].filter(Boolean).join('&');
       urls.push(canon(sb.storage.from('chat-media').getPublicUrl(path).data.publicUrl) + (_fr ? '#' + _fr : ''));
     }
@@ -6082,24 +6147,26 @@ async function postMoment() {
       const path = actor + '/moment_v_' + now() + (mx ? '.' + mx[1].toLowerCase() : '.mp4');
       const upv = await sb.storage.from('chat-media').upload(path, video, { contentType: uploadContentType(video.type || 'video/mp4'), cacheControl: '31536000' });
       if (upv.error) throw upv.error;
+      uploadedPaths.push(path);
       videoUrl = canon(sb.storage.from('chat-media').getPublicUrl(path).data.publicUrl);
     }
     if (!current()) return;
     const row = { author_acc: actor, body, images: urls, visibility: privatePost ? 'private' : 'friends', visible_to: visible, video: videoUrl || null, cover: cover || null };
     if (hidden) row.hidden_from = hidden;   // 数据库会把名单挪进只有作者能读的表里
     const { data, error } = await sb.from('moments').insert(row).select('id,author_acc,body,images,visibility,created_at,visible_to,video,cover').single();
-    if (!current()) return;
     if (error) {
       if (hidden && /hidden_from/.test(error.message || '')) { S.v9 = false; throw new Error('“不给谁看”要先运行 11-19 的数据库更新（朋友圈权限），这条没发出去'); }
       throw error;
     }
+    inserted = true;
+    if (!current()) return;
     closeMomentCompose(); toast('已发表');
     if (data) {
       if (visible || hidden) MO.aud[data.id] = { only: visible, hide: hidden };
       MO.list.unshift(data); MO.likes[data.id] = []; MO.comments[data.id] = []; renderMoments();
     }
   } catch (e) { if (!current()) return; logErr('momentPost', e); toast('发表失败：' + ((e && e.message) || '请重试')); }
-  finally { if (current()) btn.disabled = false; }
+  finally { cleanupOrphans(); criticalAsyncCount = Math.max(0, criticalAsyncCount - 1); if (current()) btn.disabled = false; }
 }
 const pendingMomentLikes = new Map();
 async function toggleMomentLike(id) {
@@ -7386,22 +7453,29 @@ function onConvChange(row) {
     if (pinChanged) syncPins();
   } catch (e) {}
 }
-function clearAccountStorage(uid) {
+const USER_DATA_PREFIX_RE = /^ch2(?:outq:|dr:|del:|pvh:|eds:|rd:|mfav:|muLike:|mute:|muteOk:|whereFav:|ws:)/;
+const DEVICE_PREF_RE = /^ch2(?:theme|font|vs|sfx|imgq|lib4:|lastV|ice|updTry|dev|imgSession|imgDrop:)/;
+function clearAccountStorage(uid, opts) {
+  const purged = !!(opts && opts.purged);
   try {
     ['ch2bubble', 'ch2bubbleAt', 'ch2bubbleCustom', 'ch2kickAt', 'ch2loginAt', 'ch2night', 'ch2hideBanner', 'ch2privBlur'].forEach(k => localStorage.removeItem(k));
     Object.keys(localStorage).forEach(k => {
-      if (k === 'ch2imgSession' || k === 'ch2updTry' || k.startsWith('ch2imgDrop:') || k.startsWith('ch2muLike:') || k.startsWith('ch2mfav:') || k.startsWith('ch2mute:') || k.startsWith('ch2muteOk:') || /^ch2ws(?:Hist|Seen|Pos)?:/.test(k)) return;
+      if (DEVICE_PREF_RE.test(k)) return;
+      if (!purged && (USER_DATA_PREFIX_RE.test(k) || /^ch2ws(?:Hist|Seen|Pos)?:/.test(k))) return;
       if (uid && (k === 'ch2:' + uid || k.endsWith(':' + uid) || k.includes(':' + uid + ':'))) { localStorage.removeItem(k); return; }
-      if (!uid && k.startsWith('ch2') && !/^ch2(?:theme|font|lib4:|lastV|imgq|ice|dev)/.test(k)) localStorage.removeItem(k);
+      if (!uid && k.startsWith('ch2') && !USER_DATA_PREFIX_RE.test(k)) localStorage.removeItem(k);
     });
   } catch (e) {}
   try { window.__chatterPaintPriv && window.__chatterPaintPriv(); window.__chatterPaintNight && window.__chatterPaintNight(); window.__bubApply && window.__bubApply('violet', 'reset'); } catch (e) {}
 }
 let logoutPending = false;
 // 搜索模块可能尚未加载。退出时也要按原账号清理旧版留下的离线文章。
-function forgetBrowserData(uid) {
+function forgetBrowserData(uid, opts) {
   if (!uid) return Promise.resolve();
-  for (const key of ['ch2ws', 'ch2wsHist', 'ch2wsSeen', 'ch2wsPos', 'ch2wsFrm', 'ch2wsTabs', 'ch2muNow', 'ch2muRecent', 'ch2navRecent', 'ch2navView']) LS.del(key + ':' + uid);
+  const purged = !!(opts && opts.purged);
+  // 正常退出保留搜索收藏/规则(ch2ws:)；仅注销账号时连同收藏一并清理
+  const keys = (purged ? ['ch2ws'] : []).concat(['ch2wsHist', 'ch2wsSeen', 'ch2wsPos', 'ch2wsFrm', 'ch2wsTabs', 'ch2muNow', 'ch2muRecent', 'ch2navRecent', 'ch2navView']);
+  for (const key of keys) LS.del(key + ':' + uid);
   if (!window.indexedDB) return Promise.resolve();
   return new Promise(resolve => {
     const req = indexedDB.open('chatter-ws');
@@ -7419,21 +7493,24 @@ function forgetBrowserData(uid) {
 }
 async function logout(opts) {
   const purged = !!(opts && opts.purged);
-  try { LS.del('ch2whereFav:guest'); if (S.uid) LS.del('ch2whereFav:' + S.uid); } catch (e) {}
-  const purgeUid = purged ? S.uid : '';
-  if (purged && S.uid) { try { LS.del('ch2muLike:' + S.uid); LS.del('ch2mfav:' + S.uid); LS.del('ch2mute:' + S.uid); LS.del('ch2muteOk:' + S.uid); LS.del('ch2onboard:' + S.uid); sessionStorage.setItem('ch2deleted', '1'); } catch (e) {} }
+  const curUid = S.uid || '';
+  const purgeUid = purged ? curUid : '';
+  if (purged && curUid) {
+    try {
+      ['ch2outq:', 'ch2dr:', 'ch2del:', 'ch2pvh:', 'ch2eds:', 'ch2rd:', 'ch2mfav:', 'ch2muLike:', 'ch2mute:', 'ch2muteOk:', 'ch2whereFav:', 'ch2onboard:', 'ch2ws:'].forEach(p => LS.del(p + curUid));
+      LS.del('ch2whereFav:guest');
+      sessionStorage.setItem('ch2deleted', '1');
+    } catch (e) {}
+  }
   if (logoutPending) return;
   logoutPending = true;
   const generation = accountGeneration;
   try { await pushLogout(); } catch (e) {}
   if (generation !== accountGeneration) { logoutPending = false; return; }
-  const cleanup = forgetBrowserData(S.uid);
-  const messageCleanup = teardown();
+  const cleanup = forgetBrowserData(curUid, { purged });
+  const messageCleanup = teardown({ purgePending: purged });
   showAuth();
-  try { Object.keys(localStorage).forEach(k => {
-    if (k === 'ch2imgSession' || k.startsWith('ch2imgDrop:') || /^ch2ws(?:Hist|Seen|Pos)?:/.test(k)) return; // 本账号已单独清理
-    if (k.startsWith('ch2') && !/^ch2(?:theme|font|lib4:|lastV|imgq|ice|updTry|muLike:|mfav:|mute:|muteOk:|dev)/.test(k)) localStorage.removeItem(k);
-  }); } catch (e) {}
+  clearAccountStorage(curUid, { purged });
   try { window.__chatterPaintPriv && window.__chatterPaintPriv(); window.__chatterPaintNight && window.__chatterPaintNight(); window.__bubApply && window.__bubApply('violet', 'reset'); } catch (e) {}
   // GoTrue may leave a local token after a network failure during sign-out.
   const afterTeardown = accountGeneration;
@@ -8082,12 +8159,25 @@ const pushSt = () => LS.get(pushKey(), null) || {};
 const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isAndroid = () => /Android/i.test(navigator.userAgent || '');
 const standalone = () => navigator.standalone === true || !!(window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+const isAndroidApk = () => {
+  if (!isAndroid()) return false;
+  if (!!window.Capacitor || !!window.Android || !!window.ChatterAndroid) return true;
+  const ua = navigator.userAgent || '';
+  if (/MicroMessenger|QQ\/|Weibo|DingTalk|AlipayClient|Lark|Feishu|FBAN|FBAV|Instagram|Line\//i.test(ua)) return false;
+  return /;\s*wv\)|\bwv\b/i.test(ua);
+};
+const isAndroidPwa = () => isAndroid() && standalone() && !isAndroidApk();
+const isAndroidApp = () => isAndroidApk();
 const notePerm = () => (window.Notification && Notification.permission) || 'default';
 const pushOn = () => !!pushSt().on && notePerm() === 'granted' && S.v8 !== false;
 function pushWhy() {   // 这台手机 / 浏览器能不能开通知：能就返回空字符串
   if (!window.isSecureContext) return '通知需要 https 地址';
   if (isIOS() && !standalone()) return IOS_NEED;
-  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !window.Notification) return isIOS() ? '这台 iPhone 的系统太旧：要 iOS 16.4 以上才能收通知' : '这个浏览器不支持通知（微信、QQ 里打开的不行，请用 Chrome、Edge 或手机自带的浏览器）';
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !window.Notification) {
+    if (isIOS()) return '这台 iPhone 的系统太旧：要 iOS 16.4 以上才能收通知';
+    if (isAndroidApp()) return '当前安卓安装包内置精简网页内核，暂不支持网页系统推送；如需消息推送，请用 Chrome 或 Edge 打开网址并添加到主屏幕';
+    return '这个浏览器不支持通知（微信、QQ 里打开的不行，请用 Chrome、Edge 或手机自带的浏览器）';
+  }
   return '';
 }
 function u8(b64) {
@@ -8691,8 +8781,15 @@ function bindSW() {
   if (/^#(c=|call=|req$|inv$|g=)/.test(h)) { linkWait = h; try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {} }
   if (!('serviceWorker' in navigator)) return;
   try {
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      try { if (APP_V && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({ t: 'client-version', v: APP_V }); } catch (e) {}
+    });
     navigator.serviceWorker.addEventListener('message', e => {
       const d = e.data || {};
+      if (d.t === 'who-version' && e.ports && e.ports[0]) {
+        try { e.ports[0].postMessage({ v: APP_V || '' }); e.ports[0].close(); } catch (x) {}
+        return;
+      }
       if (d.t === 'image-cache' && e.ports[0] && e.source === navigator.serviceWorker.controller) {
         const port = e.ports[0];
         imageCacheForRequest(d.at).then(name => { port.postMessage(name); port.close(); });
@@ -8769,8 +8866,15 @@ function authErrText(err, what) {   // 把网络/服务器错误翻成中文，�
   const m = String((err && (err.message || err.error_description || err.msg)) || err || '');
   const st = err && err.status;
   if (isNetErr(err)) return NET_MSG + '（' + what + '这一步没连上）';
-  if (st === 429 || /rate limit|too many/i.test(m)) return '' + what + '太频繁：同一个网络几分钟内试了太多次，请过几分钟再试，或换个网络';
-  if (/invalid login credentials|invalid_credentials|invalid grant/i.test(m)) return '账号或密码不对';
+  if (st === 429 || /rate[_ ]limit|too many|only request this after/i.test(m)) return '' + what + '太频繁：同一个网络几分钟内试了太多次，请过几分钟再试，或换个网络';
+  if (st === 502 || st === 503 || st === 504 || /gateway|timeout|timed out/i.test(m)) return '服务器暂时繁忙，请稍后再试';
+  if (/invalid login credentials|invalid_credentials|invalid grant|invalid email or password/i.test(m)) return '账号或密码不对';
+  if (/user not found|user_not_found/i.test(m)) return '账号不存在';
+  if (/user is banned|user_banned/i.test(m)) return '该账号已被限制使用，请联系管理员';
+  if (/signups? not allowed|signup_disabled/i.test(m)) return '当前暂停新账号注册，请联系管理员';
+  if (/email.*invalid|email_address_invalid/i.test(m)) return '账号格式不正确，请只用字母、数字、下划线或短横线';
+  if (/same_password|different from the old password/i.test(m)) return '新密码不能和当前密码相同';
+  if (/auth session missing|refresh token|jwt expired/i.test(m)) return '登录状态已失效，请退出后重新登录';
   if (/email not confirmed/i.test(m)) return '账号尚未确认，请联系管理员';
   if (/already|registered|exists/i.test(m)) return '账号已存在';
   if (/database error/i.test(m)) return '服务器' + what + '时出错（数据库），请把这句截图发给管理员';
@@ -9094,7 +9198,7 @@ function _whereFetchMore(cat) {
   return p;
 }
 
-/* ================= 20261205l 聊天媒体与文件相册 + 轻量投票 ================= */
+/* ================= 20261205u 聊天媒体与文件相册 + 轻量投票 ================= */
 let cmState = { conv: '', tab: 'image', items: [], cursor: null, hasMore: false, loading: false, gen: 0 };
 let cmVideoMsg = null;
 function closeCmVideo() {
@@ -9465,7 +9569,7 @@ function bindUI() {
   /* 聊天窗口 */
   $('chat-back').onclick = backFromChat;
   // 仅在已安装的独立窗口且确实存在旧页面时保护根页面。浏览器自己的“返回”仍可离开站点。
-  const needGuard = isStandaloneApp() ? history.length > 1 : !document.referrer;
+  const needGuard = isStandaloneApp() ? true : !document.referrer;
   function armGuard() { try { history.pushState({ app: 1 }, '', location.href); } catch (e) {} }
   if (needGuard && !(history.state && (history.state.app || history.state.chat))) armGuard();
   // WebKit 能交给网页处理的左侧手势只在聊天层消费。地图、弹层和浏览器保留自己的手势。
@@ -10381,7 +10485,7 @@ try {
   }
 } catch (e) {}
 
-/* ================= 20261205l 体验舒适度 + 隐私防窥 + 「今天去哪」 ================= */
+/* ================= 20261205u 体验舒适度 + 隐私防窥 + 「今天去哪」 ================= */
 (function initComfortAndWhere() {
   const paintPriv = () => {
     setBtnVal('btn-hide-banner', '横幅藏正文', hideMsgPreview() ? '开' : '关');
@@ -10423,9 +10527,10 @@ try {
     if ($('btn-priv-lock')) $('btn-priv-lock').onclick = () => setVeil(true, true);
     const dlBtn = $('btn-dl-android');
     if (dlBtn) {
-      if (isIOS()) dlBtn.style.display = 'none';
+      if (isIOS() || isAndroidApk() || isAndroidPwa()) dlBtn.style.display = 'none';
       dlBtn.onclick = () => {
         if (isIOS()) { toast('该安装包仅支持安卓手机，苹果手机请点下方添加到桌面'); return; }
+        if (isAndroidApk() || isAndroidPwa()) { toast('当前已在桌面应用内使用'); return; }
         window.open('https://github.com/3855285335-GIF/index.html/releases/latest/download/Chatter.apk', '_blank', 'noopener');
       };
     }
@@ -10463,9 +10568,11 @@ try {
       }
     };
     if ($('btn-priv-blur')) $('btn-priv-blur').onclick = () => {
-      if (isIOS()) { LS.set('ch2privBlur', false); paintPriv(); toast('苹果网页版受系统限制不支持自动检测切后台，防偷看请点顶栏锁头一键遮罩'); return; }
+      if (isIOS()) { LS.set('ch2privBlur', false); setVeil(false, true); paintPriv(); toast('苹果网页版受系统限制不支持自动检测切后台，防偷看请点顶栏锁头一键遮罩'); return; }
       const on = !LS.get('ch2privBlur', false);
-      LS.set('ch2privBlur', on); paintPriv();
+      LS.set('ch2privBlur', on);
+      if (!on) setVeil(false, true);
+      paintPriv();
       toast(on ? '已开启：离开界面自动毛玻璃遮罩，切回自动解锁' : '已关闭离开自动毛玻璃');
     };
   };
@@ -10673,6 +10780,7 @@ function openForgotPassword() {
     } catch (e) { return '重设失败：' + (e.message || e); }
   });
 }
+let criticalAsyncCount = 0;
 async function generateRecoveryCode() {
   openActs('生成新的 8 位恢复码后，旧恢复码将立即失效，且新恢复码只显示这一次。继续吗？', [
     {
@@ -10680,6 +10788,7 @@ async function generateRecoveryCode() {
       fn: async function () {
         toast('正在生成恢复码…');
         const gen = accountGeneration;
+        criticalAsyncCount++;
         try {
           const j = await callAccountFn({ op: 'gen_recovery' }, true);
           if (gen !== accountGeneration) return;
@@ -10695,6 +10804,7 @@ async function generateRecoveryCode() {
             mount: () => { const b = $('fs-copy-rec'); if (b) b.onclick = () => copyText(code); }
           });
         } catch (e) { toast('生成失败：' + (e.message || e)); }
+        finally { criticalAsyncCount = Math.max(0, criticalAsyncCount - 1); }
       }
     },
     { label: '取消', fn: null }
@@ -10786,7 +10896,12 @@ $('btn-copylog').onclick = () => copyText($('diag').textContent + '\n\n' + LOG.j
   nb.addEventListener('touchmove', e => { if (nbY != null && e.touches[0].clientY - nbY < -18) { nbY = null; hideNBar(); } }, { passive: true });
   nb.addEventListener('touchend', () => { if (nbY != null && nbCur) nbT = setTimeout(hideNBar, 3000); nbY = null; }, { passive: true });
   $('btn-logout').onclick = () => {
-    openActs('退出登录？\n会清掉这台手机上的消息缓存，服务器里的记录还在。', [
+    let pend = 0;
+    for (const m of S.out.values()) if (m && (m._st === 'sending' || m._st === 'failed')) pend++;
+    const tip = pend
+      ? '退出登录？\n当前还有 ' + pend + ' 条未发送的消息/附件，会按当前账号安全保留，重新登录后可继续发送；其余可再生消息缓存将被清理。'
+      : '退出登录？\n会清掉这台手机上的可再生消息缓存，服务器记录以及草稿、收藏和本地设置都会保留。';
+    openActs(tip, [
       { label: '退出登录', danger: true, fn: function () { logout(); } },
       { label: '取消', fn: null }
     ]);
@@ -10812,27 +10927,89 @@ $('btn-copylog').onclick = () => copyText($('diag').textContent + '\n\n' + LOG.j
    有新版就先把新页面存进手机，刚打开、没在通话/录音/打字/发送时直接换上，否则等下次打开再换。 */
 const APP_V = (function () { try { const el = document.querySelector('script[src*="app.js?v="]'); const m = el && /[?&]v=([\w.-]+)/.exec(el.getAttribute('src')); return m ? m[1] : ''; } catch (e) { return ''; } })();
 const verNewer = (a, b) => !!a && !!b && a.localeCompare(b, 'en', { numeric: true }) > 0;   // a 比 b 新（d10 也比 d9 新）
-let verAt = 0, verBusy = false, verFg = 0, verPend = '';
-function verSafe() {   // 现在换页面会不会打断正在做的事
-  try {
-    if (S.call || GC.on || rec.state !== 'idle' || exporting || (audioEl && !audioEl.paused)) return false;
-    const i = $('chat-input'); if (i && i.value.trim()) return false;
-    if (IPV.resolve || IE.resolve || VPV.resolve || saving2 || $('moment-sheet').classList.contains('active')) return false;
-    for (const m of S.out.values()) if (m._st === 'sending' || m._st === 'failed') return false;
-    if (document.querySelector('#lightbox.open, #lightbox.active, #call-ui.active, #incoming-ui.active')) return false;
-    return true;
-  } catch (e) { return false; }
+let verAt = 0, verBusy = false, verFg = 0, verPend = '', verGoTimer = 0;
+function isElVisible(el) {
+  if (!el || el.hidden || el.isConnected === false) return false;
+  if (typeof el.offsetParent !== 'undefined' && el.offsetParent === null) {
+    const cs = (typeof window !== 'undefined' && window.getComputedStyle) ? window.getComputedStyle(el) : null;
+    if (!cs || cs.position !== 'fixed' || cs.display === 'none' || cs.visibility === 'hidden') return false;
+  }
+  let cur = el;
+  while (cur && cur !== document.body && cur !== document.documentElement) {
+    if (cur.hidden) return false;
+    if (cur.style && (cur.style.display === 'none' || cur.style.visibility === 'hidden')) return false;
+    if (cur.classList) {
+      if (cur.classList.contains('view') && !cur.classList.contains('active')) return false;
+      if (cur.classList.contains('sheet') && !cur.classList.contains('active')) return false;
+      if (cur.id === 'chat-search' && !cur.classList.contains('active')) return false;
+    }
+    cur = cur.parentElement;
+  }
+  return true;
 }
-function verGo(v, manual) {
+function verBusyReasons() {   // 返回当前正在进行的所有交互/任务原因集合，供自动与手动更新统一判断
+  const r = new Set();
+  try {
+    if (S.call || GC.on) r.add('crit:call');
+    if (rec.state !== 'idle') r.add('crit:rec');
+    if (exporting) r.add('crit:export');
+    if (formPending > 0) r.add('crit:formPending');
+    if (criticalAsyncCount > 0) r.add('crit:async');
+    if (selMode || document.body.classList.contains('multi')) r.add('multi');
+    if (audioEl && !audioEl.paused) r.add('audio');
+    if (navPanel) r.add('nav');
+    if (document.body.classList.contains('mu-open')) r.add('music:open');
+    if (document.body.classList.contains('ws-open')) r.add('search:open');
+    if (window.ChatterMusic) {
+      if (window.ChatterMusic.isOpen && window.ChatterMusic.isOpen()) r.add('music:open');
+      if (window.ChatterMusic.isBusy && window.ChatterMusic.isBusy()) r.add('music:busy');
+      const mn = window.ChatterMusic.now && window.ChatterMusic.now();
+      if (mn && (mn.playing || mn.waiting)) r.add('music:play');
+    }
+    if (window.ChatterSearch && window.ChatterSearch.isOpen && window.ChatterSearch.isOpen()) r.add('search:open');
+    if (IPV.resolve || IE.resolve || VPV.resolve || VPV.busy || saving2) r.add('media:edit');
+    if ($('form-sheet')?.dataset?.locked === '1' || $('fs-ok')?.disabled) r.add('crit:formLock');
+    const ae = document.activeElement;
+    if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable) && isElVisible(ae)) r.add('focus:' + (ae.id || ae.tagName));
+    for (const id of ['chat-input', 'moment-text', 'cs-input', 'search-input', 'login-acc', 'login-pass', 'reg-acc', 'reg-pass', 'reg-name']) {
+      const el = $(id); if (el && typeof el.value === 'string' && el.value.trim() && isElVisible(el)) r.add('input:' + id);
+    }
+    for (const m of S.out.values()) if (m._st === 'sending' || m._st === 'failed') r.add('out:' + m._st);
+    const ovSel = '.sheet.active, .sheet-bd.active, #priv-veil.on, #lightbox.open, #lightbox.active, #cm-video-modal.active, #text-zoom.active, #chat-media.active, #chat-search.active, #msg-menu.active, #msg-menu-backdrop.active, #emoji-panel.active, #multi-bar.active, #reply-bar.active, #record-overlay.active, #call-ui.active, #incoming-ui.active, #gc-ui.active, #a2hs';
+    const ovs = document.querySelectorAll ? document.querySelectorAll(ovSel) : [];
+    for (let oi = 0; oi < ovs.length; oi++) r.add('ov:' + (ovs[oi].id || ovs[oi].className || ('idx' + oi)));
+    if (!ovs.length && document.querySelector && document.querySelector(ovSel)) r.add('ov:active');
+    const vids = document.querySelectorAll('video');
+    for (let vi = 0; vi < vids.length; vi++) if (!vids[vi].paused && !vids[vi].ended) r.add('video:play');
+  } catch (e) { r.add('crit:err'); }
+  return r;
+}
+function verSafe() { return verBusyReasons().size === 0; }
+function verGo(v, manual, forceNow) {
   const t = LS.get('ch2updTry', null) || {};
   const n = t.v === v && now() - (t.at || 0) < 3600e3 ? (t.n || 0) : 0;
   if (n >= 2 && !manual) return false;   // 换了两次还是旧的（多半是网络那头还没更新）：先不折腾，过一小时再试
+  if (verGoTimer) { clearTimeout(verGoTimer); verGoTimer = 0; }
+  // 记录用户点击“现在更新”瞬间已存在的可覆盖状态；800ms 内若新出现任何交互状态（如新开始放歌/打字/弹窗）或任何不可逆操作，一律暂停
+  const baseline = forceNow ? verBusyReasons() : new Set();
   let tab = ''; try { const b = document.querySelector('.app-nav button.active'); tab = (b && b.dataset.tab) || ''; } catch (e) {}
   LS.set('ch2updTry', { v: v, n: n + 1, at: now(), from: APP_V, tab: tab, manual: !!manual });   // 记下在哪一页，换完回到这一页
   const url = location.pathname + '?v=' + Date.now() + verHash();
   toast('发现新版本（' + v + '），正在更新…');   // 以前不提示直接刷新，看起来像“版本检测消失了、跳回消息页”
-  setTimeout(function () {
-    if (!manual && (document.hidden || !verSafe())) { LS.set('ch2updTry', t); verPend = v; return; }
+  verGoTimer = setTimeout(function () {
+    verGoTimer = 0;
+    const cur = verBusyReasons();
+    let blocked = !manual && document.hidden;
+    if (!blocked) {
+      for (const reason of cur) {
+        if (reason.indexOf('crit:') === 0 || !baseline.has(reason)) { blocked = true; break; }
+      }
+    }
+    if (blocked) {
+      LS.set('ch2updTry', t); verPend = v;
+      if (manual) toast('检测到新的操作，已暂停本次更新');
+      return;
+    }
     location.replace(url);
   }, 800);
   return true;
@@ -10846,6 +11023,175 @@ function verHash() {   // 换新版后回到原来的地方：刚点的通知、
   } catch (e) {}
   return '';
 }
+async function stageHtmlUpdate(html, baseHref, keys) {
+  // 优先委托 Service Worker 执行同一套原子化 HTML+依赖落盘与引用安全清理；
+  // 区分“SW 明确返回失败（资源未就绪）”与“旧版 SW 无响应/通道异常（回落页面侧原子兜底）”
+  try {
+    const ctl = navigator.serviceWorker && navigator.serviceWorker.controller;
+    if (ctl && typeof MessageChannel === 'function') {
+      const status = await new Promise(resolve => {
+        const ch = new MessageChannel();
+        let settled = false, acked = false;
+        const done = s => { if (settled) return; settled = true; clearTimeout(ackTm); clearTimeout(tm); try { ch.port1.close(); } catch (e) {} resolve(s); };
+        const ackTm = setTimeout(() => { if (!acked) done('unsupported'); }, 1500);
+        const tm = setTimeout(() => done(acked ? 'fail' : 'unsupported'), 15000);
+        ch.port1.onmessage = e => {
+          const d = e && e.data;
+          if (d && d.ack) { acked = true; clearTimeout(ackTm); return; }
+          done(d && d.ok ? 'ok' : 'fail');
+        };
+        try { ctl.postMessage({ t: 'stage-html', html, baseHref, keys }, [ch.port2]); } catch (e) { done('unsupported'); }
+      });
+      if (status === 'ok') return true;
+      if (status === 'fail') return false;
+    }
+  } catch (e) {}
+  // 无激活 SW 控制器时的同等原子化兜底：共享事务锁串行执行 + 清单 SHA-256 验真 + 提交前二次防倒退复查
+  const runFallback = async () => {
+    try {
+      if (!window.caches) return false;
+      const c = await caches.open('chatter-shell-v1');
+      const verOf = s => { const mm = /(?:app|navigation)\.js\?v=([\w.-]+)/i.exec(String(s || '')); return mm ? mm[1] : ''; };
+      const nextV = verOf(html);
+      const isDowngrade = async () => {
+        if (!nextV || !keys || !keys[0]) return false;
+        try {
+          const prev = await c.match(keys[0]);
+          if (!prev) return false;
+          const prevV = verOf(await prev.clone().text());
+          return !!(prevV && verNewer(prevV, nextV));
+        } catch (e) { return false; }
+      };
+      if (await isDowngrade()) return false;
+      const reqs = new Map();
+      const re = /<(?:script|link)\b[^>]*(?:src|href)=["']([^"']+[?&]v=[^"']+)["']/ig;
+      let rm;
+      while ((rm = re.exec(String(html || ''))) !== null) {
+        try {
+          const au = new URL(rm[1], baseHref);
+          if (au.origin === location.origin && !au.searchParams.has('retry')) reqs.set(au.href, '');
+        } catch (e) {}
+      }
+      try {
+        const mfm = /<script\b[^>]*id=["']ch-manifest["'][^>]*>([\s\S]*?)<\/script>/i.exec(String(html || ''));
+        if (mfm) {
+          const mf = JSON.parse(mfm[1]);
+          if (mf && mf.v && mf.files && typeof mf.files === 'object') {
+            const scBase = new URL('./', baseHref).href;
+            for (const [rel, hash] of Object.entries(mf.files)) {
+              if (typeof rel !== 'string' || typeof hash !== 'string') continue;
+              const suffix = rel === 'vendor/supabase-2.45.4.js' ? '' : ('?v=' + encodeURIComponent(mf.v));
+              const u = new URL(rel + suffix, scBase);
+              if (u.origin === location.origin) reqs.set(u.href, hash);
+            }
+          }
+        }
+      } catch (e) {}
+      const hashOf = async res => {
+        try {
+          if (typeof crypto === 'undefined' || !crypto.subtle || !crypto.subtle.digest) return '';
+          const buf = typeof res.arrayBuffer === 'function' ? await res.clone().arrayBuffer() : new TextEncoder().encode(await res.clone().text()).buffer;
+          const d = await crypto.subtle.digest('SHA-256', buf);
+          return Array.from(new Uint8Array(d)).map(b => b.toString(16).padStart(2, '0')).join('');
+        } catch (e) { return ''; }
+      };
+      const validAsset = async (href, res, expectedHash) => {
+        try {
+          if (!res || !res.ok) return false;
+          const act = (res.headers && res.headers.get('content-type')) || '';
+          const ap = new URL(href).pathname;
+          if (ap.endsWith('.js')) {
+            if (!/javascript|ecmascript/i.test(act)) return false;
+            const b = await res.clone().text();
+            if (!b || !b.trim() || /^\s*</.test(b)) return false;
+          } else if (ap.endsWith('.css')) {
+            if (!/text\/css/i.test(act)) return false;
+            const b = await res.clone().text();
+            if (!b || !b.trim() || /^\s*<(?:!doctype|html|head|body)/i.test(b)) return false;
+          } else if (ap.endsWith('.html')) {
+            if (!/text\/html/i.test(act)) return false;
+            const b = await res.clone().text();
+            if (!b || !/<\/html>\s*$/i.test(b)) return false;
+          }
+          if (expectedHash) {
+            const actual = await hashOf(res);
+            if (!actual || actual !== expectedHash) return false;
+          }
+          return true;
+        } catch (e) { return false; }
+      };
+      // 与 SW 主路径保持完全一致：队列化递归下载并校验子页面（navigation.html）的带版本号依赖（如 vendor/leaflet/*）
+      const queue = Array.from(reqs.entries());
+      const visited = new Set(reqs.keys());
+      while (queue.length) {
+        const [href, expectedHash] = queue.shift();
+        let assetRes = await c.match(href);
+        if (!(assetRes && await validAsset(href, assetRes, expectedHash))) {
+          if (assetRes) { try { await c.delete(href); } catch (e) {} }
+          const ac = typeof AbortController === 'function' ? new AbortController() : null;
+          let tm = 0, ar;
+          try {
+            if (ac) tm = setTimeout(() => { try { ac.abort(); } catch (e) {} }, 8000);
+            ar = await fetch(href, { cache: 'no-cache', credentials: 'same-origin', signal: ac ? ac.signal : undefined });
+          } finally { if (tm) clearTimeout(tm); }
+          if (!await validAsset(href, ar, expectedHash)) return false;
+          await c.put(href, ar.clone());
+          assetRes = ar;
+        }
+        try {
+          if (new URL(href).pathname.endsWith('.html')) {
+            const subHtml = await assetRes.clone().text();
+            const subRe = /<(?:script|link)\b[^>]*(?:src|href)=["']([^"']+[?&]v=[^"']+)["']/ig;
+            let sm;
+            while ((sm = subRe.exec(subHtml)) !== null) {
+              try {
+                const su = new URL(sm[1], href);
+                if (su.origin === location.origin && !su.searchParams.has('retry') && !visited.has(su.href)) {
+                  visited.add(su.href); queue.push([su.href, '']);
+                }
+              } catch (e) {}
+            }
+          }
+        } catch (e) {}
+      }
+      // 落盘前在事务锁内再次核查版本，并在升级前留存上一份稳定回退快照（与 SW 保持一致）
+      if (await isDowngrade()) return false;
+      try {
+        if (keys && keys[0] && nextV) {
+          const prev = await c.match(keys[0]);
+          if (prev) {
+            const prevHtml = await prev.clone().text();
+            const prevV = verOf(prevHtml);
+            if (prevV && verNewer(nextV, prevV) && /<\/html>\s*$/i.test(prevHtml)) {
+              // 仅当上一版本核心脚本在缓存中且有效时才写入 .chatter-prev/，绝不用坏快照覆盖健康回退快照
+              const scBase = new URL('./', baseHref).href;
+              const prevAppUrl = new URL('app.js?v=' + encodeURIComponent(prevV), scBase).href;
+              const prevAppHit = await c.match(prevAppUrl);
+              if (prevAppHit && await validAsset(prevAppUrl, prevAppHit, '')) {
+                const pk = new URL('.chatter-prev/' + encodeURIComponent(new URL(keys[0], scBase).pathname) + '.html', scBase).href;
+                await c.put(pk, prev.clone());
+              }
+            }
+          }
+        }
+      } catch (e) {}
+      const hdr = { headers: { 'content-type': 'text/html; charset=utf-8' } };
+      for (const k of keys) await c.put(k, new Response(html, hdr));
+      try {
+        const sc = new URL('./', baseHref).href;
+        if (keys.includes(sc) && !keys.includes(sc + 'index.html')) await c.delete(sc + 'index.html');
+      } catch (e) {}
+      return true;
+    } catch (e) { return false; }
+  };
+  const execLocked = () => (navigator.locks && typeof navigator.locks.request === 'function')
+    ? navigator.locks.request('chatter-shell-commit', runFallback)
+    : runFallback();
+  const prevQ = stageHtmlUpdate._q || Promise.resolve();
+  const nextQ = prevQ.then(execLocked, execLocked);
+  stageHtmlUpdate._q = nextQ.then(() => {}, () => {});
+  return nextQ;
+}
 async function verCheck(why) {
   const manual = why === 'manual';
   if (verBusy && manual) { toast('正在检查更新，请稍等几秒'); return; }
@@ -10857,29 +11203,29 @@ async function verCheck(why) {
   }
   if (!manual && now() - verAt < 600e3) return;
   verBusy = true; verAt = now();
-  let html = '';
+  let v = '';
   try {
-    const ac = typeof AbortController === 'function' ? new AbortController() : null;
-    const tm = ac ? setTimeout(() => ac.abort(), 10000) : 0;
-    const r = await fetch(location.pathname, { cache: 'no-cache', credentials: 'same-origin', signal: ac ? ac.signal : undefined });
-    clearTimeout(tm);
-    if (r.ok) html = await r.text();
-  } catch (e) {}
-  verBusy = false;
-  const m = /<script[^>]+src="[^"]*app\.js\?v=([\w.-]+)"/i.exec(html) || /app\.js\?v=([\w.-]+)/.exec(html);
-  if (!m || !/<\/html>\s*$/i.test(html)) { if (manual) toast('检查失败：网络不好，等会儿再试'); return; }
-  const v = m[1];
-  if (!verNewer(v, APP_V)) { if (manual) toast('已经是最新版本（' + APP_V + '）'); return; }
-  try {
-    const c = await caches.open('chatter-shell-v1');
-    const hdr = { headers: { 'content-type': 'text/html; charset=utf-8' } };
+    let html = '';
+    try {
+      const ac = typeof AbortController === 'function' ? new AbortController() : null;
+      const tm = ac ? setTimeout(() => ac.abort(), 10000) : 0;
+      const r = await fetch(location.pathname, { cache: 'no-cache', credentials: 'same-origin', signal: ac ? ac.signal : undefined });
+      clearTimeout(tm);
+      if (r.ok) html = await r.text();
+    } catch (e) {}
+    const m = /<script[^>]+src="[^"]*app\.js\?v=([\w.-]+)"/i.exec(html) || /app\.js\?v=([\w.-]+)/.exec(html);
+    if (!m || !/<\/html>\s*$/i.test(html)) { if (manual) toast('检查失败：网络不好，等会儿再试'); return; }
+    v = m[1];
+    if (!verNewer(v, APP_V)) { if (manual) toast('已经是最新版本（' + APP_V + '）'); return; }
     const scopeUrl = new URL('./', location.href).href;
-    await c.put(location.origin + location.pathname, new Response(html, hdr));
-    if (scopeUrl !== location.origin + location.pathname) await c.put(scopeUrl, new Response(html, hdr));
-  } catch (e) {}   // 下次打开网络再慢也是新版
+    const staged = await stageHtmlUpdate(html, location.href, [scopeUrl]);
+    if (!staged) { if (manual) toast('新版本资源未下载完整，请稍后重试'); return; }
+  } finally {
+    verBusy = false;
+  }
   verPend = v;
   const fresh = now() - verFg < 8000 && !/[?&](?!v=)\w+=/.test(location.search);   // 刚打开不久（还没开始用），网址里也没有邀请链接之类的参数
-  if (manual) { if (verSafe()) verGo(v, true); else openActs('有新版本（' + v + '）', [{ label: '现在更新', fn: () => verGo(v, true) }, { label: '稍后（下次打开自动更新）', fn: null }]); return; }
+  if (manual) { if (verSafe()) verGo(v, true, false); else openActs('有新版本（' + v + '）', [{ label: '现在更新', fn: () => verGo(v, true, true) }, { label: '稍后（下次打开自动更新）', fn: null }]); return; }
   if (fresh && verSafe()) verGo(v);
 }
 window.__chUpd = { v: () => APP_V, pend: () => verPend, check: why => verCheck(why || 'manual'), link: h => { verLink = { h: h, at: now() }; } };   // 诊断/测试用
@@ -10899,6 +11245,7 @@ function verBoot() {
   if (APP_V) LS.set('ch2lastV', APP_V);
   const el = $('app-ver');
   if (el) { el.textContent = '版本 ' + (APP_V || '?') + ' · 点这里检查更新'; el.onclick = () => verCheck('manual'); }
+  try { if (APP_V && navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({ t: 'client-version', v: APP_V }); } catch (e) {}
   verFg = now();
   setTimeout(() => verCheck('boot'), 2500);
 }

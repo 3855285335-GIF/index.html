@@ -9,6 +9,16 @@
    - 坐标：程序里一律存 WGS84（手机定位、天地图、开源地图都是它）；高德是 GCJ-02，画到高德地图上、问高德、读高德结果时换算。 */
 (async () => {
   'use strict';
+  try {
+    const _nv = (/[?&]v=([\w.-]+)/.exec((document.currentScript && document.currentScript.src) || location.search) || [])[1] || '';
+    if (_nv && navigator.serviceWorker) {
+      if (navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({ t: 'client-version', v: _nv });
+      navigator.serviceWorker.addEventListener('message', (e) => {
+        const d = e && e.data;
+        if (d && d.t === 'who-version' && e.ports && e.ports[0]) { try { e.ports[0].postMessage({ v: _nv }); e.ports[0].close(); } catch {} }
+      });
+    }
+  } catch {}
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const LSget = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch { return d; } };
@@ -65,9 +75,23 @@
   };
   let TDT = typeof services.tdt === 'string' && /^[0-9a-f]{32}$/i.test(services.tdt) ? services.tdt
     : ((/[?&]tk=([0-9a-f]{32})/i.exec((SETS.street && SETS.street[0].url) || '') || [])[1] || '');
-  const ROUTER = (() => { const u = httpsUrl(services.routeBase) || new URL('https://routing.openstreetmap.de/'); u.search = ''; if (!u.pathname.endsWith('/')) u.pathname += '/'; return u.href; })();
-  const PHOTON = (httpsUrl(services.searchUrl) || new URL('https://photon.komoot.io/api/')).href;
-  const PHOTON_REV = PHOTON.replace(/\/api\/?$/, '/reverse');
+  let ROUTER = '', PHOTON = '', PHOTON_REV = '';
+  function applySvcUrls(svc) {
+    const s = svc && typeof svc === 'object' ? svc : {};
+    const u = httpsUrl(s.routeBase) || new URL('https://routing.openstreetmap.de/'); u.search = ''; if (!u.pathname.endsWith('/')) u.pathname += '/';
+    ROUTER = u.href;
+    PHOTON = (httpsUrl(s.searchUrl) || new URL('https://photon.komoot.io/api/')).href;
+    PHOTON_REV = PHOTON.replace(/\/api\/?$/, '/reverse');
+    if (typeof s.tdt === 'string' && /^[0-9a-f]{32}$/i.test(s.tdt)) TDT = s.tdt;
+    else {
+      const cand = [].concat(layerList(s.tiles) || [], layerList(s.sat) || []);
+      for (const lyr of cand) {
+        const tk = (/[?&]tk=([0-9a-f]{32})/i.exec(lyr.url || '') || [])[1];
+        if (tk) { TDT = tk; break; }
+      }
+    }
+  }
+  applySvcUrls(services);
 
   /* ---------- 小工具 ---------- */
   const R = 6371008.8, rad = (d) => d * Math.PI / 180;
@@ -245,9 +269,10 @@
     const map = L.map('map', { zoomControl: false, minZoom: 3, maxZoom: 19, worldCopyJump: true });
     map.attributionControl.setPrefix(false);
     if (view0) map.setView([view0[0], view0[1]], view0[2]); else map.setView([35.0, 105.0], 4);
+    const layerSig = (defs) => defs ? JSON.stringify(defs.map((t) => [t.url, typeof t.subdomains === 'string' ? t.subdomains : '', Math.min(19, Math.max(1, Math.round(Number(t.maxNativeZoom) || 18))), t.credit || '', t.creditUrl || ''])) : '';
     function makeSet(defs, name) {
       if (!defs) return null;
-      const set = { name, ok: 0, bad: 0, failed: false, firstBad: '', layers: [], url: defs[0].url, sub: typeof defs[0].subdomains === 'string' && /^[0-9a-z]{1,8}$/i.test(defs[0].subdomains) ? defs[0].subdomains : 'abc' };
+      const set = { name, sig: layerSig(defs), ok: 0, bad: 0, failed: false, firstBad: '', layers: [], url: defs[0].url, sub: typeof defs[0].subdomains === 'string' && /^[0-9a-z]{1,8}$/i.test(defs[0].subdomains) ? defs[0].subdomains : 'abc' };
       defs.forEach((t, i) => {
         const lay = L.tileLayer(t.url, {
           maxZoom: 19,
@@ -306,13 +331,22 @@
     document.addEventListener('visibilitychange', () => { if (!document.hidden) tryRecover(); });
     if (lateSvc) lateSvc.then((g) => {   // 晚到的配置：存起来；这次缺的（卫星图、搜地点的密钥）补上
       if (!g || typeof g !== 'object') return;
-      LSset('ch2navSvc', g);
+      LSset('ch2navSvc', g); applySvcUrls(g);
       const ga = g.amap && typeof g.amap === 'object' ? g.amap : null;
       if (!AM && ga && ga.on !== false && /^[0-9a-f]{32}$/i.test(String(ga.key || '')) && viewNow === 'home' && !nav && !place && !location.hash) { location.reload(); return; }   // 手机里存的是“没有高德 / 高德关着”的旧配置，新配置说高德开了：还没开始用就刷新一下换成高德
-      const st = layerList(g.tiles), sa = layerList(g.sat);
-      if (!sets.street && st) sets.street = makeSet(st, 'street');
-      if (!sets.sat && sa) sets.sat = makeSet(sa, 'sat');
-      if (!TDT && typeof g.tdt === 'string' && /^[0-9a-f]{32}$/i.test(g.tdt)) TDT = g.tdt;
+      const updates = [['street', layerList(g.tiles)], ['sat', layerList(g.sat)], ['backup', layerList(g.fallback) || BACKUP]];
+      let recoveredTdt = false;
+      for (const [keyName, nextDefs] of updates) {
+        if (!nextDefs) continue;
+        const nextSig = layerSig(nextDefs);
+        if (!sets[keyName] || sets[keyName].sig !== nextSig) {
+          if (shown === sets[keyName] && sets[keyName]) { sets[keyName].layers.forEach((l) => map.removeLayer(l)); shown = null; }
+          sets[keyName] = makeSet(nextDefs, keyName);
+          if (keyName === 'street' || keyName === 'sat') recoveredTdt = true;
+        }
+      }
+      if (typeof g.tdt === 'string' && /^[0-9a-f]{32}$/i.test(g.tdt)) TDT = g.tdt;
+      if (recoveredTdt) { tdtDownUntil = 0; banner(''); }
       showLayers();
     });
     showLayers();
@@ -359,10 +393,22 @@
     return null;
   }
   const AMapLib = await loadAmap(8000);
-  const V = (AMapLib && await amapStart(AMapLib)) || leafletView();
+  let V = (AMapLib && await amapStart(AMapLib)) || null;
+  if (!V) {
+    if (typeof window.L === 'undefined') {
+      banner('地图基础组件加载失败，请检查网络后重试。<br><button type="button" id="nav-reload">重新加载</button>', true);
+      const rb = $('nav-reload'); if (rb) rb.onclick = () => location.reload();
+      return;
+    }
+    try { V = leafletView(); } catch (err) {
+      banner('地图初始化失败，请检查网络或刷新重试。<br><button type="button" id="nav-reload">重新加载</button>', true);
+      const rb = $('nav-reload'); if (rb) rb.onclick = () => location.reload();
+      return;
+    }
+  }
   if (V.kind === 'amap') {
     $('layer').hidden = false; V.setBase(kind); $('map').classList.add('amap');
-    if (lateSvc) lateSvc.then((g) => { if (g && typeof g === 'object') LSset('ch2navSvc', g); });   // 晚到的配置存起来，下次打开用
+    if (lateSvc) lateSvc.then((g) => { if (g && typeof g === 'object') { LSset('ch2navSvc', g); applySvcUrls(g); } });   // 晚到的配置立即生效并存起来
   }
   V.onMoveEnd(() => { const c = V.center(); LSset(VKEY, [+c.lat.toFixed(5), +c.lon.toFixed(5), V.zoom()]); });
   $('layer').onclick = () => { kind = kind === 'sat' ? 'street' : 'sat'; LSset('ch2navLayer', kind); V.setBase(kind); $('layer').classList.toggle('on', kind === 'sat'); };

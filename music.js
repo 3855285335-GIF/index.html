@@ -555,7 +555,8 @@ function playBili(list, i) {
   const x = list && list[i]; if (!x) return;
   M.playSeq++; M.wait = false;
   if (audio && !audio.paused) audio.pause();   // Audius 的歌先停，不叠在一起
-  M.bili = { list: list.slice(0, 100), i: Math.min(i, 99), item: x };
+  const start = Math.max(0, Math.min(i - 50, list.length - 100));
+  M.bili = { list: list.slice(start, start + 100), i: i - start, item: x };
   if (typeof M.biliVid !== 'boolean') M.biliVid = true;
   addRecent(biliToLike(x));
   if (!bhost) { bhost = document.createElement('div'); bhost.id = 'mu-bili'; document.body.appendChild(bhost); }
@@ -902,9 +903,9 @@ function playNext(t) {   // 把这首排到正在放的那首后面：先记住�
   restore();
   const c = cur(); if (!c) { playAt([t], 0); B.toast('开始播放“' + t.t + '”'); return; }
   if (c.id === t.id) { B.toast('正在放的就是这首'); return; }
-  const q = M.q.filter(x => x.id !== t.id), k = q.findIndex(x => x.id === c.id);
+  const q = M.q.filter(x => x.id !== t.id); let k = q.findIndex(x => x.id === c.id);
   if (k < 0) return;
-  q.splice(k + 1, 0, t); M.q = q.slice(0, 200); M.i = k; M.order = null; M.nextUp = t.id; saveNow();
+  q.splice(k + 1, 0, t); if (q.length > 200) { if (k + 1 >= 200) { q.shift(); k--; } q.length = 200; } M.q = q; M.i = k; M.order = null; M.nextUp = t.id; saveNow();
   B.toast('下一首放“' + t.t + '”'); show();
 }
 function rowList(from) { return from === 'up' ? M.upList : (listOf(from) || {}).items; }
@@ -988,11 +989,11 @@ function resetAccount() {
 }
 
 window.ChatterMusic = {
-  open: open, onPop: onPop, isOpen: () => M.on, closeNow: close, resetAccount: resetAccount, restore: () => { restore(); },
+  open: open, onPop: onPop, isOpen: () => M.on, isBusy: () => !!(M.wait || M.bili || (audio && !audio.paused)), closeNow: close, resetAccount: resetAccount, restore: () => { restore(); },
   toggle: () => { if (M.bili) stopBili(); else toggle(); }, next: () => { if (M.bili) biliStep(1); else step(1); },
   pause: () => { const wasWait = M.wait; M.playSeq++; M.wait = false; if (audio && !audio.paused) audio.pause(); stopBili(); if (wasWait) paint(); },
   stop: stopAudio,   // 来电、打电话、录语音：B 站的没法暂停，只能停掉
-  now: () => { if (M.bili) { const x = M.bili.item; return { t: x.t, a: 'B 站 · ' + (x.a || ''), art: x.pic ? x.pic + '@160w_160h_1c.jpg' : '', playing: true, bili: true }; } const t = cur(); return t ? { t: t.t, a: t.a, art: t.s, playing: !!(audio && !audio.paused) } : null; },
+  now: () => { if (M.bili) { const x = M.bili.item; return { t: x.t, a: 'B 站 · ' + (x.a || ''), art: x.pic ? x.pic + '@160w_160h_1c.jpg' : '', playing: true, waiting: false, bili: true }; } const t = cur(); return t ? { t: t.t, a: t.a, art: t.s, playing: !!(audio && !audio.paused), waiting: !!M.wait } : (M.wait ? { t: '', a: '', art: '', playing: false, waiting: true } : null); },
   _m: M, _toTrack: toTrack, _au: AU, _play: (list, i) => playAt(list, i), _next: t => playNext(t), _bili: (list, i) => playBili(list, i)
 };
 })();
