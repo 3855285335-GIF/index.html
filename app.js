@@ -638,7 +638,11 @@ function saveCache() {
 function hydrate(c) {
   S.me = c.me; S.friends = c.friends || []; S.profiles = c.profiles || {}; S.convs = c.convs || []; S.requests = c.requests || [];
   if (S.me) S.profiles[S.me.account_id] = S.me;
+  convsHydrated = true;
+  try { loadHidden(); } catch (e) {}
+  try { loadOutQueue(); } catch (e) {}
   try { GRP.list = LS.get('ch2grp:' + (S.uid || ''), []) || GRP.list || []; } catch (e) {}   // 群名先用缓存，列表不会先显示“群聊”
+  try { window.__chatterPaintPriv && window.__chatterPaintPriv(); } catch (e) {}
 }
 function cacheList(msgs) {   // 写进本机缓存的消息：只要服务器上已有的，最多 80 条；带上编辑时间/封面/@，重开后“已编辑”等标记不丢
   return (msgs || []).filter(m => !m._st && !m._blob).slice(-80).map(m => ({ id: m.id, conv: m.conv, from_acc: m.from_acc, to_acc: m.to_acc, type: m.type, body: m.body, dur: m.dur, created_at: m.created_at, edited_at: m.edited_at || null, cover: m.cover || null, mentions: m.mentions || null }));
@@ -667,7 +671,7 @@ function flush() {
   if (dirty.reqs) { dirty.reqs = false; renderRequests(); }
   if (dirty.title) { dirty.title = false; renderChatTitle(); }
 }
-let baseTitle = 'Chatter', flashI = 0, convsReady = false;
+let baseTitle = 'Chatter', flashI = 0, convsReady = false, convsHydrated = false;
 function flashTitle() {
   if (flashI) return; let k = 0;
   flashI = setInterval(() => { if (!document.hidden) { stopFlash(); return; } document.title = (k++ % 2 ? baseTitle : '[新消息]'); }, 900);
@@ -815,7 +819,7 @@ function renderList() {
   const el = $('conv-list');
   const vis = S.convs.filter(c => !convGone(c)), shown = vis.filter(c => isPinned(c.convKey)).concat(vis.filter(c => !isPinned(c.convKey)));
   const gh = '';
-  if (!shown.length && !gh) { el.innerHTML = S.me ? emptyHTML('还没有会话<br>去通讯录找个好友，说点什么') : '<div class="sk-row"><div class="sk-av"></div><div class="sk-lines"><div class="sk-line s"></div><div class="sk-line l"></div></div></div>'.repeat(3); return; }
+  if (!shown.length && !gh) { el.innerHTML = (S.me && (convsReady || convsHydrated)) ? emptyHTML('还没有会话<br>去通讯录找个好友，说点什么') : '<div class="sk-row"><div class="sk-av"></div><div class="sk-lines"><div class="sk-line s"></div><div class="sk-line l"></div></div></div>'.repeat(3); return; }
   patchKids(el, shown.map(c => ({ k: 'c:' + c.convKey, h: (function () {
     const selfConv = c.convKey === SELF_KEY();
     const name = selfConv ? (nickOf(ME()) || '我') : peerName(c.peer_acc), un = c.convKey === S.conv ? 0 : (c.unread || 0), mu = isMuted(c.convKey), gp = isGroupKey(c.convKey), gg = gp ? grpOf(c.peer_acc) : null;
@@ -856,7 +860,7 @@ function renderContacts() {
 function renderGroupContacts() {
   const el = $('grp-contacts'); if (!el) return;
   const list = (GRP.list || []).slice().sort(function (a, b) { return String(a.name || '').localeCompare(String(b.name || ''), 'zh'); });
-  if (!list.length) { el.innerHTML = '<div class="grp-empty">还没有群聊，点上面「新建群聊」</div>'; return; }
+  if (!list.length) { el.innerHTML = '<div class="grp-empty">还没有群聊，点右上角「＋ 新建」</div>'; return; }
   setHTML(el, list.map(function (g) {
     const n = GRP.count[g.id] || 0;
     return '<div class="friend-item grp-contact" data-gid="' + esc(g.id) + '">' + avatarHTML(g.name, g.avatar_url || '', false, 'g:' + g.id) +
@@ -1004,8 +1008,8 @@ function upsertConvRow(r) {
   const c = convOf(key);
   const n = { convKey: key, peer_acc: r.peer_acc || peerOf(key, ME()), last_body: r.last_body || (c && c.last_body) || r.last_body, last_ts: r.last_ts, last_read_ts: r.last_read_ts, unread: r.unread || 0 };
   if (readingChat(key)) { if (n.unread > 0) markReadSoon(key); n.unread = 0; }
-  if (isGroupKey(key) && (n.unread || 0) > 0 && now() - (AT_CHK[key] || 0) > 4000) { AT_CHK[key] = now(); checkConvMention(key); }
   if (c) Object.assign(c, n); else S.convs.push(n);
+  if (isGroupKey(key) && (n.unread || 0) > 0 && now() - (AT_CHK[key] || 0) > 4000) { AT_CHK[key] = now(); checkConvMention(key); }
   S.convs.sort((a, b) => Date.parse(b.last_ts || 0) - Date.parse(a.last_ts || 0));
   if (isGroupKey(n.peer_acc)) { if (!grpOf(n.peer_acc)) grpLoad(); }
   else if (!S.profiles[n.peer_acc]) fetchProfile(n.peer_acc);
@@ -1056,20 +1060,21 @@ function applyBoot(b) {
   (b.peers || []).forEach(p => { S.profiles[p.account_id] = p; });
   const oldConvs = S.convs || [];
   S.convs = (b.convs || []).map(c => ({ convKey: c.conv_key, peer_acc: c.peer_acc, last_body: c.last_body || ((oldConvs.find(o => o.convKey === c.conv_key) || {}).last_body) || c.last_body, last_ts: c.last_ts, last_read_ts: c.last_read_ts, unread: readingChat(c.conv_key) ? 0 : (c.unread || 0) }));
-  convsReady = true;   // 从这里开始，未读数才是真的，可以据此设置/清除系统角标
+  convsReady = true; convsHydrated = true;   // 从这里开始，未读数才是真的，可以据此设置/清除系统角标
   S.requests = b.requests || [];
   const prevReq = S.reqKnown; S.reqKnown = new Set(S.requests.map(r => String(r.id)));
   if (prevReq) S.requests.forEach(r => { if (!prevReq.has(String(r.id))) noteRequest(r); });   // 实时通道连不上时，靠定时同步发现新的好友请求
   saveCache(); renderMe(); sched('list'); sched('contacts'); sched('reqs'); sched('title');
   setTimeout(function () { S.convs.forEach(function (c) { if (isGroupKey(c.convKey) && (c.unread || 0) > 0) checkConvMention(c.convKey); }); }, 1500);
   if (!first) return;   // 下面这些是「登录后初始化」：每次 resync 重跑会多出好几倍请求
-  setTimeout(function () { ensureSelfConv(); }, 800);
-  setTimeout(function () { try { prefetchBubbleColors(); } catch (e) {} }, 300);
-  setTimeout(function () { try { warmConvs(); } catch (e) {} }, 700);
-  setTimeout(function () { syncMutes(); }, 900);
-  setTimeout(function () { syncPins(); }, 1500);
-  setTimeout(function () { syncMyBubble(); }, 1800);
-  setTimeout(function () { try { retryFailed(); } catch (e) {} }, 2600);
+  const _bg = accountGeneration, _later = function (fn, ms) { setTimeout(function () { if (_bg === accountGeneration) { try { fn(); } catch (e) {} } }, ms); };
+  _later(ensureSelfConv, 800);
+  _later(prefetchBubbleColors, 300);
+  _later(warmConvs, 700);
+  _later(syncMutes, 900);
+  _later(syncPins, 1500);
+  _later(syncMyBubble, 1800);
+  _later(retryFailed, 2600);
   startDbSync();
   if (!window.__muteSyncT) window.__muteSyncT = setInterval(function () {
     try {
@@ -1542,7 +1547,7 @@ function upsertMsg(m) {
     if (o._rx && m.created_at && !m._rx) { addSkew(Date.parse(m.created_at) - o._rx); delete o._rx; }
     if (isStaleMessage(o, m)) return;
     if (o.type === m.type && o.body === m.body && o.dur === m.dur && o.edited_at === m.edited_at && o.cover === m.cover && !o._st) { if (o.created_at !== m.created_at) { o.created_at = m.created_at; placeMsg(i); } return; }
-    S.msgs[i] = Object.assign({}, m); delete S.msgs[i]._rx; if (S.out.has(m.id)) { removePending(m.id); saveOutQueue(); } chatReplace(S.msgs[i]); placeMsg(i); saveMsgsSoon(); return;
+    S.msgs[i] = Object.assign({}, m); delete S.msgs[i]._rx; if (S.out.has(m.id)) { removePending(m.id); saveOutQueue(); updateChatFailBar(); sched('list'); } chatReplace(S.msgs[i]); placeMsg(i); if (m.id === S._pinId) updateChatPinBar(); saveMsgsSoon(); return;
   }
   S.msgs.push(m); chatAppend(m); placeMsg(S.msgs.length - 1);
   saveMsgsSoon();
@@ -1556,12 +1561,14 @@ function atMeOf(key) { return !!atMeMap()[key]; }
 const AT_CHK = {};
 async function checkConvMention(key) {
   if (!sb || !isGroupKey(key)) return;
+  const gen = accountGeneration, me = ME(), c = S.convs.find(function (x) { return x && x.convKey === key; }), since = c && c.last_read_ts;
   try {
-    const r = await sb.from('messages').select('mentions').eq('conv_key', key).order('created_at', { ascending: false }).limit(1);
-    const m = r && r.data && r.data[0];
-    if (m && Array.isArray(m.mentions) && m.mentions.some(function (x) { return x && (x.acc === ME() || x.acc === '@all'); })) {
-      if (!atMeOf(key)) { setAtMe(key, true); SFX.at(); sched('list'); }
-    }
+    let q = sb.from('messages').select('from_acc,mentions').eq('conv_key', key).neq('from_acc', me);
+    if (since) q = q.gt('created_at', since);
+    const r = await q.order('created_at', { ascending: false }).limit(20);
+    if (gen !== accountGeneration || readingChat(key)) return;
+    const hit = (r && r.data || []).some(function (m) { return m && Array.isArray(m.mentions) && m.mentions.some(function (x) { return x && (x.acc === me || x.acc === '@all'); }); });
+    if (hit && !atMeOf(key)) { setAtMe(key, true); if (!isMuted(key) && !nightOnAt(new Date())) SFX.at(); sched('list'); }
   } catch (e) {}
 }
 function onIncoming(m, noInc) {
@@ -1764,6 +1771,7 @@ async function deliver(m, silent) {
         if (vp) { try { await upload(m._poster, 'jpg', 'image/jpeg', '', decodeURIComponent(vp[1]) + '.jpg'); } catch (x) { logErr('poster', x); } }
         m._poster = null;
       }
+      if (m._filePending || m._fileSaved) { idbDel(pendingFileKey(S.uid, id)); m._fileSaved = false; }
       m.body = nb; m._blob = null; m._filePending = false;
       saveOutQueue();
       try { if (m._pu) URL.revokeObjectURL(m._pu); } catch (e) {}
@@ -1790,7 +1798,7 @@ async function deliver(m, silent) {
     if (!data) throw new Error('服务器未返回发送结果');
     if (data && data.created_at && now() - t0 < 3000) addSkew(Date.parse(data.created_at) - (t0 + now()) / 2);
     if (!gp && S.token && m.type !== 'call' && !(S.rt && S.rt.db)) fast();   // 实时库连着就不走快通道，省一次广播+一次查询
-    removePending(id); saveOutQueue(); delete m._blob;
+    removePending(id); saveOutQueue(); delete m._blob; updateChatFailBar(); sched('list');
     const committed = rowToMsg(data), t = committed.created_at;
     if (S.conv === m.conv) upsertMsg(committed);
     if (!isCtrlMsg(committed)) touchConv(m.conv, previewOf(committed), t, false);
@@ -1863,7 +1871,7 @@ function mentionInput() {
   if (!m) { closeMention(); return; }
   MENT.start = pos - m[0].length;
   const gid = gidOf(S.conv);
-  if (!(GRP.members[gid] || []).length) { grpMembers(gid).catch(function () {}); }
+  if (!(GRP.members[gid] || []).length && (!GRP.membersAt[gid] || now() - GRP.membersAt[gid] >= 10000)) { grpMembers(gid).then(function (ms) { if (ms && ms.length && MENT.open && gidOf(S.conv) === gid) mentionInput(); }, function () {}); }
   openMention(m[1]);
 }
 function pickMention(acc, name) {
@@ -1892,8 +1900,8 @@ function sendText() {
   let body = v.replace(/\u2063/g, '');
   if (body.length > TEXT_MAX - 80) { body = body.slice(0, TEXT_MAX - 80); toast('消息太长，已截到 2 万字'); }
   if (!body) return;
-  if (S.reply) { body = encQ(S.reply, body); clearReply(); }
   const men = takeMentions(body);
+  if (S.reply) { body = encQ(S.reply, body); clearReply(); }
   addLocal(newMsg('text', body, null, men.length ? { mentions: men } : null));
   closeMention();
 }
@@ -2298,9 +2306,12 @@ function ieClose() {
 
 async function sendImageNow(file, orig) {
   if (!file || !S.conv) return;
-  if (file.size > fileMax()) { toast('有图片超过 ' + (fileMax() / MB) + 'MB，已跳过（' + Math.round(file.size / MB) + 'MB）'); return; }
+  if (file.size > 100 * MB) { toast('图片文件过大，无法处理'); return; }
   const generation = chatGeneration;
-  const out = orig || /gif|svg/i.test(file.type) ? file : await compressImage(file);
+  const skipCmp = orig || /gif|svg/i.test(file.type);
+  const out = skipCmp ? file : await compressImage(file);
+  if (generation !== chatGeneration) return;
+  if (out.size > fileMax()) { toast((skipCmp ? '原图超过 ' : '图片压缩后仍超过 ') + (fileMax() / MB) + 'MB，已跳过（' + Math.round(out.size / MB) + 'MB）'); return; }
   let _w = 0, _h = 0;
   try { const bm = await createImageBitmap(out); _w = bm.width; _h = bm.height; if (bm.close) bm.close(); } catch (e) {}
   if (generation !== chatGeneration || !canSendHere()) return;
@@ -2419,7 +2430,7 @@ function loadOutQueue() {
 }
 function retryMsg(id) {
   const m = S.out.get(id); if (!m || m._st !== 'failed') return;
-  m._tries = 0; m._fatal = false; m._st = 'sending'; patchMsg(id, { _st: 'sending' }); deliver(m);
+  m._tries = 0; m._fatal = false; m._st = 'sending'; patchMsg(id, { _st: 'sending' }); updateChatFailBar(); sched('list'); deliver(m);
 }
 function retryFailed(immediate) {
   if (!sb || !S.me || navigator.onLine === false) return;
@@ -2427,7 +2438,7 @@ function retryFailed(immediate) {
     if (m._st !== 'failed' || m._fatal || (!immediate && (m._nextRetry || 0) > now())) return;
     m._tries = (m._tries || 0) + 1; m._st = 'sending'; patchMsg(m.id, { _st: 'sending' }); deliver(m, true);
   });
-  saveOutQueue();
+  saveOutQueue(); updateChatFailBar(); sched('list');
 }
 
 /* ---- 撤回 ---- */
@@ -2571,7 +2582,7 @@ function menuAction(kind) {
     hidden.add(id); saveHidden(); removePending(id); saveOutQueue();
     const el = msgElOf(id); if (el) el.remove();
     if (!$('chat-messages').querySelector('.msg')) chatRender(true);
-    notePreview(S.conv); sched('list');   // 消息页的预览跟着变（删的是最后一句时不再显示它）
+    updateChatFailBar(); notePreview(S.conv); sched('list');   // 消息页的预览跟着变（删的是最后一句时不再显示它）
     toastUndo('已删除（仅在你这边）', '撤销', function () {
       if (owner !== accountGeneration) return;
       hidden.delete(id); saveHidden();
@@ -2651,11 +2662,11 @@ async function openConv(key, peer) {
   const ju = $('chat-jump-unread'); if (ju) { if (S._unreadSnap) { ju.textContent = '↑ ' + S._unreadSnap + ' 条未读'; ju.classList.add('show'); clearTimeout(S._juT); S._juT = setTimeout(() => ju.classList.remove('show'), 7000); } else ju.classList.remove('show'); }
   S.conv = key; S.peer = peer || peerOf(key, ME()); S.hasMore = true; S.stick = true; S.typingUntil = 0; S.renderLimit = Math.max(200, S._unreadSnap + 40); S.rendered = 0; S.editSince = new Date().toISOString(); clearReply(); pendingMentions = []; closeMention(); loadHidden(); loadPeerRead(); closeSearch(); closeMediaGallery(); $('chat-input').value = draftOf(key); syncSendReady(); sched('list');
   requestAnimationFrame(chatGrow);
-  if (!draftOf(key) && sb && S.token) {
+  if (!draftOf(key) && !draftSTMap[key] && sb && S.token) {
     sb.from('conversations').select('draft').eq('owner_acc', ME()).eq('conv_key', key).maybeSingle().then(function (r) {
       const d = r && r.data && r.data.draft;
       const inp = document.getElementById('chat-input');
-      if (d && generation === chatGeneration && inp && !inp.value) { inp.value = d; draftsLoad(); drafts[key] = d; LS.set('ch2dr:' + (S.uid || ''), drafts); requestAnimationFrame(chatGrow); }
+      if (d && generation === chatGeneration && !draftSTMap[key] && inp && !inp.value) { inp.value = d; draftsLoad(); drafts[key] = d; LS.set('ch2dr:' + (S.uid || ''), drafts); syncSendReady(); requestAnimationFrame(chatGrow); }
     }, function () {});
   }
   applyChatFor(key, S.peer);
@@ -2894,7 +2905,7 @@ function cycleSpeed() {
   paintSpeed();
   try { if (audioEl) audioEl.playbackRate = vspeed(); } catch (e) {}
 }
-function stopAudio() { if (audioEl) { try { audioEl.pause(); } catch (e) {} audioEl = null; } const id = playingId; playingId = null; if (id) markPlaying(id, false); }
+function stopAudio() { if (audioEl) { try { audioEl.pause(); } catch (e) {} if (audioEl._blobUrl) { try { URL.revokeObjectURL(audioEl._blobUrl); } catch (e) {} audioEl._blobUrl = ''; } audioEl = null; } const id = playingId; playingId = null; if (id) markPlaying(id, false); }
 function markPlaying(id, on) {
   const el = msgElOf(id); const v = el && el.querySelector('.voice');
   if (v) { v.classList.toggle('playing', on); if (!on && playingId !== id) { const i = v.querySelector('.vprog i'); if (i) i.style.width = '0'; } }
@@ -2950,11 +2961,12 @@ function togglePlay(id, url) {
       if (playingId !== id) return;
       const typ = /\.m4a(\?|$)/i.test(src) || /\.mp4(\?|$)/i.test(src) ? 'audio/mp4' : /\.webm(\?|$)/i.test(src) ? 'audio/webm' : 'audio/wav';
       const b = new Blob([buf], { type: typ }), u = URL.createObjectURL(b);
-      const a2 = new Audio(); audioEl = a2; a2.preload = 'auto'; a2.src = u; a2.playbackRate = vspeed();
+      const a2 = new Audio(); a2._blobUrl = u; audioEl = a2; a2.preload = 'auto'; a2.src = u; a2.playbackRate = vspeed();
+      const freeU = () => { if (a2._blobUrl) { try { URL.revokeObjectURL(a2._blobUrl); } catch (e) {} a2._blobUrl = ''; } };
       voiceProgress(id, a2);
-      a2.onended = () => { end(); try { URL.revokeObjectURL(u); } catch (e) {} };
-      a2.onerror = () => { end(); toast('语音无法解码（错误码 ' + (a2.error ? a2.error.code : 0) + '，大小 ' + buf.byteLength + '）'); };
-      const p2 = a2.play(); if (p2 && p2.catch) p2.catch(e => { if (e && e.name === 'NotAllowedError') { end(); toast('无法播放语音，请再点一次'); } });
+      a2.onended = () => { end(); freeU(); };
+      a2.onerror = () => { end(); freeU(); toast('语音无法解码，请重试'); };
+      const p2 = a2.play(); if (p2 && p2.catch) p2.catch(e => { if (e && e.name === 'NotAllowedError') { end(); freeU(); toast('无法播放语音，请再点一次'); } });
     } catch (e) { end(); toast('语音下载失败：网络连不上存储服务'); logErr('voice-fetch', e); }
   };
   const p = a.play(); if (p && p.catch) p.catch(e => { if (e && e.name === 'NotAllowedError') { end(); toast('无法播放语音'); } });
@@ -3178,7 +3190,13 @@ async function removeFriend(acc) {
   if (generation !== accountGeneration) return;
   if (error) { toast('删除失败：' + error.message); return; }
   bcast('u:' + acc, 'fr', {});
-  S.friends = S.friends.filter(a => a !== acc); sched('contacts'); resync();
+  S.friends = S.friends.filter(a => a !== acc);
+  if (S.remarks) delete S.remarks[acc];
+  if (FBG && FBG[acc]) { delete FBG[acc]; LS.set('ch2fbg:' + S.uid, FBG); }
+  if (S.mperm) delete S.mperm[acc];
+  if (S.peer === acc && !isGroupKey(S.conv)) closeChat();
+  if (pfAcc === acc) renderProfile();
+  sched('contacts'); resync();
 }
 /* ================= 黑名单 / 拉黑 ================= */
 function isBlocked(acc) { return !!acc && S.blocks && S.blocks.has(acc); }
@@ -3202,6 +3220,7 @@ async function blockUser(acc) {
     if (generation !== accountGeneration) return;
     if (error) { toast('拉黑失败：' + (error.message || '请先运行最新的数据库安全与拉黑脚本')); return; }
     S.blocks.add(acc); paintBlocksBtn();
+    if (Array.isArray(MO.list)) { MO.list = MO.list.filter(m => m && m.author_acc !== acc); MO.sig = ''; if ($('tab-moments')?.classList.contains('active')) renderMoments(); }
     toast('已将 ' + peerName(acc) + ' 加入黑名单');
     if (pfAcc === acc) renderProfile();
     sched('contacts'); sched('list');
@@ -3214,7 +3233,7 @@ async function unblockUser(acc) {
     const { error } = await sb.rpc('unblock_user', { p_target: acc });
     if (generation !== accountGeneration) return;
     if (error) { toast('解除拉黑失败：' + (error.message || '')); return; }
-    S.blocks.delete(acc); paintBlocksBtn();
+    S.blocks.delete(acc); paintBlocksBtn(); MO.sig = '';
     toast('已将 ' + peerName(acc) + ' 移出黑名单');
     if (pfAcc === acc) renderProfile();
     sched('contacts'); sched('list');
@@ -3335,12 +3354,14 @@ function showCallUI(call, status) {
   $('btn-mute').classList.remove('off'); $('btn-cam').classList.remove('off'); $('call-tip').style.display = 'none';
   $('call-avatar').innerHTML = avatarHTML(nickOf(call.peer), avatarOf(call.peer), false, call.peer);
   $('call-ui').classList.remove('connected', 'swap'); $('call-ui').classList.toggle('video', !!call.video); $('call-stats').classList.remove('show'); $('call-sig').className = 'l4';
+  const _sp = $('call-speak'); if (_sp) { _sp.textContent = ''; _sp.classList.remove('on'); }
   $('call-ui').classList.add('active');
 }
 function hideCallUI() {
   SFX.ringStop();
   $('call-ui').classList.remove('active', 'connected', 'video', 'swap'); $('call-stats').classList.remove('show');
   $('remote-video').srcObject = null; $('local-video').srcObject = null; $('remote-audio').srcObject = null; $('remote-audio')._key = '';
+  const _sp = $('call-speak'); if (_sp) { _sp.textContent = ''; _sp.classList.remove('on'); }
 }
 function playEl(el) { try { const p = el.play(); if (p && p.catch) p.catch(() => { $('call-tip').style.display = 'block'; }); } catch (e) {} }
 /* 声音只由 remote-audio 播放（它只装对方的声音轨道，轨道一变就换一个新的流，iPhone 才会跟着更新）；
@@ -3610,6 +3631,7 @@ async function startCall(video) {
     if (S.call !== call) { stopStream(call.local); return; }
     const pc = makePC(call);
     const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
+    if (S.call !== call || call.ended) return;
     const ok = await sig(call.peer, 'invite', { id: call.id, video: call.video, sdp: { type: offer.type, sdp: offer.sdp } });
     if (S.call !== call) return;
     if (!ok) throw new Error('信令发送失败，请检查网络');
@@ -3698,6 +3720,7 @@ async function acceptCall() {
     await pc.setRemoteDescription(inc.sdp);
     await flushPendingIce(call);
     const ans = await pc.createAnswer(); await pc.setLocalDescription(ans);
+    if (S.call !== call || call.ended) return;
     const ok = await sig(call.peer, 'accept', { id: call.id, sdp: { type: ans.type, sdp: ans.sdp } });
     if (S.call !== call) return;
     if (!ok) throw new Error('信令发送失败，请检查网络');
@@ -3837,7 +3860,7 @@ function gcNewPeer(acc) {
     if (a.srcObject !== s) a.srcObject = s;
     try { a.play(); } catch (err) {}
     if (e.track) e.track.onunmute = function () { try { a.play(); } catch (err) {} };
-    if (!GC.meters[acc]) GC.meters[acc] = spkMeter(s);   // 分析对方的音量：谁在讲话
+    if (!isIOS() && !GC.meters[acc]) GC.meters[acc] = spkMeter(s);   // 分析对方的音量：谁在讲话（iOS 避开回声消除冲突）
   };
   pc.onconnectionstatechange = function () {
     if (st.closed) return;
@@ -3956,34 +3979,38 @@ async function gcStart() {
   musicPause();
   if (!isGroupKey(S.conv)) return;
   if (GC.on) { gcShow(); return; }
+  if (GC.joining) return;
   if (S.call || S.incoming) { toast('先结束当前通话，再进群语音'); return; }
   if (!gcSupported()) return;
   if (PERM.mic === 'denied') { callPermGuide(false); return; }
-  const gid = gidOf(S.conv), generation = chatGeneration;
-  const ice = turns().length ? Promise.resolve() : loadIceConfig();
-  let stream = null, cid = '';
-  try { stream = await gum({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }, 30000); }
-  catch (e) { toast('拿不到麦克风：' + micError(e)); return; }
-  await ice;
-  if (generation !== chatGeneration) { stopStream(stream); return; }
+  GC.joining = true;
   try {
-    const r = await sb.rpc('group_call_join', { p_gid: gid });
-    if (r.error) throw r.error;
-    cid = r.data;
-  } catch (e) { stopStream(stream); toast('进不去群语音：' + gcErr(e)); return; }
-  if (generation !== chatGeneration) {
-    stopStream(stream);
-    if (cid) sb.rpc('group_call_leave', { p_cid: cid }).then(() => {}, () => {});
-    return;
-  }
-  refreshPerm();
-  GC.on = true; GC.gid = gid; GC.cid = cid; GC.local = stream; GC.peers = {}; GC.roster = []; GC.muted = false;
-  GC.meters = {}; GC.speaking = {}; GC.meters['__me'] = spkMeter(stream);
+    const gid = gidOf(S.conv), generation = chatGeneration;
+    const ice = turns().length ? Promise.resolve() : loadIceConfig();
+    let stream = null, cid = '';
+    try { stream = await gum({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }, 30000); }
+    catch (e) { toast('拿不到麦克风：' + micError(e)); return; }
+    await ice;
+    if (generation !== chatGeneration || GC.on || S.call || S.incoming) { stopStream(stream); return; }
+    try {
+      const r = await sb.rpc('group_call_join', { p_gid: gid });
+      if (r.error) throw r.error;
+      cid = r.data;
+    } catch (e) { stopStream(stream); toast('进不去群语音：' + gcErr(e)); return; }
+    if (generation !== chatGeneration || GC.on || S.call || S.incoming) {
+      stopStream(stream);
+      if (cid) sb.rpc('group_call_leave', { p_cid: cid }).then(() => {}, () => {});
+      return;
+    }
+    refreshPerm();
+    GC.on = true; GC.gid = gid; GC.cid = cid; GC.local = stream; GC.peers = {}; GC.roster = []; GC.muted = false;
+    GC.meters = {}; GC.speaking = {}; if (!isIOS()) GC.meters['__me'] = spkMeter(stream);
   clearInterval(GC.speakT); GC.speakT = setInterval(gcSpeakTick, 180);
   gcShow(); gcRender();
   SFX.join();
   clearInterval(GC.t); GC.t = setInterval(gcTick, 2500);
-  gcTick(); setTimeout(gcTick, 600);
+    gcTick(); setTimeout(gcTick, 600);
+  } finally { GC.joining = false; }
 }
 function gcEnd(reason) {
   if (!GC.on) { gcHide(); return; }
@@ -4272,7 +4299,7 @@ function teardown() {
     try { if (String(url).startsWith('blob:')) URL.revokeObjectURL(url); if (m._pu) URL.revokeObjectURL(m._pu); } catch (e) {}
   });
   document.body.classList.remove('chat-open');
-  S.bootInited = false; editWatchAt = 0;
+  S.bootInited = false; convsReady = false; convsHydrated = false; selfConvMade = false; bgFetched = false; _whereLiveQ = []; _whereBag = []; _whereTdt = null; linkWait = ''; clr = {}; clrUid = null; pvh = null; pvhUid = null; stAt = 0; rmkAt = 0; rmkLoading = null; kickAt = 0; myCoverAt = 0; editWatchAt = 0; clearTimeout(saveT); saveT = 0; clearTimeout(S.callHideT); S.callHideT = 0; pvAsked.clear(); pendingMentions = []; S.pendingIce = {}; Object.keys(prLast).forEach(k => delete prLast[k]); Object.keys(prAt).forEach(k => delete prAt[k]); window.__chatterManualVeil = false; try { const _pv = $('priv-veil'); if (_pv) { _pv.classList.remove('on'); _pv.setAttribute('aria-hidden', 'true'); } window.__chatterPaintPriv && window.__chatterPaintPriv(); } catch (e) {}
   S.me = null; S.uid = null; S.token = null; S.convs = []; S.msgs = []; S.out = new Map(); S.conv = null; S.peer = null; S.friends = []; S.blocks = new Set(); paintBlocksBtn(); S.requests = []; S.profiles = {}; S.online = new Set(); S.fbOnline = new Set(); S.noSigDb = false; S.noPres = false; S.noInbox = false; S.seen = new Set(); S.peerRead = {}; S.reply = null; S.typingUntil = 0; hidden = new Set(); stopFlash();
   S.v6 = undefined; S.v7 = undefined; S.v8 = undefined; S.v9 = undefined; S.mperm = {}; MO.aud = {}; MO.mode = 'all'; MO.vis = null; S.reqKnown = null; PUSH.srv = undefined; PUSH.last = ''; hideNBar(); S.stk = null; stkOk = false; schemaAt = 0; pmUid = null; S.remarks = {}; S.stUsed = null; hideSuggest(); $('emoji-panel').classList.remove('active'); closeProfile();
   clearInterval(GRP.chatT); GRP.chatT = 0; clearInterval(GRP.muteT); GRP.muteT = 0; clearInterval(GC.tipT); GC.tipT = 0; gcTipHide(); clearTimeout(S._juT); closeTextZoom(); closeLightbox(); GRP.list = []; GRP.members = {}; GRP.membersAt = {}; GRP.count = {}; GRP.cursor = {}; GRP.done = new Set(); GRP.loadAt = 0; GRP.invAt = 0; GRP.invLoaded = false;
@@ -4413,14 +4440,15 @@ function applySettingsCode(code) {
   if (/^ch2:/i.test(s)) s = 'CH2:' + s.slice(4);
   if (!/^CH2:/.test(s)) return false;
   let b64 = s.slice(4).replace(/-/g, '+').replace(/_/g, '/'); while (b64.length % 4) b64 += '='; let d; try { d = JSON.parse(decodeURIComponent(escape(atob(b64)))); } catch (e) { return false; }
-  const uid = S.uid || '', x = d.settings || {};
-  if (x.theme) LS.set('ch2theme', x.theme);
-  if (x.font) LS.set('ch2font', x.font);
-  if (x.bubble) LS.set('ch2bubble', x.bubble);
-  if (x.night) LS.set('ch2night', x.night);
-  if (x.imgq) LS.set('ch2imgq', x.imgq);
-  if (d.drafts) LS.set('ch2dr:' + uid, d.drafts);
-  if (d.hidden) LS.set('ch2del:' + uid, d.hidden);
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return false;
+  const uid = S.uid || '', x = (d.settings && typeof d.settings === 'object') ? d.settings : {};
+  if (typeof x.theme === 'string' && x.theme.length <= 24) LS.set('ch2theme', x.theme);
+  if (typeof x.font === 'string' && x.font.length <= 24) LS.set('ch2font', x.font);
+  if (typeof x.bubble === 'string' && x.bubble.length <= 24) LS.set('ch2bubble', x.bubble);
+  if (x.night && typeof x.night === 'object' && !Array.isArray(x.night)) { const nf = typeof x.night.from === 'string' && /^\d{1,2}:\d{2}$/.test(x.night.from) ? x.night.from : '23:00', nt = typeof x.night.to === 'string' && /^\d{1,2}:\d{2}$/.test(x.night.to) ? x.night.to : '07:00'; LS.set('ch2night', { on: !!x.night.on, from: nf, to: nt }); }
+  if (typeof x.imgq === 'string' && x.imgq.length <= 24) LS.set('ch2imgq', x.imgq);
+  if (d.drafts && typeof d.drafts === 'object' && !Array.isArray(d.drafts)) LS.set('ch2dr:' + uid, d.drafts);
+  if (Array.isArray(d.hidden) && d.hidden.every(v => typeof v === 'string')) LS.set('ch2del:' + uid, d.hidden);
   return true;
 }
 function importSettingsCode() {
@@ -4432,11 +4460,13 @@ function importSettingsCode() {
   }, '导入');
 }
 function raiseSheet(sheetId, backdropId) {
-  sheetZ += 20;
-  if (sheetZ > 50000) sheetZ = 500;   // 封顶值远高于普通弹层；通话界面在 100000，不会被盖住
+  sheetZ += 4;
+  if (sheetZ > 2960 || sheetZ < 2700) sheetZ = 2700;   // 始终位于菜单之上、预览与 Toast(9999) 之下
+  const overMedia = ($('lightbox')?.classList.contains('active') || $('lightbox')?.classList.contains('open') || $('cm-video-modal')?.classList.contains('active'));
+  const z = overMedia ? 3160 : sheetZ;
   const b = document.getElementById(backdropId), s = document.getElementById(sheetId);
-  if (b) b.style.zIndex = sheetZ;
-  if (s) s.style.zIndex = sheetZ + 1;
+  if (b) b.style.zIndex = z;
+  if (s) s.style.zIndex = z + 1;
 }
 function openForm(title, fields, onOk, okText, opts) {
   raiseSheet('form-sheet', 'form-backdrop');
@@ -4605,11 +4635,13 @@ function loadMyCover() {
 }
 async function loadFriendBgs() {
   if (!sb || !S.me) return;
+  const gen = accountGeneration, uid = S.uid;
   try {
     const { data, error } = await sb.from('chat_backgrounds').select('peer_acc,url').eq('owner_acc', ME());
-    if (error) return;
-    fbgLoad();
-    (data || []).forEach(function (x) { if (x && x.peer_acc && x.url) FBG[x.peer_acc] = x.url; });
+    if (error || gen !== accountGeneration || S.uid !== uid) return;
+    const nextFbg = {};
+    (data || []).forEach(function (x) { if (x && x.peer_acc && x.url) nextFbg[x.peer_acc] = x.url; });
+    FBG = nextFbg; fbgUid = S.uid;
     LS.set('ch2fbg:' + S.uid, FBG);
     if (S.conv && !isGroupKey(S.conv)) applyChatFor(S.conv, S.peer);
   } catch (e) { logErr('loadFbg', e); }
@@ -4621,7 +4653,7 @@ let bgFetched = false;
 function ensureChatBg() {
   if (!S.uid) { bgFetched = false; return; }
   if (bgFetched) return; bgFetched = true;
-  if (S.me && typeof S.me.bg_url === 'string') { applyChatBg(S.me.bg_url); return; }
+  if (S.me && typeof S.me.bg_url === 'string') { applyChatFor(S.conv, S.peer); return; }
   sb.from('profiles').select('bg_url').eq('id', S.uid).maybeSingle().then(function (r) {
     if (r && r.error) { hideBgUI(); return; }
     const v = (r && r.data && r.data.bg_url) || '';
@@ -4647,14 +4679,18 @@ async function setChatBg(file) {
 }
 async function setPersonalCover(file) {
   if (!file || !/^image\//.test(file.type)) { toast('请选择图片'); return; }
+  const gen = accountGeneration, meAcc = ME(), uid = S.uid;
   toast('正在上传封面…');
   let blob = null; try { blob = await fitJpeg(file, 1600, 0.85); } catch (e) { logErr('cover', e); }
+  if (gen !== accountGeneration) return;
   if (!blob) blob = file;
-  const path = ME() + '/cover_' + now() + '.jpg';
+  const path = meAcc + '/cover_' + now() + '.jpg';
   const up = await sb.storage.from('chat-media').upload(path, blob, { contentType: uploadContentType(blob.type || 'image/jpeg'), cacheControl: '31536000' });
+  if (gen !== accountGeneration) return;
   if (up.error) throw up.error;
   const url = canon(sb.storage.from('chat-media').getPublicUrl(path).data.publicUrl);
-  const { data, error } = await sb.from('profiles').update({ cover_url: url }).eq('id', S.uid).select('id');
+  const { data, error } = await sb.from('profiles').update({ cover_url: url }).eq('id', uid).select('id');
+  if (gen !== accountGeneration) return;
   if (error || !data || !data.length) throw error || new Error('保存失败');
   const old = S.me.cover_url;
   S.me = Object.assign({}, S.me, { cover_url: url }); S.profiles[ME()] = S.me;
@@ -4664,21 +4700,29 @@ async function setPersonalCover(file) {
 }
 async function setFriendBg(file) {
   if (!file || !/^image\//.test(file.type) || !S.peer || isGroupKey(S.conv)) { toast('请选择图片'); return; }
+  const peer = S.peer, conv = S.conv, gen = accountGeneration, meAcc = ME();
   toast('正在上传专属背景…');
   let blob = null; try { blob = await fitJpeg(file, 1280, 0.82); } catch (e) { logErr('fbg', e); }
+  if (gen !== accountGeneration) return;
   if (!blob) blob = file;
-  const peer = S.peer, path = ME() + '/fbg_' + peer + '_' + now() + '.jpg';
+  const path = meAcc + '/fbg_' + peer + '_' + now() + '.jpg';
   const up = await sb.storage.from('chat-media').upload(path, blob, { contentType: uploadContentType(blob.type || 'image/jpeg'), cacheControl: '31536000' });
+  if (gen !== accountGeneration) return;
   if (up.error) throw up.error;
   const url = canon(sb.storage.from('chat-media').getPublicUrl(path).data.publicUrl);
   const old = friendBgOf(peer);
+  const syn = await sb.from('chat_backgrounds').upsert({ owner_acc: meAcc, peer_acc: peer, url: url, updated_at: new Date().toISOString() }, { onConflict: 'owner_acc,peer_acc' });
+  if (gen !== accountGeneration) return;
+  if (syn && syn.error) logErr('fbgSync', syn.error);
   fbgLoad(); FBG[peer] = url; LS.set('ch2fbg:' + S.uid, FBG);
-  applyChatFor(S.conv, peer); toast('已设置专属聊天背景');
-  sb.from('chat_backgrounds').upsert({ owner_acc: ME(), peer_acc: peer, url: url, updated_at: new Date().toISOString() }, { onConflict: 'owner_acc,peer_acc' }).then(function (r) { if (r && r.error) logErr('fbgSync', r.error); }, function (e) { logErr('fbgSync', e); });
-  try {
-    const m = old && /\/chat-media\/([^?]+)/.exec(old);
-    if (m) { const k = decodeURIComponent(m[1]); if (k.indexOf(ME() + '/fbg_') === 0) sb.storage.from('chat-media').remove([k]); }
-  } catch (e) {}
+  if (S.conv === conv && S.peer === peer) applyChatFor(S.conv, S.peer);
+  toast('已设置专属聊天背景');
+  if (!syn || !syn.error) {
+    try {
+      const m = old && /\/chat-media\/([^?]+)/.exec(old);
+      if (m) { const k = decodeURIComponent(m[1]); if (k.indexOf(meAcc + '/fbg_') === 0) sb.storage.from('chat-media').remove([k]); }
+    } catch (e) {}
+  }
 }
 function clearFriendBg() {
   if (!S.peer || isGroupKey(S.conv)) return;
@@ -4738,6 +4782,7 @@ window.addEventListener('beforeunload', function (e) {
 document.addEventListener('keydown', function (e) {
   if (e.key !== 'Escape') return;
   try {
+    if ($('priv-veil')?.classList.contains('on')) { e.preventDefault(); if (window.__chatterManualVeil && window.__chatterUnlockVeil) window.__chatterUnlockVeil(); return; }
     if ($('lightbox')?.classList.contains('open') || $('lightbox')?.classList.contains('active')) { closeLightbox(); return; }
     if ($('text-zoom')?.classList.contains('active')) { closeTextZoom(); return; }
     if ($('act-sheet')?.classList.contains('active')) { closeActs(); return; }
@@ -4755,6 +4800,9 @@ document.addEventListener('keydown', function (e) {
     if ($('gi-sheet')?.classList.contains('active')) { closeGrpInfo(); return; }
     if ($('bub-sheet')?.classList.contains('active')) { $('bub-sheet').classList.remove('active'); $('bub-backdrop').classList.remove('active'); return; }
     if ($('pick-sheet')?.classList.contains('active')) { closePick(); return; }
+    if ($('imgedit-sheet')?.classList.contains('active')) { ieClose(); return; }
+    if ($('ipv-sheet')?.classList.contains('active')) { closeImgPreview(false); return; }
+    if ($('vpv-sheet')?.classList.contains('active')) { if (!VPV.busy) closeVideoPreview(null); return; }
     if (document.body.classList.contains('chat-open')) { closeChat(); return; }
   } catch (x) {}
 });
@@ -4766,11 +4814,13 @@ function searchMsgs() {
     try {
       const { data, error } = await sb.from('messages')
         .select('id,conv_key,from_acc,to_acc,body,type,created_at')
+        .eq('type', 'text')
         .ilike('body', '%' + q + '%')
         .order('created_at', { ascending: false })
         .limit(40);
       if (error) throw error;
-      const rows = (data || []).map(rowToMsg).filter(function (m) { return m && m.type === 'text' && !isHidden(m) && !isCtrlMsg(m) && !parseMusicMsg(m.body) && !parsePollMsg(m.body); });
+      const ql = q.toLowerCase();
+      const rows = (data || []).map(rowToMsg).filter(function (m) { return m && m.type === 'text' && !isHidden(m) && !isCtrlMsg(m) && !parseMusicMsg(m.body) && !parsePollMsg(m.body) && !parseLocMsg(m.body) && parseQ(m.body).text.toLowerCase().indexOf(ql) >= 0; });
       if (!rows.length) { toast('没有找到相关消息'); return; }
       const items = rows.slice(0, 12).map(function (m) {
         const gp = isGroupKey(m.conv);
@@ -4975,26 +5025,37 @@ async function grpInviteDecline(id) {
     sched('reqs'); toast('已拒绝');
   } catch (e) { logErr('grpDecline', e); toast('操作失败：' + grpErr(e)); }
 }
+let _grpCreating = false;
 async function grpCreate(name, members) {
-  const gid = uuid(), me = ME();
+  if (_grpCreating) { toast('正在创建群聊，请稍候…'); return; }
+  _grpCreating = true;
+  toast('正在创建群聊…');
+  const gid = uuid(), me = ME(), gen = accountGeneration;
   try {
     let r = await sb.from('chat_groups').insert({ id: gid, name: String(name).slice(0, 20), owner_acc: me });
     if (r.error) throw r.error;
     r = await sb.from('chat_group_members').insert({ group_id: gid, account_id: me, role: 'owner' });
     if (r.error) { try { await sb.from('chat_groups').delete().eq('id', gid); } catch (x) {} throw r.error; }
+    if (gen !== accountGeneration) return;
     GRP.members[gid] = [{ account_id: me, role: 'owner' }];
     GRP.count[gid] = 1;
     let ok = 0, fail = 0;
-    for (const a of (members || [])) {
-      if (!a || a === me) continue;
-      const rr = await sb.rpc('invite_to_group', { p_gid: gid, p_acc: a });
-      if (rr.error) { fail++; logErr('grpCreate-invite:' + a, rr.error); }
-      else { ok++; if (rr.data) firePush('ginv', a, rr.data); }
-    }
-    toast(ok ? '群已创建，已邀请 ' + ok + ' 人' + (fail ? '（' + fail + ' 人失败）' : '') : '群已创建');
+    const targets = Array.from(new Set((members || []).filter(a => a && a !== me && !isBlocked(a))));
+    const invRes = await Promise.allSettled(targets.map(a => sb.rpc('invite_to_group', { p_gid: gid, p_acc: a }).then(rr => ({ a, rr }))));
+    if (gen !== accountGeneration) return;
+    invRes.forEach(item => {
+      if (item.status === 'fulfilled' && item.value && item.value.rr && !item.value.rr.error) {
+        ok++; if (item.value.rr.data) firePush('ginv', item.value.a, item.value.rr.data);
+      } else {
+        fail++; logErr('grpCreate-invite', item.status === 'rejected' ? item.reason : (item.value && item.value.rr && item.value.rr.error));
+      }
+    });
+    toast(ok ? '群已创建，已邀请 ' + ok + ' 人' + (fail ? '（' + fail + ' 人失败）' : '') : (fail ? '群已创建，但 ' + fail + ' 人邀请失败' : '群已创建'));
     await grpLoad(true);
+    if (gen !== accountGeneration) return;
     openConv('g:' + gid, 'g:' + gid);
   } catch (e) { logErr('grpCreate', e); toast('建群失败：' + grpErr(e)); }
+  finally { _grpCreating = false; }
 }
 function grpNew() {
   if (!sb || !S.me) return;
@@ -5003,7 +5064,7 @@ function grpNew() {
     const name = String((v && v[0]) || '').trim();
     if (!name) return '群名称不能为空';
     setTimeout(function () {
-      openPick('选择要邀请的好友（可多选）', S.friends.slice(0, 100).map(function (a) { return { acc: a, name: peerName(a) }; }), function (picked) { grpCreate(name, picked); });
+      openPick('选择要邀请的好友（可多选）', S.friends.filter(a => !isBlocked(a)).slice(0, 100).map(function (a) { return { acc: a, name: peerName(a) }; }), function (picked) { grpCreate(name, picked); });
     }, 40);
     return null;
   }, '下一步');
@@ -5042,6 +5103,7 @@ async function loadGroupFiles(gid) {
   box.innerHTML = '<div class="gi-file-empty">读取中…</div>';
   try {
     const r = await sb.from('group_files').select('id,group_id,uploader,name,size,mime,path,created_at').eq('group_id', gid).order('created_at', { ascending: false }).limit(100);
+    if (giKey !== 'g:' + gid) return;
     if (r.error) { box.innerHTML = '<div class="gi-file-empty">读取失败</div>'; return; }
     renderGroupFiles(gid, r.data || []);
   } catch (e) { box.innerHTML = '<div class="gi-file-empty">读取失败</div>'; }
@@ -5082,9 +5144,9 @@ async function uploadGroupFile(gid, file) {
   const up = await sb.storage.from('chat-media').upload(path, file, { contentType: /html|xml|javascript|ecmascript|svg/i.test(file.type) ? 'text/plain' : uploadContentType(file.type), cacheControl: '31536000' });
   if (up.error) { logErr('gf-up', up.error); toast('上传失败：' + (up.error.message || '请重试')); return; }
   const r = await sb.from('group_files').insert({ group_id: gid, uploader: ME(), name: file.name || ('文件.' + ext), size: file.size, mime: file.type || '', path: path });
-  if (r.error) { logErr('gf-ins', r.error); toast('保存失败：' + (r.error.message || '请重试')); return; }
+  if (r.error) { sb.storage.from('chat-media').remove([path]).catch(function () {}); logErr('gf-ins', r.error); toast('保存失败：' + (r.error.message || '请重试')); return; }
   toast('已上传到群文件');
-  loadGroupFiles(gid);
+  if (giKey === 'g:' + gid) loadGroupFiles(gid);
 }
 function deleteGroupFile(gid, id) {
   const box = $('gi-files'); const row = box && box.querySelector('.gi-file[data-id="' + id + '"]');
@@ -5094,10 +5156,11 @@ function deleteGroupFile(gid, id) {
       try {
         const q = await sb.from('group_files').select('path').eq('id', id).maybeSingle();
         const path = q && q.data && q.data.path;
-        const d = await sb.from('group_files').delete().eq('id', id);
+        const d = await sb.from('group_files').delete().eq('id', id).select('id');
         if (d.error) throw d.error;
+        if (!d.data || !d.data.length) { toast('没有权限删除或文件已被移除'); return; }
         if (path) sb.storage.from('chat-media').remove([path]).catch(function () {});
-        toast('已删除'); loadGroupFiles(gid);
+        toast('已删除'); if (giKey === 'g:' + gid) loadGroupFiles(gid);
       } catch (e) { toast('删除失败：' + ((e && e.message) || '请重试')); }
     } },
     { label: '取消', fn: null }
@@ -5132,6 +5195,7 @@ async function grpInfo(key) {
     if (reqs.length > (GRP.reqSeen[gid] || 0)) SFX.notify();
     GRP.reqSeen[gid] = reqs.length;
   }
+  if (giKey !== k) return;
   openGrpInfo(k, ms, pend, false, reqs, ja);
 }
 function openGrpInfo(k, ms, pend, loading, reqs, joinApproval) {
@@ -5371,7 +5435,7 @@ function groupMuteState(gid) {
   const g = grpOf('g:' + gid) || {}, mine = (GRP.members[gid] || []).find(function (m) { return m.account_id === ME(); });
   const until = mine && mine.muted_until ? Date.parse(mine.muted_until) : 0;
   const role = mine ? mine.role : '';
-  const muted = !!mine && (until > now() || (!!g.mute_all && role !== 'owner' && role !== 'admin'));
+  const muted = mine ? (until > now() || (!!g.mute_all && role !== 'owner' && role !== 'admin')) : (!!g.mute_all && g.owner_acc !== ME());
   return { muted: muted, all: !!g.mute_all, until: until, role: role };
 }
 async function refreshMyMuteState(gid) {
@@ -5416,6 +5480,7 @@ function applyMuteState() {
   const when = (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
   if (tip) { tip.textContent = st.all ? '全员禁言中，只有群主和管理员可以发言' : '你被禁言到 ' + when + '，暂时不能发言'; tip.classList.add('show'); }
   if (bar) bar.classList.add('muted');
+  try { $('emoji-panel')?.classList.remove('active'); hideSuggest(); } catch (e) {}
   if (inp) { inp.disabled = true; inp.placeholder = '你已被禁言'; }
   if (send) send.disabled = true;
 }
@@ -5435,10 +5500,13 @@ async function grpLeave(key) {
   const owner = g.owner_acc === me;
   try {
     if (owner) {
-      const r1 = await sb.from('chat_group_members').delete().eq('group_id', gid);
-      if (r1.error) logErr('grpLeave-members', r1.error);
       const r2 = await sb.from('chat_groups').delete().eq('id', gid);
-      if (r2.error) logErr('grpLeave-group', r2.error);
+      if (r2.error) {
+        const r1 = await sb.from('chat_group_members').delete().eq('group_id', gid);
+        if (r1.error) throw r1.error;
+        const r2b = await sb.from('chat_groups').delete().eq('id', gid);
+        if (r2b.error) throw r2b.error;
+      }
     } else {
       const r = await sb.from('chat_group_members').delete().eq('group_id', gid).eq('account_id', me);
       if (r.error) throw r.error;
@@ -5448,7 +5516,7 @@ async function grpLeave(key) {
     GRP.list = GRP.list.filter(function (x) { return x.id !== gid; }); grpCacheSave();
     delete GRP.members[gid]; delete GRP.count[gid]; delete GRP.cursor[k];
     if (S.conv === k) closeChat();
-    sched('list'); updateTitle();
+    sched('list'); sched('contacts'); updateTitle();
     toast(owner ? '群聊已解散' : '已退出群聊');
   } catch (e) { logErr('grpLeave', e); toast('操作失败：' + grpErr(e)); }
 }
@@ -6028,15 +6096,16 @@ async function momentNotifyCheck() {
     if (generation === accountGeneration) { paintMomentBadge(); renderMomentNotices(); }
   } catch (e) { logErr('momentNotify', e); }
 }
+let _moSeenT = 0;
 async function markMomentsSeen() {
-  if (!S.me) return;
+  if (!S.me || !$('tab-moments')?.classList.contains('active')) return;
   const generation = accountGeneration;
   const t = new Date().toISOString();
   try {
     const result = await sb.from('profiles').update({ moments_seen_at: t }).eq('id', S.uid);
     if (result.error) throw result.error;
     if (generation !== accountGeneration) return;
-    S.me.moments_seen_at = t; saveCache(); paintMomentBadge();
+    S.me.moments_seen_at = t; MO.notices = []; saveCache(); paintMomentBadge(); renderMomentNotices();
     const ids = (MO.ats || []).map(function (x) { return x.id; });
     if (ids.length) {
       try { await sb.from('moment_mentions').update({ seen_at: t }).in('id', ids).eq('to_acc', ME()); } catch (e) { logErr('momentAtSeen', e); }
@@ -6111,26 +6180,31 @@ function multiCopy() {
 function multiFwd() {
   if (!selSet.size) return;
   const okTypes = { text: 1, image: 1, voice: 1, sticker: 1, video: 1, file: 1 };
-  const ids = Array.from(selSet).filter(function (id) {
-    const m = S.msgs.find(function (x) { return x.id === id; });
-    return m && okTypes[m.type];
-  });
+  const ids = S.msgs.filter(function (m) {
+    return m && selSet.has(m.id) && okTypes[m.type] && !m._st && !isCtrlMsg(m);
+  }).map(function (m) { return m.id; });
   if (!ids.length) { toast('撤回的消息、通话记录不能转发'); exitMulti(); return; }
   const items = [];
   items.push({ label: '发给自己（备忘）', fn: function () {
-    ids.forEach(function (id) { const m = S.msgs.find(function (x) { return x.id === id; }); if (m) { try { forwardTo(m, ME()); } catch (e) {} } });
-    toast('已转发 ' + ids.length + ' 条给自己'); exitMulti();
+    let sent = 0;
+    ids.forEach(function (id) { const m = S.msgs.find(function (x) { return x.id === id; }); if (m) { try { if (forwardTo(m, ME(), true)) sent++; } catch (e) {} } });
+    if (sent) { SFX.send(); toast('已转发 ' + sent + ' 条给自己'); } else toast('所选消息暂无法转发');
+    exitMulti();
   } });
-  S.friends.forEach(function (a) {
+  S.friends.filter(a => !isBlocked(a)).forEach(function (a) {
     items.push({ label: peerName(a), fn: function () {
-      ids.forEach(function (id) { const m = S.msgs.find(function (x) { return x.id === id; }); if (m) { try { forwardTo(m, a); } catch (e) {} } });
-      toast('已转发 ' + ids.length + ' 条给 ' + peerName(a)); exitMulti();
+      let sent = 0;
+      ids.forEach(function (id) { const m = S.msgs.find(function (x) { return x.id === id; }); if (m) { try { if (forwardTo(m, a, true)) sent++; } catch (e) {} } });
+      if (sent) { SFX.send(); toast('已转发 ' + sent + ' 条给 ' + peerName(a)); } else toast('所选消息暂无法转发给 ' + peerName(a));
+      exitMulti();
     } });
   });
   (GRP.list || []).forEach(function (g) {
     items.push({ label: '群 · ' + g.name, fn: function () {
-      ids.forEach(function (id) { const m = S.msgs.find(function (x) { return x.id === id; }); if (m) { try { forwardToGroup(m, g.id); } catch (e) {} } });
-      toast('已转发 ' + ids.length + ' 条到群'); exitMulti();
+      let sent = 0;
+      ids.forEach(function (id) { const m = S.msgs.find(function (x) { return x.id === id; }); if (m) { try { if (forwardToGroup(m, g.id, true)) sent++; } catch (e) {} } });
+      if (sent) { SFX.send(); toast('已转发 ' + sent + ' 条到「' + g.name + '」'); } else toast(groupMuteState(g.id).muted ? '该群当前禁言中，无法转发' : '所选消息暂无法转发到该群');
+      exitMulti();
     } });
   });
   items.push({ label: '取消', danger: true, fn: function () { exitMulti(); } });
@@ -6655,7 +6729,7 @@ function openEp() {
 }
 function epTab(k) { epTabNow = k; LS.set('ch2eptab', k); $('ep-search').value = ''; renderEp(); const el = $('ep-' + k); if (el) el.scrollTop = 0; if (k === 'mine') loadStickers(); }
 function sendSticker(b) {
-  if (!S.conv || !validStk(b)) return;
+  if (!S.conv || !validStk(b) || !canSendHere()) return;
   if (S.v6 === false) { toast(NEED_V6); return; }
   addLocal(newMsg('sticker', b)); pushRecent(b);
   if (epTabNow === 'lib' && !$('ep-search').value.trim() && $('emoji-panel').classList.contains('active')) renderEp();
@@ -6671,7 +6745,8 @@ function stkSuggest(v) {
 }
 function hideSuggest() { const el = $('stk-suggest'); if (el.classList.contains('active')) { el.classList.remove('active'); el.innerHTML = ''; } }
 function sendSuggest(b) {
-  const input = $('chat-input'); input.value = ''; draftSave(S.conv, ''); hideSuggest(); sendSticker(b);
+  if (!canSendHere()) return;
+  const input = $('chat-input'); input.value = ''; draftSave(S.conv, ''); syncSendReady(); hideSuggest(); sendSticker(b);
   requestAnimationFrame(chatGrow);
 }
 
@@ -6813,7 +6888,7 @@ async function vpvSendNow() {
   const preview = VPV.resolve, v = $('vpv-video');
   const d = VPV.dur || v.duration || 0;
   const cut = VPV.start > 0.08 || (d && VPV.end < d - 0.08);
-  if (!VPV.compress && !cut) { if (VPV.file.size > fileMax()) { toast('原视频超过 ' + fileMax() / MB + 'MB，请先裁短或压缩'); return; } closeVideoPreview({ file: VPV.file, poster: VPV.cover || VPV.poster, dur: d || null }); return; }
+  if (!VPV.compress && !cut) { if (VPV.file.size > fileMax()) { toast('原视频超过 ' + fileMax() / MB + 'MB，请先裁短或压缩'); return; } closeVideoPreview({ file: VPV.file, poster: VPV.cover || VPV.poster, dur: d > 0 && isFinite(d) ? Math.min(86400, Math.max(1, Math.round(d))) : null }); return; }
   VPV.busy = true;
   try {
     const f = await vpvEncode();
@@ -6859,7 +6934,7 @@ async function sendFiles(files) {
     if (generation !== chatGeneration) return;
     const k = kindOf(f);
     if (k !== 'image' && S.v6 === false) { need++; continue; }
-    if (k !== 'video' && f.size > fileMax()) { big++; continue; }
+    if (k !== 'video' && k !== 'image' && f.size > fileMax()) { big++; continue; }
     if (k === 'image') await sendImage(f); else if (k === 'video') await sendVideo(f); else sendDoc(f);
     await new Promise(r => setTimeout(r, 60));
   }
@@ -6942,33 +7017,39 @@ function saveMsg(m) {
 /* ---- 转发 ---- */
 function openForward(m) {
   const list = [{ label: '发给自己（备忘）', fn: function () { forwardTo(m, ME()); } }];
-  S.friends.forEach(function (a) { list.push({ label: peerName(a) + (a === S.peer ? '（当前聊天）' : ''), fn: function () { forwardTo(m, a); } }); });
+  S.friends.filter(a => !isBlocked(a)).forEach(function (a) { list.push({ label: peerName(a) + (a === S.peer ? '（当前聊天）' : ''), fn: function () { forwardTo(m, a); } }); });
   (GRP.list || []).forEach(function (g) { list.push({ label: '群 · ' + g.name, fn: function () { forwardToGroup(m, g.id); } }); });
   if (list.length <= 1) { toast('还没有可以转发的聊天'); return; }
   list.push({ label: '取消', fn: null });
   openActs('转发给', list);
 }
-function forwardToGroup(m, gid) {
-  if (!gid) return;
-  if (/^(sticker|video|file)$/.test(m.type) && S.v6 === false) { toast(NEED_V6); return; }
+function forwardToGroup(m, gid, silent) {
+  if (!gid) return false;
+  if (groupMuteState(gid).muted) { if (!silent) toast('该群当前禁言中，无法转发'); return false; }
+  if (/^(sticker|video|file)$/.test(m.type) && S.v6 === false) { if (!silent) toast(NEED_V6); return false; }
   const conv = 'g:' + gid;
   const fm = { id: uuid(), conv: conv, from_acc: ME(), to_acc: conv, type: m.type, body: m.type === 'text' ? parseQ(m.body).text : m.body, dur: m.dur || null, created_at: stampAfterClr(conv), _st: 'sending' };
   if (conv === S.conv) addLocal(fm);
   else { S.out.set(fm.id, fm); touchConv(conv, previewOf(fm), fm.created_at, false); deliver(fm); }
-  toast('已转发到「' + ((grpOf(conv) || {}).name || '群聊') + '」');
+  if (!silent) toast('已转发到「' + ((grpOf(conv) || {}).name || '群聊') + '」');
+  return true;
 }
 function momentFwdImages(mm) { return Array.isArray(mm.images) ? mm.images.filter(Boolean).map(function (u) { return String(u).split('#')[0]; }) : []; }
 function forwardMomentTo(mm, acc) {
+  if (isBlocked(acc)) { toast('你已拉黑对方，无法转发'); return; }
+  const gen = accountGeneration, imgs = momentFwdImages(mm);
   const head = '【朋友圈】' + peerName(mm.author_acc) + (mm.body ? ('：' + mm.body) : '');
   forwardTo({ type: 'text', body: head }, acc);
-  momentFwdImages(mm).forEach(function (u, i) { setTimeout(function () { forwardTo({ type: 'image', body: u }, acc); }, 150 * (i + 1)); });
-  if (typeof mm.video === 'string' && mm.video) setTimeout(function () { forwardMomentVideo(mm, convKeyOf(ME(), acc), acc); }, 150 * (momentFwdImages(mm).length + 1));
+  imgs.forEach(function (u, i) { setTimeout(function () { if (gen === accountGeneration) forwardTo({ type: 'image', body: u }, acc, true); }, 150 * (i + 1)); });
+  if (typeof mm.video === 'string' && mm.video) setTimeout(function () { if (gen === accountGeneration) forwardMomentVideo(mm, convKeyOf(ME(), acc), acc); }, 150 * (imgs.length + 1));
 }
 function forwardMomentToGroup(mm, gid) {
+  if (groupMuteState(gid).muted) { toast('该群当前禁言中，无法转发'); return; }
+  const gen = accountGeneration, imgs = momentFwdImages(mm);
   const head = '【朋友圈】' + peerName(mm.author_acc) + (mm.body ? ('：' + mm.body) : '');
   forwardToGroup({ type: 'text', body: head }, gid);
-  momentFwdImages(mm).forEach(function (u, i) { setTimeout(function () { forwardToGroup({ type: 'image', body: u }, gid); }, 150 * (i + 1)); });
-  if (typeof mm.video === 'string' && mm.video) setTimeout(function () { forwardMomentVideo(mm, 'g:' + gid, 'g:' + gid); }, 150 * (momentFwdImages(mm).length + 1));
+  imgs.forEach(function (u, i) { setTimeout(function () { if (gen === accountGeneration) forwardToGroup({ type: 'image', body: u }, gid, true); }, 150 * (i + 1)); });
+  if (typeof mm.video === 'string' && mm.video) setTimeout(function () { if (gen === accountGeneration) forwardMomentVideo(mm, 'g:' + gid, 'g:' + gid); }, 150 * (imgs.length + 1));
 }
 function grabVideoPoster(url) {
   return new Promise(function (res) {
@@ -7010,12 +7091,13 @@ async function forwardMomentVideo(mm, conv, to) {
     else { S.out.set(fm.id, fm); touchConv(conv, '[视频]', fm.created_at, false); deliver(fm); }
   } catch (e) { logErr('fwd-video', e); toast('视频转发失败，检查网络'); }
 }
-function forwardTo(m, acc) {  if (/^(sticker|video|file)$/.test(m.type) && S.v6 === false) { toast(NEED_V6); return; }
+function forwardTo(m, acc, silent) {  if (isBlocked(acc)) { if (!silent) toast('你已拉黑对方，无法转发'); return false; } if (/^(sticker|video|file)$/.test(m.type) && S.v6 === false) { if (!silent) toast(NEED_V6); return false; }
   const conv = convKeyOf(ME(), acc);
   const fm = { id: uuid(), conv, from_acc: ME(), to_acc: acc, type: m.type, body: m.type === 'text' ? parseQ(m.body).text : m.body, dur: m.dur || null, created_at: stampAfterClr(conv), _st: 'sending' };
   if (conv === S.conv) addLocal(fm);
-  else { S.out.set(fm.id, fm); touchConv(conv, previewOf(fm), fm.created_at, false); deliver(fm); SFX.send(); }
-  toast('已转发给 ' + peerName(acc));
+  else { S.out.set(fm.id, fm); touchConv(conv, previewOf(fm), fm.created_at, false); deliver(fm); if (!silent) SFX.send(); }
+  if (!silent) toast('已转发给 ' + peerName(acc));
+  return true;
 }
 
 /* ---- 会话置顶 / 消息免打扰（只记在这台手机上） ---- */
@@ -7033,7 +7115,7 @@ function togglePin(k) {
     if (sb && S.uid && isPinned(k) !== undefined) {
       const patch = { pinned_at: on ? new Date().toISOString() : null };
       sb.from('conversations').update(patch).eq('owner_acc', ME()).eq('conv_key', k).select('conv_key').then(function (r) {
-        if (r && !r.error && (!r.data || !r.data.length)) sb.from('conversations').insert({ owner_acc: ME(), conv_key: k, peer_acc: isGroupKey(k) ? ME() : peerOf(k, ME()), last_body: '', last_ts: new Date().toISOString(), last_read_ts: new Date().toISOString(), pinned_at: patch.pinned_at }).then(function () {}, function () {});
+        if (r && !r.error && (!r.data || !r.data.length)) sb.from('conversations').insert({ owner_acc: ME(), conv_key: k, peer_acc: peerOf(k, ME()), last_body: '', last_ts: new Date().toISOString(), last_read_ts: new Date().toISOString(), pinned_at: patch.pinned_at }).then(function () {}, function () {});
       }, function () {});
     }
   } catch (e) {}
@@ -7135,7 +7217,7 @@ async function logout(opts) {
   showAuth();
   try { Object.keys(localStorage).forEach(k => {
     if (k === 'ch2imgSession' || k.startsWith('ch2imgDrop:') || /^ch2ws(?:Hist|Seen|Pos)?:/.test(k)) return; // 本账号已单独清理
-    if (k.startsWith('ch2') && !/^ch2(?:theme|font|lib4:|lastV|imgq|ice|updTry|muLike:)/.test(k)) localStorage.removeItem(k);
+    if (k.startsWith('ch2') && !/^ch2(?:theme|font|lib4:|lastV|imgq|ice|updTry|muLike:|dev)/.test(k)) localStorage.removeItem(k);
   }); } catch (e) {}
   // GoTrue may leave a local token after a network failure during sign-out.
   const afterTeardown = accountGeneration;
@@ -7246,8 +7328,8 @@ async function kickOthers() {   // 退出其他设备：服务器删掉它们的
       const r2 = await sb.from('profiles').update({ kick_at: t }).eq('id', S.uid);
       if (r2 && r2.error) { toast('操作失败：' + r2.error.message); return; }
     }
-    LS.set('ch2kickAt', t); LS.set('ch2loginAt', Date.now());
-    try { await sb.auth.signOut({ scope: 'others' }); } catch (e) {}   // 其他设备的登录凭证作废（本机不受影响）
+    LS.set('ch2kickAt', t); LS.set('ch2loginAt', now() + (skewMs || 0));
+    try { const so = await sb.auth.signOut({ scope: 'others' }); if (so && so.error) logErr('kick-signout', so.error); } catch (e) { logErr('kick-signout', e); }   // 其他设备的登录凭证作废（本机不受影响）
     toast(srv ? '已退出其他设备：它们马上收不到通知，联网后会回到登录页' : '其他设备下次联网时会自动退出');
     if (srv && !ep) { try { pushSync(); } catch (e) {} }
   } catch (e) { toast('网络失败，没发出去'); }
@@ -7496,7 +7578,7 @@ function renderProfile() {
   const coverEl = $('pf-cover');
   if (coverEl) {
     const cu = (S.profiles[a] && S.profiles[a].cover_url) || '';
-    const _scu = safeCssBgUrl(cu);
+    const _scu = safeCssBgUrl(disp(cu));
     if (_scu) { coverEl.style.background = ''; coverEl.style.backgroundImage = 'url("' + _scu + '")'; coverEl.style.backgroundPosition = 'center'; coverEl.style.backgroundSize = 'cover'; coverEl.style.backgroundRepeat = 'no-repeat'; }
     else { coverEl.style.backgroundImage = ''; const h = hueOf(a); coverEl.style.background = 'linear-gradient(135deg,hsl(' + h + ',68%,62%),hsl(' + ((h + 55) % 360) + ',70%,52%))'; }
   }
@@ -7513,8 +7595,10 @@ function renderProfile() {
   const addBtn = $('pf-add');
   if (addBtn) {
     const self = a === ME();
-    addBtn.style.display = (!friend && !self) ? '' : 'none';
+    addBtn.style.display = (!friend && !self && !isBlocked(a)) ? '' : 'none';
     addBtn.dataset.acc = a;
+    addBtn.disabled = false;
+    addBtn.textContent = '加好友';
   }
 }
 function pfCall(video) {
@@ -7641,13 +7725,14 @@ async function exportChat(conv) {
 function exportHTML(peer, list, truncated) {
   const gp = isGroupKey(peer), titleName = gp ? grpName(peer) : peerName(peer);
   const d2 = t => { const d = new Date(t); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
-  const link = (u, t) => '<a href="' + esc(disp(u)) + '" target="_blank" rel="noopener">' + esc(t) + '</a>';
+  const safeMediaUrl = u => { const s = String(u || ''); return (isStoreUrl(s) || /^https?:\/\//i.test(s)) ? disp(s) : ''; };
+  const link = (u, t) => { const su = safeMediaUrl(u); return su ? '<a href="' + esc(su) + '" target="_blank" rel="noopener">' + esc(t) + '</a>' : esc(t); };
   const body = m => {
     switch (m.type) {
-      case 'text': { const q = parseQ(m.body); return (q.q ? '<blockquote>' + esc(String(q.q.snip || '').slice(0, 120)) + '</blockquote>' : '') + linkify(q.text).replace(/\n/g, '<br>'); }
-      case 'image': return '<a href="' + esc(disp(m.body)) + '" target="_blank" rel="noopener"><img src="' + esc(disp(m.body)) + '" alt="图片" loading="lazy"></a>';
+      case 'text': { const pl = parsePollMsg(m.body); if (pl) return '[投票] ' + esc(pl.q) + '（' + pl.o.map(esc).join(' / ') + '）'; const mu = parseMusicMsg(m.body); if (mu) return '[音乐] ' + esc(mu.t || '') + (mu.a ? ' - ' + esc(mu.a) : ''); const q = parseQ(m.body); return (q.q ? '<blockquote>' + esc(String(q.q.snip || '').slice(0, 120)) + '</blockquote>' : '') + linkify(q.text).replace(/\n/g, '<br>'); }
+      case 'image': { const su = safeMediaUrl(m.body); return su ? '<a href="' + esc(su) + '" target="_blank" rel="noopener"><img src="' + esc(su) + '" alt="图片" loading="lazy"></a>' : '[图片]'; }
       case 'video': return link(m.body, '[视频' + (m.dur ? ' ' + fmtDur(m.dur) : '') + '] 点开播放');
-      case 'voice': return '<audio controls preload="none" src="' + esc(disp(m.body)) + '"></audio> ' + (m.dur ? m.dur + '″' : '');
+      case 'voice': { const su = safeMediaUrl(m.body); return (su ? '<audio controls preload="none" src="' + esc(su) + '"></audio> ' : '[语音] ') + (m.dur ? m.dur + '″' : ''); }
       case 'file': { const fl = parseFile(m.body); return fl ? link(fl.u, '[文件] ' + fl.n + (fl.s ? '（' + fmtSize(fl.s) + '）' : '')) : '[文件]'; }
       case 'sticker': { const b = String(m.body || ''); if (b.indexOf('e:') === 0) return '<span class="emo">' + esc(b.slice(2, 20)) + '</span>'; if (b.indexOf('t:') === 0) { const t = TMAP[b.slice(2)]; return '[表情：' + esc(t ? t[1] : '贴纸') + ']'; } return isStoreUrl(b) ? '<img class="stk" src="' + esc(disp(b)) + '" alt="表情" loading="lazy">' : '[表情]'; }
       case 'call': return '[通话' + (m.dur ? ' ' + fmtDur(m.dur) : '') + ']';
@@ -7655,13 +7740,14 @@ function exportHTML(peer, list, truncated) {
       default: return esc(previewOf(m));
     }
   };
-  const rows = list.map(m => '<div class="m' + (m.from_acc === ME() ? ' me' : '') + '"><div class="h"><b>' + esc(m.from_acc === ME() ? (S.me.nickname || ME()) : (gp ? peerName(m.from_acc) : peerName(peer))) + '</b> <span>' + d2(m.created_at) + '</span></div><div class="b">' + body(m) + '</div></div>').join('\n');
+  const visibleList = list.filter(m => !isCtrlMsg(m));
+  const rows = visibleList.map(m => '<div class="m' + (m.from_acc === ME() ? ' me' : '') + '"><div class="h"><b>' + esc(m.from_acc === ME() ? (S.me.nickname || ME()) : (gp ? peerName(m.from_acc) : peerName(peer))) + '</b> <span>' + d2(m.created_at) + '</span></div><div class="b">' + body(m) + '</div></div>').join('\n');
   return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chatter 聊天记录</title><style>' +
     'body{font:15px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;margin:0;padding:16px;background:#f5f3fb;color:#1d1a2e;max-width:720px;margin:0 auto}' +
     'header{padding:8px 0 14px;border-bottom:1px solid #ddd8ee;margin-bottom:10px}h1{font-size:19px;margin:0 0 4px}header p{margin:0;color:#6d6884;font-size:13px}' +
     '.m{padding:8px 0;border-bottom:1px solid #ebe8f4}.h{font-size:13px;color:#6d6884}.h b{color:#3a3360}.me .h b{color:#6c5ce7}.b{margin-top:2px;word-break:break-word}' +
     '.b img{max-width:240px;max-height:240px;border-radius:8px;display:block}.b img.stk{max-width:120px}.emo{font-size:40px}blockquote{margin:0 0 4px;padding:2px 8px;border-left:3px solid #c9c2ea;color:#6d6884;font-size:13px}audio{height:32px;vertical-align:middle}' +
-    '</style></head><body><header><h1>' + (gp ? '群聊「' + esc(titleName) + '」的聊天记录' : '和 ' + esc(titleName) + '（@' + esc(peer) + '）的聊天记录') + '</h1><p>导出时间 ' + d2(now()) + '，一共 ' + list.length + ' 条。图片、视频、语音、文件是存储空间里的链接：在“存储空间”里清理掉以后就打不开了，重要的请单独保存。</p>' + (truncated ? '<p><b>注意：</b>消息太多，只导出了最近的一部分（' + list.length + ' 条），更早的没有包含。</p>' : '') + '</header>\n' +
+    '</style></head><body><header><h1>' + (gp ? '群聊「' + esc(titleName) + '」的聊天记录' : '和 ' + esc(titleName) + '（@' + esc(peer) + '）的聊天记录') + '</h1><p>导出时间 ' + d2(now()) + '，一共 ' + visibleList.length + ' 条。图片、视频、语音、文件是存储空间里的链接：在“存储空间”里清理掉以后就打不开了，重要的请单独保存。</p>' + (truncated ? '<p><b>注意：</b>消息太多，只导出了最近的一部分（' + list.length + ' 条），更早的没有包含。</p>' : '') + '</header>\n' +
     rows + '\n</body></html>';
 }
 
@@ -8068,16 +8154,23 @@ async function pushDisable(quiet) {
   if (generation !== accountGeneration) return;
   paintPush(); if (!quiet) toast('通知已关闭（App 开着时顶部的横幅提醒还在）');
 }
+let _pushPvBusy = false;
 async function pushTogglePreview() {
-  const st = pushSt(), pv = st.pv === false;
+  if (_pushPvBusy) return;
+  _pushPvBusy = true;
+  const gen = accountGeneration, st = pushSt(), pv = st.pv === false;
   try {
     const reg = await swActive(), sub = await reg.pushManager.getSubscription();
+    if (gen !== accountGeneration) return;
     if (!sub) throw new Error('这台手机的通知登记丢了，请先关闭再重新开启');
-    await pushSave(sub, pv); LS.set(pushKey(), Object.assign({}, st, { pv, ep: sub.endpoint, at: now() }));
+    await pushSave(sub, pv);
+    if (gen !== accountGeneration) return;
+    LS.set(pushKey(), Object.assign({}, st, { pv, pvDirty: false, ep: sub.endpoint, at: now() }));
     LS.set('ch2hideBanner', !pv);
     setBtnVal('btn-hide-banner', '横幅藏正文', !pv ? '开' : '关');
     toast(pv ? '通知与应用内横幅均会显示消息内容' : '通知与应用内横幅均只显示“发来一条新消息”，不显示内容');
-  } catch (e) { toast(e.message || '没改成功'); }
+  } catch (e) { if (gen === accountGeneration) toast(e.message || '没改成功'); }
+  finally { _pushPvBusy = false; }
   paintPush();
 }
 async function pushSync() {   // 每次打开 App：确认这台手机的登记还在（系统换了推送地址、隔几天刷新一次）
@@ -8097,9 +8190,9 @@ async function pushSync() {   // 每次打开 App：确认这台手机的登记�
       sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(pub) });
     }
     if (generation !== accountGeneration) return;
-    if (sub.endpoint !== st.ep || now() - (st.at || 0) > 3 * 86400000) {
+    if (st.pvDirty || sub.endpoint !== st.ep || now() - (st.at || 0) > 3 * 86400000) {
       await pushSave(sub, st.pv !== false);
-      if (generation === accountGeneration) LS.set(pushKey(), Object.assign({}, st, { ep: sub.endpoint, at: now() }));
+      if (generation === accountGeneration) LS.set(pushKey(), Object.assign({}, st, { pvDirty: false, ep: sub.endpoint, at: now() }));
     }
   } catch (e) { logErr('push-sync', e.message || e); }
 }
@@ -8544,25 +8637,195 @@ function probeAccountService(force) {
 }
 window.addEventListener('online', () => probeAccountService(false));
 const WHERE_SPOTS = [
-  { tag: '废弃工业风', name: '城郊老棉纺厂 / 旧铁道段', desc: '适合傍晚拍逆光剪影，安静不挤人，注意结伴和安全边界。', kw: '遗址公园' },
-  { tag: '冷门看日落', name: '高架桥下江边防洪堤', desc: '视野开阔没商业街吵闹，带两杯冰美式就能坐一下午。', kw: '湿地公园' },
-  { tag: '深夜放空', name: '24 小时旧书店 / 山顶观景台', desc: '吹风发呆或者跟死党聊通宵的好地方，远离网红打卡人潮。', kw: '观景台 山顶公园' },
-  { tag: '城市秘境', name: '老城区水塔 / 废弃温室植物园', desc: '保留着二三十年前的城市肌理，走进去像换了一个时代。', kw: '植物园 遗址' },
-  { tag: '小众野餐', name: '郊区水库大坝草坡', desc: '人少风大，傍晚水面倒影绝佳，记得把垃圾顺手带走。', kw: '水库 公园' }
-];
-let _whereLastIdx = -1;
+  { cat: '日落水岸', tag: '冷门看日落', name: '江边防洪堤长廊', desc: '视野开阔没商业街吵闹，带两杯冰美式就能吹风坐一下午。', kw: '江边 公园' },
+  { cat: '日落水岸', tag: '水面倒影', name: '郊区水库大坝草坡', desc: '人少风大，傍晚晚霞倒映在水面上特别出片，走时顺手带走垃圾。', kw: '水库 湿地公园' },
+  { cat: '日落水岸', tag: '渡轮吹风', name: '老码头轮渡航线', desc: '花几块钱坐一趟跨江轮渡，看两岸灯火慢慢亮起来，比观光船舒服。', kw: '轮渡 码头' },
+  { cat: '日落水岸', tag: '安静垂钓', name: '湿地公园木栈道', desc: '芦苇荡和水鸟离得很近，沿着木栈道慢走半小时特别解压。', kw: '湿地公园' },
+  { cat: '日落水岸', tag: '桥下光影', name: '跨江大桥桥底绿道', desc: '晴天下午桥洞切出的光影很好看，骑车或散步都很凉快。', kw: '滨江绿道' },
+  { cat: '日落水岸', tag: '湖畔发呆', name: '城郊冷门小湖环线', desc: '避开市中心热门湖泊，找个能看水波的长椅聊天听歌。', kw: '湖泊 公园' },
 
-/* ================= 20261204o 聊天媒体与文件相册 + 轻量投票 ================= */
+  { cat: '城市老街', tag: '慢走扫街', name: '老城区菜市场周边小巷', desc: '早上去最有烟火气，刚出锅的早点和几十年老店都在巷子深处。', kw: '老街 菜市场' },
+  { cat: '城市老街', tag: '复古质感', name: '老邮局与旧书报亭街区', desc: '挑一张明信片顺手寄给朋友，顺路逛逛藏在居民楼下的旧货铺。', kw: '老街 书店' },
+  { cat: '城市老街', tag: '雨天好去处', name: '老式骑楼或连廊老街', desc: '下小雨也不用打伞，边走边看老建筑细节，累了就钻进糖水铺。', kw: '历史街区' },
+  { cat: '城市老街', tag: '校园散步', name: '大学城梧桐大道', desc: '树荫浓密、节奏慢，傍晚去操场边坐一会儿像回到学生时代。', kw: '大学 公园' },
+  { cat: '城市老街', tag: '居民区宝藏', name: '老小区底商咖啡馆', desc: '没有连锁店的嘈杂，老板往往健谈，适合跟好友慢慢聊一下午。', kw: '社区 咖啡馆' },
+  { cat: '城市老街', tag: '古建静坐', name: '城市角落冷门古寺或祠堂', desc: '红墙树影间特别安静，手机调成静音坐十分钟心就静下来了。', kw: '古寺 文化公园' },
+
+  { cat: '深夜放空', tag: '俯瞰全城', name: '山顶免费观景台', desc: '晚上吹风看城市车流像星河一样铺开，远离商圈人潮。', kw: '观景台 山顶公园' },
+  { cat: '深夜放空', tag: '深夜阅读', name: '24 小时独立书店', desc: '灯光柔和不吵闹，随手翻两本平时不会买的书，很适合深夜充电。', kw: '24小时 书店' },
+  { cat: '深夜放空', tag: '夜跑漫步', name: '体育中心外圈夜跑道', desc: '灯光亮堂安全，不跑步也可以戴着耳机慢走两圈把烦恼走掉。', kw: '体育中心 公园' },
+  { cat: '深夜放空', tag: '看飞机起降', name: '机场外围观机草坪', desc: '看大飞机低空掠过头顶，轰鸣声过后特别释放压力，注意合法安全区域。', kw: '机场 观景' },
+  { cat: '深夜放空', tag: '桥头夜景', name: '人行天桥看车流延时', desc: '找一座视野开阔的人行天桥，吹着晚风看晚高峰灯带流动。', kw: '夜景 广场' },
+  { cat: '深夜放空', tag: '安静听歌', name: '夜间开放的滨水广场', desc: '晚上人散了以后空旷又凉爽，跟朋友一人一只耳机坐台阶上聊天。', kw: '滨水广场' },
+
+  { cat: '工业文艺', tag: '工业风拍照', name: '旧棉纺厂或老铁路遗址公园', desc: '红砖厂房和废弃铁轨很有电影感，傍晚拍逆光剪影特别出片。', kw: '遗址公园 文创园' },
+  { cat: '工业文艺', tag: '免费看展', name: '市级美术馆或小众画廊', desc: '很多常设展免费免预约，空调足又安静，逛完心情会变轻盈。', kw: '美术馆 艺术中心' },
+  { cat: '工业文艺', tag: '城市肌理', name: '老水塔与老植物温室', desc: '保留着二三十年前的城市模样，走进去像跨进另一个慢速时空。', kw: '植物园 遗址' },
+  { cat: '工业文艺', tag: '黑胶与胶片', name: '独立唱片店或二手书屋', desc: '挑一张老专辑或翻翻绝版画册，经常能撞见意想不到的惊喜。', kw: '独立书店 唱片店' },
+  { cat: '工业文艺', tag: '免费涨知识', name: '地质馆或城市规划馆', desc: '冷门但展品很硬核，巨型城市沙盘和矿石展厅比想象中有趣得多。', kw: '博物馆 规划馆' },
+  { cat: '工业文艺', tag: '手作放松', name: '陶艺或木工体验小店', desc: '放下手机专注做两小时手工，成品还能带回家留作纪念。', kw: '手作 陶艺' },
+
+  { cat: '山野公园', tag: '轻徒步', name: '近郊森林步道', desc: '不用专业装备，穿双运动鞋走一个小时吸满负氧离子。', kw: '森林公园 步道' },
+  { cat: '山野公园', tag: '草坪躺平', name: '城市大草坪野餐区', desc: '带块野餐垫和水果零食，晒着太阳发呆或者打两把桌游。', kw: '草坪 公园' },
+  { cat: '山野公园', tag: '环线骑行', name: '绿道共享单车慢骑', desc: '挑一条有树荫的绿道骑五公里，风吹在脸上比刷手机爽太多。', kw: '绿道 骑行' },
+  { cat: '山野公园', tag: '花季打卡', name: '植物园冷门专类园', desc: '避开正门主路，往竹林、蕨类园或药草园深处走，清静又好看。', kw: '植物园' },
+  { cat: '山野公园', tag: '登高望远', name: '半小时能登顶的小山包', desc: '爬起来不累，山顶凉亭吹风喝口水，刚好把一周疲惫清零。', kw: '山体公园 登山步道' },
+  { cat: '山野公园', tag: '听水声', name: '郊区溪谷亲水步道', desc: '夏天特别凉快，沿着溪水慢走听水声，整个人都会松弛下来。', kw: '溪谷 森林公园' },
+
+  { cat: '夜市小店', tag: '烟火夜宵', name: '居民区夜间大排档一条街', desc: '避开游客扎堆的网红街，找本地人排队的烧烤、炒粉和冰粉摊。', kw: '夜市 美食街' },
+  { cat: '夜市小店', tag: '寻味早茶', name: '老字号早点铺或茶楼', desc: '早起半小时去吃顿热腾腾的现做早点，一天开头就很有满足感。', kw: '老字号 早餐' },
+  { cat: '夜市小店', tag: '甜品治愈', name: '巷子里的手工糖水铺', desc: '一碗冰镇双皮奶或绿豆沙，花钱不多但幸福感拉满。', kw: '糖水铺 甜品' },
+  { cat: '夜市小店', tag: '周末淘货', name: '花鸟鱼虫市场或文玩早市', desc: '花十几块钱买一束鲜花或一盆小绿植，顺便看看热闹的市井日常。', kw: '花卉市场 花鸟市场' },
+  { cat: '夜市小店', tag: '微醺小聚', name: '安静的社区精酿小酒馆', desc: '不吵闹没有震耳音乐，点一杯低度果酒跟朋友聊近况刚刚好。', kw: '精酿 小酒馆' },
+  { cat: '夜市小店', tag: '热气腾腾', name: '社区老火锅或砂锅小馆', desc: '降温天或者下雨天最适合，围坐一起吃顿热乎饭什么烦心事都淡了。', kw: '老火锅 砂锅' }
+];
+const WHERE_LIVE_KW_EN = {
+  '全部': ['park', 'cafe', 'coffee', 'bookstore', 'museum', 'viewpoint', 'bakery', 'garden', 'lake', 'gallery', 'trail', 'market', 'library', 'plaza', 'waterfront', 'botanical', 'dessert', 'tea', 'restaurant', 'beach', 'hill', 'square'],
+  '吃喝小店': ['cafe', 'coffee', 'bakery', 'dessert', 'tea', 'restaurant', 'market', 'bistro', 'ramen', 'brunch', 'bar', 'ice cream'],
+  '公园自然': ['park', 'garden', 'botanical', 'trail', 'lake', 'beach', 'hill', 'forest', 'nature', 'river'],
+  '文艺看展': ['museum', 'gallery', 'bookstore', 'library', 'art', 'theater', 'culture', 'historic'],
+  '夜景水岸': ['viewpoint', 'waterfront', 'plaza', 'square', 'bridge', 'pier', 'harbor', 'promenade', 'marina']
+};
+const _whereOutCN = (lat, lon) => lon < 72 || lon > 138 || lat < 17 || lat > 55;
+const WHERE_LIVE_KW = {
+  '全部': ['公园', '咖啡馆', '独立书店', '观景台', '湿地公园', '老街', '美术馆', '文创园', '夜市', '博物馆', '植物园', '糖水', '茶馆', '滨江', '古镇', '森林公园', '小吃街', '小酒馆', '图书馆', '艺术中心', '水库', '花鸟市场', '游船码头', '山顶公园'],
+  '吃喝小店': ['咖啡馆', '夜市', '小吃街', '糖水', '老字号', '甜品', '茶馆', '小酒馆', '火锅', '烧烤', '烘焙', '私房菜'],
+  '公园自然': ['公园', '湿地公园', '植物园', '森林公园', '山顶公园', '绿道', '水库', '湖', '溪谷', '草坪'],
+  '文艺看展': ['独立书店', '美术馆', '博物馆', '文创园', '艺术中心', '图书馆', '画廊', '遗址公园', '手作', '唱片店'],
+  '夜景水岸': ['观景台', '滨江', '老街', '古镇', '广场', '码头', '轮渡', '夜游', '大桥', '湖畔']
+};
+let _whereCat = '全部', _whereBag = [], _whereLastKey = '';
+let _wherePos = null, _wherePosAt = 0, _whereTdt = null, _whereLiveQ = [], _whereLiveCursor = { cat: '', kwIdx: 0, radIdx: 0, start: 0 }, _whereFetchP = null, _whereFetchCat = '', _whereFetchSeq = 0;
+function _whereSeenKey() { return 'ch2whereSeen:' + (S.uid || 'guest'); }
+function _whereSeenSet() { try { return new Set(LS.get(_whereSeenKey(), []) || []); } catch (e) { return new Set(); } }
+function _whereMarkSeen(name) {
+  try {
+    const arr = (LS.get(_whereSeenKey(), []) || []).filter(x => x !== name);
+    arr.push(name);
+    LS.set(_whereSeenKey(), arr.slice(-500));
+  } catch (e) {}
+}
+function _whereDistM(a, b) {
+  const rad = d => d * Math.PI / 180, dLat = rad(b.lat - a.lat), dLon = rad(b.lon - a.lon);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
+  return 6371008.8 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+async function _whereGetPos() {
+  if (_wherePos && Date.now() - _wherePosAt < 600000) return _wherePos;
+  if (!navigator.geolocation) return null;
+  return new Promise(res => {
+    let done = false;
+    const fin = v => { if (done) return; done = true; if (v) { _wherePos = v; _wherePosAt = Date.now(); } res(v); };
+    const tm = setTimeout(() => fin(null), 5000);
+    try {
+      navigator.geolocation.getCurrentPosition(
+        p => { clearTimeout(tm); fin({ lat: p.coords.latitude, lon: p.coords.longitude }); },
+        () => { clearTimeout(tm); fin(null); },
+        { enableHighAccuracy: false, maximumAge: 300000, timeout: 4500 }
+      );
+    } catch (e) { clearTimeout(tm); fin(null); }
+  });
+}
+async function _whereGetTdt() {
+  if (_whereTdt !== null) return _whereTdt;
+  try {
+    if (sb) {
+      const r = await sb.from('app_config').select('value').eq('key', 'navigation').maybeSingle();
+      const v = r && !r.error && r.data && r.data.value;
+      if (v && typeof v.tdt === 'string' && /^[0-9a-f]{32}$/i.test(v.tdt)) { _whereTdt = v.tdt; return _whereTdt; }
+    }
+  } catch (e) {}
+  _whereTdt = '';
+  return '';
+}
+function _whereFetchMore(cat) {
+  if (_whereFetchP && _whereFetchCat === cat) return _whereFetchP;
+  const mySeq = ++_whereFetchSeq;
+  _whereFetchCat = cat;
+  const p = (async () => {
+  try {
+    const pos = await _whereGetPos();
+    if (!pos) return;
+    if (_whereLiveCursor.cat !== cat) _whereLiveCursor = { cat, kwIdx: 0, radIdx: 0, start: 0 };
+    const abroad = _whereOutCN(pos.lat, pos.lon);
+    const kws = (abroad ? WHERE_LIVE_KW_EN[cat] : WHERE_LIVE_KW[cat]) || (abroad ? WHERE_LIVE_KW_EN['全部'] : WHERE_LIVE_KW['全部']);
+    const rads = [4000, 12000, 30000, 80000];
+    const tdt = abroad ? '' : await _whereGetTdt();
+    const seen = _whereSeenSet();
+    const queued = new Set(_whereLiveQ.map(x => x.name));
+    for (let tries = 0; tries < 4 && _whereLiveQ.length < 8; tries++) {
+      const kw = kws[_whereLiveCursor.kwIdx % kws.length];
+      const radius = rads[Math.min(_whereLiveCursor.radIdx, rads.length - 1)];
+      let items = [];
+      if (tdt && !abroad) {
+        try {
+          const post = { keyWord: kw, level: 14, queryRadius: radius, pointLonlat: pos.lon.toFixed(6) + ',' + pos.lat.toFixed(6), queryType: 3, start: _whereLiveCursor.start, count: 20, show: 2 };
+          const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 5000);
+          const r = await fetch('https://api.tianditu.gov.cn/v2/search?postStr=' + encodeURIComponent(JSON.stringify(post)) + '&type=query&tk=' + tdt, { signal: ac.signal });
+          clearTimeout(tm);
+          if (r.ok) {
+            const d = await r.json();
+            items = (d && d.pois || []).map(p => {
+              const m = /(-?\d+(?:\.\d+)?)[,\s]+(-?\d+(?:\.\d+)?)/.exec(String(p.lonlat || ''));
+              if (!m || !p.name) return null;
+              const lat = +m[2], lon = +m[1], dm = _whereDistM(pos, { lat, lon });
+              return { live: true, cat, tag: kw, name: String(p.name).trim(), addr: String(p.address || p.typeName || '').trim(), lat, lon, distM: dm, desc: (dm < 1000 ? Math.round(dm) + ' 米' : (dm / 1000).toFixed(1) + ' 公里') + (p.address ? ' · ' + p.address : ''), kw: String(p.name).trim() };
+            }).filter(Boolean);
+          }
+        } catch (e) {}
+      }
+      if (!items.length) {
+        try {
+          const shifts = [[0,0],[1,0],[-1,0],[0,1],[0,-1],[0.7,0.7],[-0.7,0.7],[0.7,-0.7],[-0.7,-0.7]];
+          const sh = shifts[_whereLiveCursor.radIdx === 0 ? 0 : ((_whereLiveCursor.kwIdx + _whereLiveCursor.start) % (shifts.length - 1)) + 1];
+          const deg = _whereLiveCursor.radIdx === 0 ? 0 : (_whereLiveCursor.radIdx === 1 ? 0.045 : _whereLiveCursor.radIdx === 2 ? 0.11 : 0.22);
+          const qLat = Math.max(-85, Math.min(85, pos.lat + sh[0] * deg));
+          const qLon = pos.lon + sh[1] * deg;
+          const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 5000);
+          const r = await fetch('https://photon.komoot.io/api/?q=' + encodeURIComponent(kw) + '&lat=' + qLat.toFixed(5) + '&lon=' + qLon.toFixed(5) + '&limit=25', { signal: ac.signal });
+          clearTimeout(tm);
+          if (r.ok) {
+            const d = await r.json();
+            items = (d && d.features || []).map(f => {
+              const c = f && f.geometry && f.geometry.coordinates, pr = f && f.properties || {};
+              if (!c || !pr.name) return null;
+              const lon = +c[0], lat = +c[1], dm = _whereDistM(pos, { lat, lon });
+              if (dm > radius * 1.5) return null;
+              const addr = [pr.city, pr.district, pr.street].filter(Boolean).join('');
+              return { live: true, cat, tag: kw, name: String(pr.name).trim(), addr, lat, lon, distM: dm, desc: (dm < 1000 ? Math.round(dm) + ' 米' : (dm / 1000).toFixed(1) + ' 公里') + (addr ? ' · ' + addr : ''), kw: String(pr.name).trim() };
+            }).filter(Boolean);
+          }
+        } catch (e) {}
+      }
+      const fresh = items.filter(x => x.name && !seen.has(x.name) && !queued.has(x.name));
+      for (let i = fresh.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = fresh[i]; fresh[i] = fresh[j]; fresh[j] = t; }
+      if (mySeq !== _whereFetchSeq || cat !== _whereCat) return;
+      fresh.forEach(x => { queued.add(x.name); _whereLiveQ.push(x); });
+      _whereLiveCursor.kwIdx++;
+      if (_whereLiveCursor.kwIdx % kws.length === 0) {
+        if (_whereLiveCursor.radIdx < rads.length - 1) _whereLiveCursor.radIdx++;
+        else _whereLiveCursor.start = (_whereLiveCursor.start + 20) % 100;
+      }
+    }
+  } finally { if (_whereFetchP === p) { _whereFetchP = null; _whereFetchCat = ''; } }
+  })();
+  _whereFetchP = p;
+  return p;
+}
+
+/* ================= 20261204z 聊天媒体与文件相册 + 轻量投票 ================= */
 let cmState = { conv: '', tab: 'image', items: [], cursor: null, hasMore: false, loading: false, gen: 0 };
 let cmVideoMsg = null;
 function closeCmVideo() {
   const vm = $('cm-video-modal');
   if (vm) { vm.classList.remove('active'); vm.setAttribute('aria-hidden', 'true'); }
-  const vb = $('cm-video-box'); if (vb) vb.innerHTML = '';
+  const vb = $('cm-video-box');
+  if (vb) { const v = vb.querySelector('video'); if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} } vb.innerHTML = ''; }
   cmVideoMsg = null;
 }
 function openCmVideo(m) {
-  if (!m || !m.body) return;
+  if (!m || !m.body || !isStoreUrl(m.body)) return;
+  stopAudio(); musicPause();
   cmVideoMsg = m;
   const vb = $('cm-video-box');
   if (vb) vb.innerHTML = '<video src="' + esc(disp(m.body)) + '" controls autoplay playsinline webkit-playsinline></video>';
@@ -8584,18 +8847,18 @@ function renderMediaGallery() {
   if (!list.length && cmState.loading) { box.innerHTML = '<div class="cm-empty">正在加载…</div>'; return; }
   if (!list.length) {
     const label = cmState.tab === 'image' ? '图片' : cmState.tab === 'video' ? '视频' : '文件';
-    box.innerHTML = '<div class="cm-empty">这里还没有' + label + '记录</div>' + (cmState.hasMore ? '<button type="button" class="cm-more" data-cm-more="1">继续往更早翻找</button>' : '');
+    box.innerHTML = cmState.err ? '<div class="cm-empty">加载失败，请检查网络</div><button type="button" class="cm-more" data-cm-more="1">点击重试</button>' : '<div class="cm-empty">这里还没有' + label + '记录</div>' + (cmState.hasMore ? '<button type="button" class="cm-more" data-cm-more="1">继续往更早翻找</button>' : '');
     return;
   }
   let h = '';
   if (cmState.tab === 'image') {
     h = '<div class="cm-grid">' + list.map(m => {
       const full = disp(m.body), src = /[#&]t=1(?:&|$)/.test(full) ? full.split('#')[0] + '.t' : full;
-      return '<div class="cm-cell" data-cm-img="' + esc(m.id) + '"><img src="' + esc(src) + '" data-full="' + esc(full) + '" alt="" loading="lazy" onerror="if(this.dataset.full&&this.src!==this.dataset.full){this.src=this.dataset.full;}"><button type="button" class="cm-loc" data-cm-go="' + esc(m.id) + '">定位</button></div>';
+      return '<div class="cm-cell" data-cm-img="' + esc(m.id) + '"><img src="' + esc(src) + '" data-full="' + esc(full) + '" alt="" loading="lazy" onerror="this.onerror=null;if(this.dataset.full&&!this.dataset.tf){this.dataset.tf=\'1\';this.src=this.dataset.full;}"><button type="button" class="cm-loc" data-cm-go="' + esc(m.id) + '">定位</button></div>';
     }).join('') + '</div>';
   } else if (cmState.tab === 'video') {
     h = '<div class="cm-grid">' + list.map(m => {
-      const cov = (typeof m.cover === 'string' && m.cover.indexOf(SUPABASE_URL + '/storage/v1/object/public/chat-media/') === 0) ? disp(m.cover) : disp(m.body + '.jpg');
+      const cov = (typeof m.cover === 'string' && isStoreUrl(m.cover)) ? disp(m.cover) : disp(String(m.body).split(/[?#]/)[0] + '.jpg');
       return '<div class="cm-cell" data-cm-vid="' + esc(m.id) + '"><img src="' + esc(cov) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'"><span class="cm-play"><svg class="ic" viewBox="0 0 24 24" style="width:28px;height:28px;fill:currentColor;stroke:none"><polygon points="8,5 19,12 8,19"/></svg></span>' + (m.dur > 0 ? '<span class="cm-dur">' + esc(fmtDur(m.dur)) + '</span>' : '') + '<button type="button" class="cm-loc" data-cm-go="' + esc(m.id) + '">定位</button></div>';
     }).join('') + '</div>';
   } else {
@@ -8625,17 +8888,18 @@ async function loadMediaGalleryMore() {
     if (gen !== cmState.gen || cGen !== chatGeneration) return;
     const raw = data || [];
     const seen = new Set(cmState.items.map(x => x.id));
-    raw.map(rowToMsg).filter(m => m && !isHidden(m) && m.body && !seen.has(m.id)).forEach(m => cmState.items.push(m));
+    cmState.err = false;
+    raw.map(rowToMsg).filter(m => m && !isHidden(m) && m.body && !seen.has(m.id) && (m.type === 'file' || isStoreUrl(m.body))).forEach(m => cmState.items.push(m));
     cmState.cursor = raw.length ? raw[raw.length - 1] : cmState.cursor;
     cmState.hasMore = raw.length >= 60;
-  } catch (e) { logErr('media-gallery', e); toast('加载相册失败，请稍后重试'); }
+  } catch (e) { cmState.err = true; logErr('media-gallery', e); toast('加载相册失败，请稍后重试'); }
   if (gen !== cmState.gen || cGen !== chatGeneration) return;
   cmState.loading = false; renderMediaGallery();
 }
 function openMediaGallery(convKey) {
   const conv = convKey || S.conv; if (!conv) return;
-  closeSearch();
-  cmState = { conv, tab: 'image', items: [], cursor: null, hasMore: true, loading: false, gen: cmState.gen + 1 };
+  closeCmVideo(); closeSearch();
+  cmState = { conv, tab: 'image', items: [], cursor: null, hasMore: true, loading: false, err: false, gen: cmState.gen + 1 };
   const el = $('chat-media');
   if (el) { el.classList.add('active'); el.setAttribute('aria-hidden', 'false'); }
   loadMediaGalleryMore();
@@ -8651,6 +8915,7 @@ function sendPollToConv(conv, peer, poll) {
   }
   const gp = isGroupKey(conv);
   if (!gp && isBlocked(peer)) { toast('你已拉黑对方，无法发起投票'); return; }
+  if (gp && groupMuteState(gidOf(conv)).muted) { toast('该群已禁言，无法发起投票'); return; }
   const m = { id: uuid(), conv, from_acc: ME(), to_acc: gp ? conv : peer, type: 'text', body, dur: 0, created_at: stampAfterClr(conv), _st: 'sending' };
   S.out.set(m.id, m); saveOutQueue();
   touchConv(conv, previewOf(m), m.created_at, false);
@@ -8667,11 +8932,11 @@ function openPollComposer(preset) {
   ], (vals) => {
     const q = String((vals && vals[0]) || '').trim();
     if (!q) return '请先填投票标题';
-    const rawOpts = String((vals && vals[1]) || '').split(/[,，、/\n]+/).map(x => x.trim()).filter(Boolean);
+    const rawOpts = String((vals && vals[1]) || '').split(/[,，、\n]+/).map(x => x.replace(/\u2063+/g, '').trim()).filter(Boolean);
     const opts = Array.from(new Set(rawOpts)).slice(0, 8);
     if (opts.length < 2) return '请至少填写 2 个不同的选项（用逗号隔开）';
     const multi = /多|1|yes|true/i.test(String((vals && vals[2]) || '').trim()) ? 1 : 0;
-    const poll = { q: q.slice(0, 80), o: opts.map(x => x.slice(0, 40)), m: multi };
+    const poll = { q: q.replace(/\u2063+/g, '').slice(0, 80), o: opts.map(x => x.slice(0, 40)), m: multi };
     if (p.pickTarget) {
       setTimeout(() => {
         const items = [];
@@ -8693,8 +8958,13 @@ function castVote(pid, idx) {
   if (!S.conv || !pid) return;
   if (!canSendHere()) { toast('当前会话已禁言或拉黑，无法投票'); return; }
   const target = S.msgs.find(x => x.id === pid);
-  const poll = target && parsePollMsg(target.body);
+  if (!target) return;
+  if (target._st) { toast('投票正在发送，请稍候'); return; }
+  const poll = parsePollMsg(target.body);
   if (!poll || idx < 0 || idx >= poll.o.length) return;
+  const nowMs = Date.now(); S._voteAt = S._voteAt || {};
+  if (nowMs - (S._voteAt[pid] || 0) < 400) return;
+  S._voteAt[pid] = nowMs;
   const byUser = (S._polls && S._polls.get(pid)) || new Map();
   const prev = byUser.get(ME()) || [];
   let next;
@@ -8710,19 +8980,73 @@ function castVote(pid, idx) {
   try { SFX.tap(); } catch (e) {}
 }
 
-function openWhereToday() {
+function nextWhereSpot(pool) {
+  const keys = pool.map(x => x.name);
+  _whereBag = _whereBag.filter(k => keys.indexOf(k) >= 0);
+  if (!_whereBag.length) {
+    _whereBag = keys.slice();
+    for (let i = _whereBag.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = _whereBag[i]; _whereBag[i] = _whereBag[j]; _whereBag[j] = tmp;
+    }
+    if (_whereBag.length > 1 && _whereBag[0] === _whereLastKey) {
+      const first = _whereBag.shift(); _whereBag.push(first);
+    }
+  }
+  const pickedKey = _whereBag.shift();
+  _whereLastKey = pickedKey;
+  return pool.find(x => x.name === pickedKey) || pool[0];
+}
+async function openWhereToday() {
   const uid = S.uid || 'guest';
   const savedKey = 'ch2whereFav:' + uid;
-  const favs = savedKey ? (LS.get(savedKey, []) || []) : [];
-  const pool = WHERE_SPOTS.concat(favs);
-  let idx = Math.floor(Math.random() * pool.length);
-  if (pool.length > 1 && idx === _whereLastIdx) idx = (idx + 1) % pool.length;
-  _whereLastIdx = idx;
-  const pick = pool[idx];
+  const favs = (LS.get(savedKey, []) || []).map(f => Object.assign({ cat: '我的私藏' }, f));
+  const allPool = WHERE_SPOTS.concat(favs);
+  const cats = ['全部', '吃喝小店', '公园自然', '文艺看展', '夜景水岸'].concat(favs.length ? ['我的私藏'] : []);
+  let pick = null;
+  if (_whereCat !== '我的私藏') {
+    if (!_whereLiveQ.length && navigator.onLine !== false) {
+      toast('正在为你找附近不重复的真实去处…');
+      await _whereFetchMore(_whereCat);
+    }
+    if (_whereLiveQ.length) {
+      pick = _whereLiveQ.shift();
+      _whereMarkSeen(pick.name);
+      if (_whereLiveQ.length < 3) _whereFetchMore(_whereCat);
+    }
+  }
+  if (!pick) {
+    const mapCat = { '吃喝小店': ['夜市小店', '城市老街'], '公园自然': ['山野公园', '日落水岸'], '文艺看展': ['工业文艺', '城市老街'], '夜景水岸': ['深夜放空', '日落水岸'], '我的私藏': ['我的私藏'] };
+    const allow = mapCat[_whereCat];
+    const filtered = (_whereCat === '全部' || !allow) ? allPool : allPool.filter(x => allow.indexOf(x.cat) >= 0);
+    const pool = filtered.length ? filtered : allPool;
+    pick = nextWhereSpot(pool);
+  }
+  const seenCount = _whereSeenSet().size;
   const acts = [
-    { label: '换一个灵感', fn: () => setTimeout(openWhereToday, 30) },
-    { label: '打开地图搜索这个地点', fn: () => { openNavigation(null, null, true, '#q=' + encodeURIComponent(pick.kw || pick.name)); } },
-    { label: '发到聊天发起投票', fn: () => { const others = pool.filter(x => x.name !== pick.name).sort(() => Math.random() - 0.5).slice(0, 2).map(x => x.name); setTimeout(() => openPollComposer({ q: '今天去哪玩？', opts: [pick.name].concat(others), pickTarget: true }), 40); } },
+    { label: pick.live ? '换一个附近真实地点（已避开 ' + seenCount + ' 个）' : '换一个灵感（允许定位可推荐无限附近真实去处）', fn: () => setTimeout(openWhereToday, 30) },
+    { label: '按分类筛选（当前：' + _whereCat + '）', fn: () => {
+      setTimeout(() => {
+        openActs('选择想去的分类', cats.map(c => ({
+          label: (c === _whereCat ? '当前：' : '') + c,
+          fn: () => { _whereCat = c; _whereLiveQ = []; _whereBag = []; setTimeout(openWhereToday, 30); }
+        })).concat([{ label: '重置已看过记录（' + seenCount + ' 条）', fn: () => { try { localStorage.removeItem(_whereSeenKey()); } catch (e) {} _whereLiveQ = []; _whereLiveCursor = { cat: _whereCat, kwIdx: 0, radIdx: 0, start: 0 }; toast('已清空看过记录，重新开始推荐'); setTimeout(openWhereToday, 30); } }, { label: '返回', fn: () => setTimeout(openWhereToday, 30) }]));
+      }, 30);
+    }},
+    { label: pick.live ? '直接地图定位去这里' : '去地图搜我附近的真实地点', fn: () => {
+      if (pick.live && Number.isFinite(pick.lat) && Number.isFinite(pick.lon)) {
+        const h = '#lat=' + pick.lat.toFixed(6) + '&lon=' + pick.lon.toFixed(6) + '&name=' + encodeURIComponent(pick.name) + '&addr=' + encodeURIComponent(pick.addr || '');
+        openNavigation(null, null, true, h);
+      } else {
+        openNavigation(null, null, true, '#q=' + encodeURIComponent(pick.kw || pick.name));
+      }
+    }},
+    { label: '发到聊天发起投票', fn: () => {
+      const cleanNm = s => String(s || '').replace(/[,，、\n]+/g, ' ').trim();
+      const liveOthers = _whereLiveQ.slice(0, 2).map(x => cleanNm(x.name));
+      const others = liveOthers.length >= 2 ? liveOthers : allPool.filter(x => x.name !== pick.name).sort(() => Math.random() - 0.5).slice(0, 2).map(x => cleanNm(x.name));
+      setTimeout(() => openPollComposer({ q: '今天去哪玩？', opts: [cleanNm(pick.name)].concat(others), pickTarget: true }), 40);
+    }},
     { label: '添加我的私藏地点', fn: () => {
       openForm('记一个我的私藏小众地点', [
         { label: '地点名字', ph: '比如：西郊旧水塔', max: 30 },
@@ -8820,7 +9144,8 @@ function bindUI() {
       if (btn.dataset.tab === 'me') { probeAccountService(false); renderEnv(); }
       if (btn.dataset.tab === 'contacts') grpInvitesLoad(true);
       if (btn.dataset.tab === 'apps') renderApps();
-      if (btn.dataset.tab === 'moments') { momentNotifyCheck(); paintMomentsHead(); applyMomentCover(); loadMyCover(); momentsLoad(true); setTimeout(markMomentsSeen, 1500); }
+      clearTimeout(_moSeenT);
+      if (btn.dataset.tab === 'moments') { momentNotifyCheck(); paintMomentsHead(); applyMomentCover(); loadMyCover(); momentsLoad(true); _moSeenT = setTimeout(markMomentsSeen, 1500); }
     };
   });
   setInterval(() => { try { if (!document.hidden && $('tab-me').classList.contains('active')) renderEnv(); } catch (e) {} }, 1500);   // 诊断页自动刷新：实时通道连上后会自己变绿
@@ -8885,10 +9210,19 @@ function bindUI() {
   }, { passive: true });
   chatView.addEventListener('touchcancel', () => { edgeSwipe = null; }, { passive: true });
   window.addEventListener('popstate', (e) => {
+    if ($('priv-veil')?.classList.contains('on')) { if (window.__chatterManualVeil && window.__chatterUnlockVeil) window.__chatterUnlockVeil(); if (S.conv) history.pushState({ chat: 1 }, ''); else if (needGuard) armGuard(); return; }
     if (navPanel) { try { if (navPanel.frame && navPanel.frame.contentWindow && navPanel.frame.contentWindow.handleChatterBack && navPanel.frame.contentWindow.handleChatterBack()) { history.pushState({ navigation: true }, ''); return; } } catch (err) {} closeNavigation(false); return; }
     if (S.call || GC.on) { armGuard(); return; }   // 通话或群语音界面不让滑走
     if (window.ChatterSearch && window.ChatterSearch.onPop(e)) return;   // 搜索里：退一层（结果页 → 首页 → 关掉）
     if (window.ChatterMusic && window.ChatterMusic.onPop(e)) return;     // 音乐里：退一层（正在播放 → 列表 → 首页 → 关掉）
+    const keepState = () => { if (S.conv) history.pushState({ chat: 1 }, ''); else if (needGuard) armGuard(); };
+    if ($('lightbox')?.classList.contains('open') || $('lightbox')?.classList.contains('active')) { closeLightbox(); keepState(); return; }
+    if ($('cm-video-modal')?.classList.contains('active')) { closeCmVideo(); keepState(); return; }
+    if ($('text-zoom')?.classList.contains('active')) { closeTextZoom(); keepState(); return; }
+    if ($('chat-media')?.classList.contains('active')) { closeMediaGallery(); keepState(); return; }
+    if ($('chat-search')?.classList.contains('active')) { closeSearch(); keepState(); return; }
+    if ($('msg-menu')?.classList.contains('active')) { closeMenu(); keepState(); return; }
+    if ($('emoji-panel')?.classList.contains('active')) { $('emoji-panel').classList.remove('active'); keepState(); return; }
     if (S.conv) { S.hist = false; closeChat(); return; }
     const st = (e && e.state) || history.state;
     // 关掉聊天后浏览器会留一条“前进”记录：从右边缘往左滑（前进）时，真的把刚才那个聊天打开，
@@ -9002,8 +9336,11 @@ function bindUI() {
         const act = lcb.dataset.locAct;
         const urls = nativeMapUrls(d);
         if (act === 'inapp' && d.hash && urls) openNavigation(null, null, false, d.hash);
-        else if (act === 'amap' && urls) window.open(urls.amap, '_blank', 'noopener');
-        else if (act === 'apple' && urls) window.open(urls.apple, '_blank', 'noopener');
+        else if ((act === 'amap' || act === 'apple') && urls) {
+          const targetUrl = act === 'amap' ? urls.amap : urls.apple;
+          if (navigator.standalone) { const a = document.createElement('a'); a.href = targetUrl; a.target = '_blank'; a.rel = 'noopener noreferrer'; document.body.appendChild(a); a.click(); a.remove(); }
+          else window.open(targetUrl, '_blank', 'noopener');
+        }
       } catch (err) {}
       return;
     }
@@ -9152,7 +9489,7 @@ function bindUI() {
     }
     if (S._pinId) jumpTo(S._pinId);
   };
-  if ($('chat-fail-retry')) $('chat-fail-retry').onclick = () => { retryFailed(true); updateChatFailBar(); toast('正在重发失败消息…'); };
+  if ($('chat-fail-retry')) $('chat-fail-retry').onclick = () => { if (navigator.onLine === false) { toast('当前离线，恢复网络后再试'); return; } let retryable = 0; S.out.forEach(m => { if (m && m.conv === S.conv && m._st === 'failed' && !m._fatal && !isCtrlMsg(m)) retryable++; }); if (!retryable) { toast('这些消息无法自动重发，请点气泡旁的感叹号查看或删除重发'); return; } retryFailed(true); updateChatFailBar(); toast('正在重发失败消息…'); };
   if ($('chat-jump-bottom')) $('chat-jump-bottom').onclick = () => {
     const b = $('chat-messages'); if (b) b.scrollTo({ top: b.scrollHeight, behavior: 'smooth' });
     S._newBelow = 0; $('chat-jump-bottom').classList.remove('show');
@@ -9561,7 +9898,28 @@ $('ie-panel-stk').addEventListener('click', function (e) {
     if (e.target.closest('[data-comment]')) { commentMoment(id); return; }
     if (e.target.closest('[data-views]')) { openMomentViews(id); return; }
     const cm = e.target.closest('.mo-comment');
-    if (cm && cm.dataset.cid) { commentMoment(id, { acc: cm.dataset.acc, cid: cm.dataset.cid }); return; }   // 点评论 = 回复他
+    if (cm && cm.dataset.cid) {
+      const mm = (MO.list || []).find(x => String(x.id) === String(id));
+      const canDelCm = cm.dataset.acc === ME() || (mm && mm.author_acc === ME());
+      if (canDelCm) {
+        const items = [];
+        if (cm.dataset.acc !== ME()) items.push({ label: '回复', fn: () => commentMoment(id, { acc: cm.dataset.acc, cid: cm.dataset.cid }) });
+        items.push({ label: '删除这条评论', danger: true, fn: async () => {
+          try {
+            const d = await sb.from('moment_comments').delete().eq('id', cm.dataset.cid).select('id');
+            if (d.error) throw d.error;
+            if (!d.data || !d.data.length) { toast('无法删除这条评论'); return; }
+            if (MO.comments && Array.isArray(MO.comments[id])) MO.comments[id] = MO.comments[id].filter(c => String(c.id) !== String(cm.dataset.cid));
+            refreshMomentReact(id); toast('已删除评论');
+          } catch (err) { toast('删除失败，请重试'); }
+        }});
+        items.push({ label: '取消', fn: null });
+        openActs('评论操作', items);
+      } else {
+        commentMoment(id, { acc: cm.dataset.acc, cid: cm.dataset.cid });
+      }
+      return;
+    }
     const im = e.target.closest('.mo-imgs img'); if (im && im.dataset.url) openMomentImage(im.dataset.url);
   };
   $('moment-notify').onclick = function (e) {
@@ -9577,23 +9935,28 @@ async function exportAll() {
   const generation = accountGeneration, uid = S.uid, account = ME();
   toast('正在整理…');
   try {
-    const rows = [];
-    for (let from = 0; ; from += 1000) {
-      const r = await sb.from('messages').select('id,conv_key,from_acc,to_acc,type,body,created_at').order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, from + 999);
+    const rows = []; let cursor = null, truncated = false;
+    while (rows.length < 20000) {
+      let q = sb.from('messages').select('id,conv_key,from_acc,to_acc,type,body,dur,edited_at,cover,mentions,created_at').order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1000);
+      q = beforeMessage(q, cursor);
+      const r = await q;
       if (generation !== accountGeneration) return;
       if (r.error) throw r.error;
       const d = r.data || []; rows.push.apply(rows, d);
-      if (d.length < 1000 || rows.length >= 20000) break;
+      if (d.length < 1000) break;
+      cursor = d[d.length - 1];
+      if (rows.length >= 20000) { truncated = true; break; }
     }
+    rows.reverse();
     const messages = visibleExportRows(rows, uid);
-    const out = { app: 'Chatter', account, exported_at: new Date().toISOString(), count: messages.length, messages };
+    const out = { app: 'Chatter', account, exported_at: new Date().toISOString(), count: messages.length, truncated, messages };
     const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = 'chatter-backup-' + new Date().toISOString().slice(0, 10) + '.json';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { try { URL.revokeObjectURL(a.href); } catch (e) {} }, 5000);
-    toast('已导出 ' + messages.length + ' 条（含图片/语音链接）');
+    toast('已导出最近 ' + messages.length + ' 条' + (truncated ? '（已达 2 万条上限）' : '（含图片/语音链接）'));
   } catch (e) { if (generation === accountGeneration) toast('导出失败：' + ((e && e.message) || '请重试')); }
   finally { if (generation === accountGeneration) exporting = false; }
 }
@@ -9667,11 +10030,12 @@ $('gi-members').onclick = function (e) {
   const my = grpRoleOf(gid, ME()), target = grpRoleOf(gid, acc);
   const can = my === 'owner' || my === 'admin';
   if (!can) { openProfile(acc); return; }
-  const items = [{ label: '发消息', fn: function () { closeGrpInfo(); openConv(convKeyOf(ME(), acc), acc); } }];
+  const items = [];
+  if (S.friends.includes(acc)) items.push({ label: '发消息', fn: function () { closeGrpInfo(); openConv(convKeyOf(ME(), acc), acc); } });
   if (my === 'owner' && target !== 'owner') items.push({ label: target === 'admin' ? '取消管理员' : '设为管理员', fn: function () { setGroupAdmin(gid, acc, target !== 'admin'); } });
-  if (target !== 'owner') {
+  if (target !== 'owner' && !(my === 'admin' && target === 'admin')) {
     items.push({ label: '设置头衔', fn: function () { editMemberTitle(gid, acc); } });
-    if (!(my === 'admin' && target === 'admin')) items.push({ label: '禁言', fn: function () { muteMember(gid, acc); } });
+    items.push({ label: '禁言', fn: function () { muteMember(gid, acc); } });
   }
   if (target !== 'owner' && !(my === 'admin' && target === 'admin')) items.push({ label: '移出群聊', danger: true, fn: function () { setTimeout(function () { confirmGrpKick(gid, acc); }, 30); } });
   items.push({ label: '查看资料 / 加好友', fn: function () { closeGrpInfo(); setTimeout(function () { openProfile(acc); }, 60); } });
@@ -9693,29 +10057,54 @@ try {
   }
 } catch (e) {}
 
-/* ================= 20261204o 体验舒适度 + 隐私防窥 + 「今天去哪」 ================= */
+/* ================= 20261204z 体验舒适度 + 隐私防窥 + 「今天去哪」 ================= */
 (function initComfortAndWhere() {
   const paintPriv = () => {
     setBtnVal('btn-hide-banner', '横幅藏正文', hideMsgPreview() ? '开' : '关');
     setBtnVal('btn-priv-blur', '离开自动毛玻璃', LS.get('ch2privBlur', false) ? '开' : '关');
   };
-  let pickerExemptUntil = 0;
+  let pickerExemptUntil = 0, pickerLeft = false;
   document.addEventListener('click', e => {
-    const t = e.target && e.target.closest && e.target.closest('#btn-img,#btn-avatar,#btn-bg,#doc-input,#file-input,#avatar-input,#friend-bg-input,#cover-input,#moment-add-img,#moment-add-video,#moment-file,#moment-video-file,#moment-cover-file,#stk-input,#group-icon-input,#gi-file-up,#mu-file-input,[data-act="import-local"]');
-    if (t) pickerExemptUntil = Date.now() + 15000;
+    const t = e.target && e.target.closest && e.target.closest('#btn-img,#btn-avatar,#btn-bg,#doc-input,#file-input,#avatar-input,#friend-bg-input,#cover-input,#moment-add-img,#moment-add-video,#moment-file,#moment-video-file,#moment-cover-file,#stk-input,#group-icon-input,#gi-file-up,#mu-file-input,#bub-custom,#lb-save,#cm-v-save,#msg-menu-save,.gf-save,#btn-export,#btn-dl-android,[data-act="import-local"]');
+    if (t) { pickerExemptUntil = Date.now() + 60000; pickerLeft = false; }
   }, true);
-  const setVeil = (on) => {
-    const v = $('priv-veil');
+  const setVeil = (on, manual) => {
+    const v = $('priv-veil'), sub = $('priv-veil-sub');
     if (!v) return;
-    if (on && Date.now() < pickerExemptUntil) return;
+    if (manual) {
+      if (on && !S.me) return;
+      window.__chatterManualVeil = !!on;
+      if (on) { try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {} }
+      v.classList.toggle('on', !!on);
+      v.setAttribute('aria-hidden', on ? 'false' : 'true');
+      if (sub) sub.textContent = on ? '轻点任意处恢复' : '回到界面自动恢复';
+      if (on) { try { v.focus({ preventScroll: true }); } catch (e) {} }
+      return;
+    }
+    if (window.__chatterManualVeil) return;
+    if (on && Date.now() < pickerExemptUntil) { pickerLeft = true; return; }
+    if (!on && pickerLeft) { pickerExemptUntil = 0; pickerLeft = false; }
     const show = !!on && !!LS.get('ch2privBlur', false) && !!S.me;
+    if (show) { try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {} }
     v.classList.toggle('on', show);
     v.setAttribute('aria-hidden', show ? 'false' : 'true');
+    if (sub) sub.textContent = '回到界面自动恢复';
   };
+  window.__chatterPaintPriv = paintPriv;
+  window.__chatterUnlockVeil = () => setVeil(false, true);
   const bindPriv = () => {
     paintPriv();
     const v = $('priv-veil');
-    if (v && !v._unlockBound) { v._unlockBound = true; v.onclick = () => setVeil(false); }
+    if (v && !v._unlockBound) { v._unlockBound = true; v.onclick = () => setVeil(false, true); }
+    if ($('btn-priv-lock')) $('btn-priv-lock').onclick = () => setVeil(true, true);
+    const dlBtn = $('btn-dl-android');
+    if (dlBtn) {
+      if (isIOS()) dlBtn.style.display = 'none';
+      dlBtn.onclick = () => {
+        if (isIOS()) { toast('该安装包仅支持安卓手机，苹果手机请点下方添加到桌面'); return; }
+        window.open('https://github.com/3855285335-GIF/index.html/releases/latest/download/Chatter.apk', '_blank', 'noopener');
+      };
+    }
     let hideBannerSeq = 0;
     if ($('btn-hide-banner')) $('btn-hide-banner').onclick = async () => {
       const on = !hideMsgPreview();
@@ -9735,7 +10124,7 @@ try {
         if (sub) {
           await pushSave(sub, !on);
           if (seq !== hideBannerSeq || gen !== accountGeneration) return;
-          LS.set(pushKey(), Object.assign({}, pushSt(), { pv: !on, ep: sub.endpoint, at: now() }));
+          LS.set(pushKey(), Object.assign({}, pushSt(), { pv: !on, pvDirty: false, ep: sub.endpoint, at: now() }));
           paintPush();
         } else {
           LS.set(pushKey(), Object.assign({}, pushSt(), { pv: !on }));
@@ -9744,15 +10133,15 @@ try {
         toast(on ? '已开启：应用内横幅与推送通知均隐藏正文' : '已关闭提醒藏正文');
       } catch (e) {
         if (seq !== hideBannerSeq || gen !== accountGeneration) return;
-        LS.set(pushKey(), Object.assign({}, pushSt(), { pv: !on }));
-        paintPriv();
-        toast('应用内横幅已更新，推送预览同步失败，请稍后重试');
+        LS.set(pushKey(), Object.assign({}, pushSt(), { pv: !on, pvDirty: true }));
+        paintPriv(); paintPush();
+        toast('应用内横幅已更新，推送预览同步失败，联网后会自动重试');
       }
     };
     if ($('btn-priv-blur')) $('btn-priv-blur').onclick = () => {
       const on = !LS.get('ch2privBlur', false);
       LS.set('ch2privBlur', on); paintPriv();
-      toast(on ? '已开启：离开界面自动毛玻璃遮罩，切回自动解锁' : '已关闭离开自动毛玻璃');
+      toast(on ? (isIOS() ? '已开启：苹果网页版受系统限制无法在多任务自动模糊，防偷看请点聊天右上角锁头' : '已开启：离开界面自动毛玻璃遮罩，切回自动解锁') : '已关闭离开自动毛玻璃');
     };
   };
   // 划走/失焦即刻尝试盖毛玻璃（选相册豁免），切回前台自动解锁不挡操作
@@ -9861,6 +10250,7 @@ if ($('btn-blocks')) $('btn-blocks').onclick = function () { openBlockList(); };
     'btn-blocks': ['', '<circle cx="9.5" cy="8" r="3.5"/><path d="M3 19c.6-3 3-5 6.5-5 1.5 0 2.8.4 3.9 1.1"/><circle cx="17.5" cy="16.5" r="3.5"/><path d="M15.2 14.2l4.6 4.6"/>'],
     'btn-hide-banner': ['t-green', '<path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><path d="M4 4l16 16"/>'],
     'btn-priv-blur': ['t-green', '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/>'],
+    'btn-dl-android': ['t-green', '<path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>'],
     'btn-theme': ['', '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16V4z"/>'],
     'btn-bubble': ['', '<path d="M4 12a8 8 0 1 1 3.3 6.5L4 20l1.2-3.4A7.9 7.9 0 0 1 4 12z"/>'],
     'btn-relaysave': ['t-blue', '<path d="M4 17a8 8 0 0 1 16 0"/><path d="M8 17a4 4 0 0 1 8 0"/><circle cx="12" cy="17" r="1"/>'],
@@ -9920,8 +10310,9 @@ if ($('btn-blocks')) $('btn-blocks').onclick = function () { openBlockList(); };
 async function callAccountFn(body, needAuth) {
   const headers = { 'content-type': 'application/json', apikey: SUPABASE_KEY };
   if (needAuth) {
-    let tok = S.token;
-    if (!tok && sb) { try { const r = await sb.auth.getSession(); tok = r?.data?.session?.access_token || ''; } catch (e) {} }
+    let tok = '';
+    if (sb) { try { const r = await sb.auth.getSession(); tok = r?.data?.session?.access_token || ''; } catch (e) {} }
+    if (!tok) tok = S.token || '';
     if (!tok) throw new Error('登录状态已失效，请重新登录');
     headers.authorization = 'Bearer ' + tok;
   }
@@ -9962,9 +10353,12 @@ async function generateRecoveryCode() {
       label: '立即生成恢复码',
       fn: async function () {
         toast('正在生成恢复码…');
+        const gen = accountGeneration;
         try {
           const j = await callAccountFn({ op: 'gen_recovery' }, true);
-          const code = j.code || '';
+          if (gen !== accountGeneration) return;
+          const code = String((j && j.code) || '').trim();
+          if (!code) throw new Error('未返回有效恢复码，请重试');
           openForm('你的 8 位恢复码（只显示这一次）', [
             { label: '请立刻截图或点击下方按钮复制保存', ph: '8 位恢复码', val: code, max: 20, readonly: true, mono: true, hint: '关闭后将不再显示，忘记密码时可用它重设密码' }
           ], () => null, '我已保存', {
@@ -10190,7 +10584,7 @@ function boot() {
   ready.catch(e => {
     hideSplash();
     logErr('lib', e);
-    var why = (window.__libErr || []).join('；'); if (!S.me) { showAuth(); msgAuth('程序组件没下载下来（网络不好），请换个网络或稍后刷新页面再试'); LOG && LOG.push && LOG.push('lib: ' + why.slice(0, 300)); } else showBanner('依赖库未加载，当前为离线缓存');
+    var why = (window.__libErr || []).join('；'); if (!S.me) { showAuth(); msgAuth('程序组件没下载下来（网络不好），请换个网络或稍后刷新页面再试'); LOG && LOG.push && LOG.push('lib: ' + why.slice(0, 300)); } else { convsHydrated = true; sched('list'); showBanner('当前离线，显示的是本地缓存'); }
   });
   retryImageCleanup(); bindSW(); bindUI(); bindViewport(); setupManifest();
   try {
@@ -10202,7 +10596,7 @@ function boot() {
     const c = LS.get(ck(uid));
     if (c && c.me) { S.uid = uid; beginImageSession(uid); hydrate(c); }
     showApp(); renderAll();            // 已登录过：直接进主界面，不闪登录页
-  } else { showAuth(); msgAuth('正在加载依赖库…（首次约需几秒到几十秒）'); requestAnimationFrame(hideSplash); }
+  } else { showAuth(); msgAuth('正在准备应用，请稍候…'); requestAnimationFrame(hideSplash); }
   try { verBoot(); } catch (e) {}
   window.__chBooted = true;   // 告诉页面里的白屏保护：程序已经正常启动
 }

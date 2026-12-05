@@ -489,7 +489,7 @@ function show() {
   else if (t.v === 'hist') renderHistory();
   if (TTS.on && TTS.t !== t) ttsStop();   // 离开正在朗读的文章就停
   sugHide();
-  if (t.v !== 'vid') { R('vbox').innerHTML = ''; R('vbox').dataset.src = ''; }   // 离开播放页就停掉视频
+  if (t.v !== 'vid') unmountVid();   // 离开播放页就停掉视频
   if (t.v !== 'web') unmountWeb();   // 离开网页那一层：网页框拿掉（停掉里面的声音、视频）
   else paintNav();
   if (t.v === 'tabs') renderTabs();
@@ -524,7 +524,7 @@ function close() {
   W.on = false; W.stack.length = 0; W.tabSwitch = false;
   if (W.rec) { try { W.rec.abort(); } catch (e) { /* 已经停了 */ } W.rec = null; }
   ttsStop();
-  if (root) { root.classList.remove('on'); R('vbox').innerHTML = ''; R('vbox').dataset.src = ''; unmountWeb(); sugHide(); }
+  if (root) { root.classList.remove('on'); unmountVid(); unmountWeb(); sugHide(); }
   document.body.classList.remove('ws-open');
 }
 window.addEventListener('resize', () => { if (W.on) fitDesk(); });
@@ -621,7 +621,7 @@ function officialOf(c) {   // 这次搜索的官网：先看维基数据给的�
   const q = String(c.q || '').toLowerCase(), qs = q.replace(/\s+/g, '');
   for (const p of CFG.popular || []) {
     const name = String(p[1] || '').toLowerCase().replace(/\s+/g, ''), lab = mainLabel(p[0]);
-    if ((name.length >= 2 && qs.indexOf(name) >= 0) || (lab.length >= 3 && new RegExp('(^|[^a-z0-9])' + lab + '([^a-z0-9]|$)').test(q)) || qs === p[0]) return { h: p[0], u: 'https://' + (p[0].split('.').length === 2 ? 'www.' : '') + p[0] + '/', n: p[1] };
+    if ((name.length >= 2 && qs.indexOf(name) >= 0) || (lab.length >= 3 && new RegExp('(^|[^a-z0-9])' + lab.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^a-z0-9]|$)').test(q)) || qs === p[0]) return { h: p[0], u: 'https://' + (p[0].split('.').length === 2 ? 'www.' : '') + p[0] + '/', n: p[1] };
   }
   return null;
 }
@@ -769,23 +769,26 @@ function renderDeep(c) {   // 深挖：几个大数据库的结果按来源分�
    格式：YouTube、B 站、TikTok、Vimeo、Dailymotion、niconico 有官方说明；优酷、腾讯视频按公开资料；AcFun 没核实——放不出来时下面有“在浏览器打开”。 */
 function vidOf(u) {
   u = String(u || '');
-  let m = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/.exec(u);
-  if (m) return { src: 'https://www.youtube-nocookie.com/embed/' + m[1] + '?autoplay=1&playsinline=1&rel=0', tall: /\/shorts\//.test(u) };
-  m = /bilibili\.com\/video\/(BV[0-9A-Za-z]{10})/.exec(u);
-  if (m) return { src: 'https://player.bilibili.com/player.html?isOutside=true&bvid=' + m[1] + '&p=1&autoplay=0&danmaku=0' };
-  m = /v\.youku\.com\/v_show\/id_([0-9A-Za-z=]+?)(?:\.html|[?#]|$)/.exec(u);
+  let pu; try { pu = new URL(u); } catch (e) { return null; }
+  if (pu.protocol !== 'http:' && pu.protocol !== 'https:') return null;
+  const h = pu.hostname.toLowerCase(), isHost = d => h === d || h.endsWith('.' + d);
+  let m = (isHost('youtube.com') || isHost('youtu.be')) && /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/.exec(u);
+  if (m) return { src: 'https://www.youtube-nocookie.com/embed/' + m[1] + '?autoplay=1&playsinline=1&rel=0', tall: /\/shorts\//.test(pu.pathname) };
+  m = isHost('bilibili.com') && /bilibili\.com\/video\/(BV[0-9A-Za-z]{10})/.exec(u);
+  if (m) { const pRaw = parseInt(pu.searchParams.get('p') || '1', 10); const pNum = (Number.isFinite(pRaw) && pRaw >= 1 && pRaw <= 999) ? pRaw : 1; return { src: 'https://player.bilibili.com/player.html?isOutside=true&bvid=' + m[1] + '&p=' + pNum + '&autoplay=0&danmaku=0' }; }
+  m = isHost('youku.com') && /v\.youku\.com\/v_show\/id_([0-9A-Za-z=]+?)(?:\.html|[?#]|$)/.exec(u);
   if (m) return { src: 'https://player.youku.com/embed/' + m[1] };
-  m = /v\.qq\.com\/x\/(?:cover\/[0-9a-z]+|page)\/([0-9a-z]{11})\.html/i.exec(u) || /v\.qq\.com\/.*[?&]vid=([0-9a-z]{11})/i.exec(u);
+  m = isHost('qq.com') && (/v\.qq\.com\/x\/(?:cover\/[0-9a-z]+|page)\/([0-9a-z]{11})\.html/i.exec(u) || /v\.qq\.com\/.*[?&]vid=([0-9a-z]{11})/i.exec(u));
   if (m) return { src: 'https://v.qq.com/txp/iframe/player.html?vid=' + m[1] + '&autoplay=1' };
-  m = /tiktok\.com\/(?:@[\w.-]+\/video|player\/v1|embed(?:\/v2)?)\/(\d{8,25})/.exec(u);
+  m = isHost('tiktok.com') && /tiktok\.com\/(?:@[\w.-]+\/video|player\/v1|embed(?:\/v2)?)\/(\d{8,25})/.exec(u);
   if (m) return { src: 'https://www.tiktok.com/player/v1/' + m[1] + '?autoplay=1', tall: true };
-  m = /vimeo\.com\/(?:video\/)?(\d{5,12})(?:[/?#]|$)/.exec(u);
+  m = isHost('vimeo.com') && /vimeo\.com\/(?:video\/)?(\d{5,12})(?:[/?#]|$)/.exec(u);
   if (m) return { src: 'https://player.vimeo.com/video/' + m[1] + '?autoplay=1' };
-  m = /(?:dailymotion\.com\/(?:embed\/)?video|dai\.ly)\/([0-9a-zA-Z]{5,12})/.exec(u);
+  m = (isHost('dailymotion.com') || isHost('dai.ly')) && /(?:dailymotion\.com\/(?:embed\/)?video|dai\.ly)\/([0-9a-zA-Z]{5,12})/.exec(u);
   if (m) return { src: 'https://www.dailymotion.com/embed/video/' + m[1] + '?autoplay=1' };
-  m = /acfun\.cn\/v\/(ac\d{3,12})/.exec(u);
+  m = isHost('acfun.cn') && /acfun\.cn\/v\/(ac\d{3,12})/.exec(u);
   if (m) return { src: 'https://www.acfun.cn/player/' + m[1] };
-  m = /nicovideo\.jp\/watch\/((?:sm|so|nm)\d{1,12})/.exec(u);
+  m = isHost('nicovideo.jp') && /nicovideo\.jp\/watch\/((?:sm|so|nm)\d{1,12})/.exec(u);
   if (m) return { src: 'https://embed.nicovideo.jp/watch/' + m[1] + '?autoplay=1' };
   return null;
 }
@@ -1041,9 +1044,15 @@ function mountWeb(t) {
   clearTimeout(W.webT); W.webT = setTimeout(() => { if (top() === t && !d.loads && !d.pending) webTip(t, '打开得有点慢，可切文字版。', 0, 'read'); }, 9000);
   if (foreign(d.t || '') && !d.trTip) { d.trTip = true; webTip(t, '外文网页。', 0, 'tr'); }
 }
+function unmountVid() {
+  if (!root) return;
+  const box = R('vbox');
+  if (box) { const f = box.querySelector('iframe'); if (f) { try { f.src = 'about:blank'; } catch (e) {} } box.innerHTML = ''; box.dataset.src = ''; }
+}
 function unmountWeb() {
   if (!root) return;
-  const box = R('wbox'); if (box) { box.innerHTML = ''; box.dataset.src = ''; box.classList.remove('wide'); }
+  const box = R('wbox');
+  if (box) { const f = box.querySelector('iframe'); if (f) { try { f.src = 'about:blank'; } catch (e) {} } box.innerHTML = ''; box.dataset.src = ''; box.classList.remove('wide'); }
   const tip = R('wtip'); if (tip) tip.hidden = true;
   clearTimeout(W.webT); clearTimeout(W.tipT);
 }
@@ -1089,7 +1098,7 @@ function unwind(toDepth, next) {   // 退回到第 toDepth 层：画面马上换
   const depth = W.stack.length;
   if (toDepth >= depth) { if (next) next(); return; }
   let n = 0, timer = 0, ended = false;
-  unmountWeb();
+  unmountVid(); unmountWeb();
   W.quiet = true; W.stack.length = Math.max(0, toDepth);
   if (W.stack.length) show(); else if (!next) root.classList.add('gone');
   const finish = () => {

@@ -105,18 +105,21 @@ function openLocalDb() {
   if (localDbP && localDbUid === uid) return localDbP;
   if (localDb) { try { localDb.close(); } catch (e) {} localDb = null; }
   localDbUid = uid;
-  localDbP = new Promise((res, rej) => {
+  const p = new Promise((res, rej) => {
     try {
       const req = indexedDB.open('ch2muLocal:' + uid, 1);
       req.onupgradeneeded = () => { const db = req.result; if (!db.objectStoreNames.contains('tracks')) db.createObjectStore('tracks', { keyPath: 'id' }); };
       req.onsuccess = () => {
         const db = req.result;
-        if (myAcct !== acct || (B.uid() || 'guest') !== uid) { try { db.close(); } catch (e) {} localDbP = null; rej(new Error('账号已切换')); return; }
-        localDb = db; localDbP = null; res(db);
+        if (myAcct !== acct || (B.uid() || 'guest') !== uid) { try { db.close(); } catch (e) {} if (localDbP === p) localDbP = null; rej(new Error('账号已切换')); return; }
+        localDb = db; if (localDbP === p) localDbP = null; res(db);
       };
-      req.onerror = () => { localDbP = null; rej(req.error || new Error('本地曲库打不开')); };
-    } catch (e) { localDbP = null; rej(e); }
+      req.onerror = () => { if (localDbP === p) localDbP = null; rej(req.error || new Error('本地曲库打不开')); };
+      req.onblocked = () => { if (localDbP === p) localDbP = null; rej(new Error('本地曲库正在被占用')); };
+    } catch (e) { rej(e); }
   });
+  localDbP = p;
+  p.catch(() => { if (localDbP === p) localDbP = null; });
   return localDbP;
 }
 async function localList() {
@@ -132,7 +135,7 @@ async function localList() {
       id: x.id, src: 'local', t: x.t, a: x.a || '本地音乐', d: x.d || 0, size: x.size || 0, s: '', m: '', l: ''
     }));
     M.localLoaded = true;
-  } catch (e) { M.local = []; M.localLoaded = true; }
+  } catch (e) { if (myAcct !== acct) return M.local; M.local = []; M.localLoaded = true; }
   return M.local;
 }
 function probeAudioDur(file) {
@@ -635,22 +638,23 @@ function startCur(autoplay, keepPos) {   // keepPos：重开 App 后第一次点
     localGetBlob(t.id).then(blob => {
       if (seq !== M.playSeq || !cur() || cur().id !== t.id) return;
       if (!blob) {
-        M.wait = false; B.toast('这首本地音乐已被删除');
-        const k = M.q.length > 1 ? nextIndex(1) : -1;
-        if (k >= 0 && M.q[k] && M.q[k].id !== t.id) { M.i = k; startCur(autoplay); } else paint();
+        M.wait = false; M.failRow = (M.failRow || 0) + 1; B.toast('这首本地音乐已被删除');
+        M.q = M.q.filter(x => x && x.id !== t.id);
+        if (M.q.length && M.failRow < 3) { M.i = Math.min(M.i, M.q.length - 1); startCur(autoplay); } else { M.failRow = 0; paint(); }
         return;
       }
+      M.failRow = 0;
       const u = URL.createObjectURL(blob);
       M.blobUrl = u;
       audio.src = u;
-      if (autoplay) { const p = audio.play(); if (p && p.catch) p.catch(() => { M.wait = false; paint(); }); }
+      if (autoplay) { const p = audio.play(); if (p && p.catch) p.catch(err => { if (seq !== M.playSeq) return; M.wait = false; if (err && err.name === 'NotAllowedError') B.toast('点一下播放键开始播放'); paint(); }); }
       addRecent(t); setMeta(t); saveNow();
       paint();
     }).catch(() => { if (seq === M.playSeq) { M.wait = false; B.toast('读取本地音乐失败'); paint(); } });
     return;
   }
   audio.src = streamUrl(t.id);
-  if (autoplay) { const p = audio.play(); if (p && p.catch) p.catch(err => { if (err && err.name === 'NotAllowedError') { M.wait = false; paint(); } }); }
+  if (autoplay) { const p = audio.play(); if (p && p.catch) p.catch(err => { if (seq !== M.playSeq) return; M.wait = false; if (err && err.name === 'NotAllowedError') B.toast('点一下播放键开始播放'); paint(); }); }
   addRecent(t); setMeta(t); saveNow();
   if (root && M.on && top() && top().v === 'now') renderNow(); else paint();   // 换了歌：正在播放页整页换成新的这首
 }
