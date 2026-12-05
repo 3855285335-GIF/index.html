@@ -3,7 +3,7 @@
    2) 加速打开：带版本号的程序文件（app.js?v=…）和依赖库存在手机里，第二次打开不用再下载；
       页面本身先联网取，2.5 秒取不到才用手机里存的（所以新版本照样第一次打开就生效，网不好时也能秒开）；
    3) 聊天和朋友圈的图片存在手机里（最多 300 张），看过的图再打开不用重新下载。 */
-const SW_BUILD = '5.0';
+const SW_BUILD = '4.8';
 const SHELL = 'chatter-shell-v1', IMG_MAX = 300;
 const IMG_PREFIX = 'https://uaoiqbxptnbrvkzjwguc.supabase.co/storage/v1/object/public/chat-media/';
 
@@ -42,8 +42,8 @@ self.addEventListener('fetch', e => {
   if (u.origin !== self.location.origin) return;
   const scope = new URL(self.registration.scope);
   if (u.pathname.indexOf(scope.pathname) !== 0 || u.pathname.indexOf('/review/') >= 0) return;
-  if (req.mode === 'navigate' && (u.pathname === scope.pathname || u.pathname === scope.pathname + 'index.html' || u.pathname === scope.pathname + 'navigation.html')) {
-    const c = caches.open(SHELL), key = (u.pathname === scope.pathname + 'navigation.html') ? (u.origin + u.pathname) : scope.href;
+  if (req.mode === 'navigate' && (u.pathname === scope.pathname || u.pathname === scope.pathname + 'index.html')) {
+    const c = caches.open(SHELL), key = scope.href;
     const net = fetch(req).then(async r => {
       if (r.ok && (r.headers.get('content-type') || '').includes('text/html')) {
         try { await (await c).put(key, r.clone()); } catch (x) {}
@@ -203,7 +203,7 @@ async function openUrl(u) {
   let url = scope.href;
   try {
     const dest = new URL(u || './', scope);
-    if (dest.origin === scope.origin && (dest.pathname === scope.pathname || dest.pathname === scope.pathname + 'index.html')) url = dest.href;
+    if (dest.origin === scope.origin && (dest.pathname === scope.pathname || dest.pathname === scope.pathname + 'index.html') && !dest.search) url = dest.href;
   } catch (x) {}
   const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   for (const client of list) {
