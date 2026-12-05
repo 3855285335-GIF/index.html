@@ -152,9 +152,9 @@ let bad = 0; const ok = (c, m) => { if (!c) bad++; console.log((c ? '✅ ' : '�
       ok(/Exa（本月用了 120 次，免费约 2500 次）/.test(lab) && /Tavily（本月用了 31 次，免费约 1000 次） ✓/.test(lab), '来源菜单里写着每家这个月用了多少次 → ' + lab.slice(0, 60));
       await pg.evaluate(() => __acts[0].fn()); await pg.waitForSelector('.ws-r a.t >> text=qiskit/qiskit：开源的量子计算工具包');
     }
-    {   // 文字版只在自己选的时候打开：结果的“⋯”里点“翻成中文看（只有文字）”
+    {   // 文字版只在自己选的时候打开：结果的“⋯”里点“简洁文字版阅读（外文可翻译）”
       const qi = await pg.$$eval('.ws-r a.t', (a) => a.findIndex((x) => x.textContent === '量子计算入门：从量子比特到量子门'));
-      await pg.click('.ws-r [data-act="r-more"][data-i="' + qi + '"]'); await pg.evaluate(() => __acts.find((x) => /翻成中文看/.test(x.label)).fn()); await pg.waitForSelector('.ws-body p');
+      await pg.click('.ws-r [data-act="r-more"][data-i="' + qi + '"]'); await pg.evaluate(() => __acts.find((x) => /简洁文字版阅读/.test(x.label)).fn()); await pg.waitForSelector('.ws-body p');
     }
     await shot('3-阅读页');
     if (theme === 'light') {
@@ -173,7 +173,8 @@ let bad = 0; const ok = (c, m) => { if (!c) bad++; console.log((c ? '✅ ' : '�
     await shot('5-视频');
     if (theme === 'light') {
       await pg.click('.ws-vd >> nth=1'); await pg.waitForSelector('iframe.ws-player');
-      ok((await pg.$eval('iframe.ws-player', e => e.src)).startsWith('https://player.bilibili.com/player.html?bvid=BV1xx411c7mD'), 'B 站视频：在 App 里直接播放');
+      const player = new URL(await pg.$eval('iframe.ws-player', e => e.src));
+      ok(player.origin === 'https://player.bilibili.com' && player.pathname === '/player.html' && player.searchParams.get('bvid') === 'BV1xx411c7mD', 'B 站视频：在 App 里直接播放');
       await pg.goBack(); await pg.waitForTimeout(150);
       ok(!(await pg.$('iframe.ws-player')), '离开播放页：视频停掉');
       const op1 = await pg.evaluate(() => __opened.length);
@@ -229,7 +230,7 @@ let bad = 0; const ok = (c, m) => { if (!c) bad++; console.log((c ? '✅ ' : '�
       ok(await on() === 'home', '一路返回：规则 → 结果 → 首页');
       ok(await pg.evaluate(() => JSON.parse(localStorage.getItem('ch2wsSeen:u1') || '[]').some(x => /Quantum computing, explained simply/.test(x.t) && /^2019/.test(x.at || ''))), '浏览记录记下了刚看的文章（含存档）');
       const hm = await pg.$eval('[data-r="home"]', e => e.textContent);
-      ok(!/最近看过|收藏的文章|置顶网站|添加/.test(hm) && /最近搜过/.test(hm), '首页简单了：只有收藏、浏览记录两个入口、网站和最近搜过（没有“最近看过”“收藏的文章”这些长列表）');
+      ok(!/最近看过|收藏的文章/.test(hm) && /最近搜过/.test(hm) && !!(await pg.$('[data-r="home"] [data-act="pin-add"]')), '首页简单了：只有收藏、浏览记录两个入口、网站和最近搜过（没有“最近看过”“收藏的文章”这些长列表）');
       await pg.goBack(); await pg.waitForTimeout(150);
       ok(await pg.$eval('#ws', e => !e.classList.contains('on')), '首页再返回：关掉搜索');
       ok(!errs.length, '没有报错 ' + errs.join(' | '));
@@ -339,8 +340,8 @@ let bad = 0; const ok = (c, m) => { if (!c) bad++; console.log((c ? '✅ ' : '�
       await pg.evaluate(() => ChatterSearch.open()); await pg.waitForTimeout(80);
       await typeGo('https://frame.test/a'); await pg.waitForSelector('.ws-v.on iframe');
       await pg.click('.ws-v.on [data-act="web-more"]'); ok(!(await pg.evaluate(() => __acts.some(x => /阅读模式/.test(x.label)))), '原网页的“更多”里不再有“阅读模式”（用户：不要阅读模式了）');
-      await pg.evaluate(() => __acts.find(x => /翻成中文看/.test(x.label)).fn()); await pg.waitForFunction(() => (document.querySelector('.ws-v.on') || {}).dataset.v === 'read');
-      ok((await pg.evaluate(() => __log.filter(x => x.op === 'read').slice(-1)[0].url)) === 'https://frame.test/a', '只有自己点“翻成中文看（只有文字）”才换成文字版');
+      await pg.evaluate(() => __acts.find(x => /简洁文字版阅读/.test(x.label)).fn()); await pg.waitForFunction(() => (document.querySelector('.ws-v.on') || {}).dataset.v === 'read');
+      ok((await pg.evaluate(() => __log.filter(x => x.op === 'read').slice(-1)[0].url)) === 'https://frame.test/a', '只有自己点“简洁文字版阅读（外文可翻译）”才换成文字版');
       await pg.goBack(); await pg.waitForTimeout(200);
       ok(await on() === 'home', '从文字版返回：回到进来之前那一页');
       const rd0 = await pg.evaluate(() => __log.filter(x => x.op === 'read').length);
@@ -359,7 +360,7 @@ let bad = 0; const ok = (c, m) => { if (!c) bad++; console.log((c ? '✅ ' : '�
       ok(true, '找不到网站：交给阅读模式那边按原因提示');
       await pg.goBack(); await pg.waitForTimeout(150);
       await typeGo('https://unsure.test/p'); await pg.waitForSelector('.ws-v.on iframe'); await pg.waitForSelector('[data-r="wtip"]:not([hidden])');
-      ok(/没能确认/.test(await pg.$eval('[data-r="wtip"]', e => e.textContent)) && !/阅读模式/.test(await pg.$eval('[data-r="wtip"]', e => e.textContent)), '服务器取不到（可能不让国外服务器访问）：照样在 App 里试着显示原网页，提示一句，不推阅读模式');
+      ok(await on() === 'web' && /如果页面空白/.test(await pg.$eval('[data-r="wtip"]', e => e.textContent)) && !!(await pg.$('[data-r="wtip"] [data-act="web-read"]')), '服务器未确认时仍显示原网页，文字版由用户选择');
       // 记住网站的结论：deny.test 问过一次以后，它的别的网页直接显示内容
       await pg.click('.ws-v.on [data-act="web-close"]'); await pg.waitForTimeout(200);
       const nf1 = await pg.evaluate(() => __log.filter(x => x.op === 'frame').length);

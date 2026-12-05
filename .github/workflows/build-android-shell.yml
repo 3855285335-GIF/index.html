@@ -78,3 +78,18 @@ jobs:
           overwrite_files: true
           fail_on_unmatched_files: true
           files: ${{ runner.temp }}/Chatter.apk
+      - name: 匿名下载公开直链并逐字节核验
+        if: github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/Chatter.apk"
+          for attempt in {1..12}; do
+            if curl -fsSL --max-time 25 "$url" -o "$RUNNER_TEMP/public.apk" &&
+               cmp -s "$RUNNER_TEMP/Chatter.apk" "$RUNNER_TEMP/public.apk"; then
+              sha256sum "$RUNNER_TEMP/public.apk"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo '公开下载地址尚未返回本次构建的安装包。' >&2
+          exit 1

@@ -881,7 +881,7 @@ test('应用页：底部菜单的“应用”是小组件 + 图标格子；点�
     const tab = env.$('tab-apps');
     ok(tab.classList.contains('active'), '点“应用”没打开应用页');
     const names = Array.from(tab.querySelectorAll('.ap-ic')).map(x => x.textContent.trim());
-    ok(names.join(',') === '搜索,音乐,导航' && tab.querySelector('.apx.wide[data-app="search"]') && /听点什么/.test(tab.querySelector('[data-app="music"]').textContent) && !tab.querySelector('[data-app="last"]'), '应用页：搜索小组件（大）、音乐小组件、图标“搜索、音乐、导航”；没看过网页时不显示“接着看”：' + names.join(','));
+    ok(names.join(',') === '搜索,音乐,导航,今天去哪' && tab.querySelector('.apx.wide[data-app="search"]') && /听点什么/.test(tab.querySelector('[data-app="music"]').textContent) && !tab.querySelector('[data-app="last"]'), '应用页：搜索小组件（大）、音乐小组件、图标“搜索、音乐、导航、今天去哪”；没看过网页时不显示“接着看”：' + names.join(','));
     w.localStorage.setItem('ch2wsSeen:' + env.T.S.uid, JSON.stringify([{ u: 'https://news.example.com/a', t: '一篇新闻', m: 'web', c: 1 }, { u: 'https://news.example.com/b', t: '另一篇', m: 'web', c: 2 }, { u: 'https://wiki.example.org/x', t: '词条', m: 'read', c: 1 }]));
     click(env, d.querySelector('.app-nav button[data-tab="convs"]')); click(env, d.querySelector('.app-nav button[data-tab="apps"]')); await sleep(30);
     ok(/接着看[\s\S]*一篇新闻/.test(tab.querySelector('[data-app="last"]').textContent) && Array.from(tab.querySelectorAll('[data-app="site"]')).map(x => x.dataset.u).join(',') === 'https://news.example.com/,https://wiki.example.org/', '看过网页以后：“接着看”是上次看的那页，搜索小组件下面是常去的网站');
@@ -961,15 +961,15 @@ test('图片画质：默认发原图，聊天预览跟随画质设置，关闭�
     const sheet = env.$('ipv-sheet'), orig = env.$('ipv-orig');
     const photo = new env.w.File(['图片'], 'photo.png', { type: 'image/png' });
     ok(q && ed, '设置里没有“图片”或“发送前编辑”按钮');
-    ok(q.textContent === '🖼 图片：原图', '默认应该是原图：' + q.textContent);
-    ok(ed.textContent === '✂️ 发送前编辑：开', '发送前编辑默认开：' + ed.textContent);
+    ok(q.querySelector('.mi-v').textContent === '原图', '默认应该是原图：' + q.textContent);
+    ok(ed.querySelector('.mi-v').textContent === '开', '发送前编辑默认开：' + ed.textContent);
     await env.T.openConv('bob::me', 'bob');
     const originalPreview = env.T.sendFiles([photo]);
     ok(sheet.classList.contains('active') && orig.classList.contains('on'), '聊天图片预览默认应选中原图');
     click(env, env.$('ipv-cancel'));
     await originalPreview;
     click(env, q); await sleep(20);
-    ok(q.textContent === '🖼 图片：压缩' && env.w.localStorage.getItem('ch2imgq') === '"auto"', '点一下应该改成压缩：' + q.textContent + ' ' + env.w.localStorage.getItem('ch2imgq'));
+    ok(q.querySelector('.mi-v').textContent === '压缩' && env.w.localStorage.getItem('ch2imgq') === '"auto"', '点一下应该改成压缩：' + q.textContent + ' ' + env.w.localStorage.getItem('ch2imgq'));
     const compressedPreview = env.T.sendFiles([photo]);
     ok(sheet.classList.contains('active') && !orig.classList.contains('on'), '预览应该跟随压缩设置');
     click(env, orig);
@@ -977,10 +977,10 @@ test('图片画质：默认发原图，聊天预览跟随画质设置，关闭�
     click(env, env.$('ipv-cancel'));
     await compressedPreview;
     click(env, q); await sleep(20);
-    ok(q.textContent === '🖼 图片：原图', '再点改回原图');
+    ok(q.querySelector('.mi-v').textContent === '原图', '再点改回原图');
     click(env, ed);
     const directSend = env.T.sendFiles([photo]);
-    ok(ed.textContent === '✂️ 发送前编辑：关' && !sheet.classList.contains('active'), '关闭编辑后不应再打开预览');
+    ok(ed.querySelector('.mi-v').textContent === '关' && !sheet.classList.contains('active'), '关闭编辑后不应再打开预览');
     await directSend;
     ok(db.messages.length === 1 && db.messages[0].type === 'image', '关闭编辑后应该直接发出图片');
   } finally { env.close(); }

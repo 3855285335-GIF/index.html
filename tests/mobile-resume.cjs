@@ -173,3 +173,115 @@ test('聊天边缘短划或竖划保持会话；完整的站内边缘手势回�
     assert.equal(await page.locator('#app-view').isVisible(), true);
   });
 });
+
+test('375 像素顶栏能一键锁住，切回页面保持遮罩，轻触后恢复', async () => {
+  await session(async page => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(origin);
+    await ready(page);
+    await chat(page);
+    await page.evaluate(() => {
+      document.querySelector('#chat-title').innerHTML = '<span>很长的聊天名称用来检查窄屏下的标题边界</span>';
+    });
+    const lock = page.locator('#btn-priv-lock'), veil = page.locator('#priv-veil');
+    const rects = await page.locator('#chat-view > header').evaluate(header => {
+      const els = [header.querySelector('#chat-back'), header.querySelector('#chat-title'),
+        ...header.querySelectorAll('.call-btns button')].filter(el => el.getBoundingClientRect().width);
+      return els.map(el => ({ left: el.getBoundingClientRect().left, right: el.getBoundingClientRect().right }));
+    });
+    assert.ok(rects.length >= 4);
+    rects.forEach((rect, i) => {
+      assert.ok(rect.left >= 0 && rect.right <= 375);
+      if (i) assert.ok(rects[i-1].right <= rect.left + 0.1);
+    });
+    await lock.click();
+    assert.equal(await veil.getAttribute('aria-hidden'), 'false');
+    assert.equal(await page.locator('#priv-veil-sub').innerText(), '轻触屏幕恢复聊天');
+    const stayed = await page.evaluate(() => {
+      for (const name of ['blur', 'focus', 'pageshow']) window.dispatchEvent(new Event(name));
+      document.dispatchEvent(new Event('visibilitychange'));
+      return document.querySelector('#priv-veil').classList.contains('on');
+    });
+    assert.ok(stayed);
+    await veil.click();
+    assert.equal(await veil.getAttribute('aria-hidden'), 'true');
+    assert.equal(await lock.evaluate(el => el === document.activeElement), true);
+  });
+});
+
+test('苹果网页点自动防窥开关会解释限制；安卓下载直接使用免登录链接', async () => {
+  await session(async page => {
+    await page.goto(origin);
+    await ready(page);
+    const info = await page.evaluate(() => {
+      Object.defineProperty(navigator, 'userAgent', {configurable: true, value: 'Mozilla/5.0 (iPhone)'});
+      let message, download;
+      window.alert = text => { message = text; };
+      window.open = (...args) => { download = args; };
+      document.querySelector('#btn-priv-blur').click();
+      document.querySelector('#btn-download-apk').click();
+      return { message, note: document.querySelector('#priv-blur-note').textContent, download,
+        enabled: localStorage.getItem('ch2privBlur') };
+    });
+    assert.equal(info.message, info.note);
+    assert.match(info.message, /多任务界面.*右上角锁头/);
+    assert.notEqual(info.enabled, 'true');
+    assert.deepEqual(info.download, ['https://github.com/3855285335-GIF/index.html/releases/latest/download/Chatter.apk', '_blank', 'noopener']);
+  });
+});
+
+test('电脑自动防窥、文件和内嵌页豁免、退出账号解锁以及全局双击拦截', async () => {
+  await session(async page => {
+    await page.goto(origin);
+    await ready(page);
+    await chat(page);
+    const result = await page.evaluate(async () => {
+      const el = id => document.getElementById(id);
+      const on = () => el('priv-veil').classList.contains('on');
+      const blur = async () => { window.dispatchEvent(new Event('blur')); await new Promise(r => setTimeout(r, 16)); };
+      const focus = () => window.dispatchEvent(new Event('focus'));
+      __T.S.me = { account_id: 'tester' };
+      el('btn-priv-blur').click();
+      await blur();
+      const auto = on();
+      focus();
+      const unlocked = !on();
+      const frame = document.createElement('iframe');
+      document.body.appendChild(frame);
+      frame.focus();
+      await blur();
+      const iframeExempt = !on();
+      frame.remove();
+      el('file-input').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      await blur();
+      const fileExempt = !on();
+      const second = new MouseEvent('dblclick', { detail: 2, bubbles: true, cancelable: true });
+      el('btn-priv-lock').dispatchEvent(second);
+      const doubleBlocked = second.defaultPrevented && !on();
+      el('btn-priv-lock').click();
+      const manualDuringPicker = on();
+      // teardown 是真实的账号退出清理入口。
+      await __T.onAuth('SIGNED_OUT', null);
+      const cleared = !on() && el('priv-veil').getAttribute('aria-hidden') === 'true';
+      return {auto, unlocked, iframeExempt, fileExempt, doubleBlocked, manualDuringPicker, cleared};
+    });
+    for (const [name, ok] of Object.entries(result)) assert.equal(ok, true, name);
+  });
+});
+
+test('桌面双栏各占原位，手动防窥同时盖住聊天和会话列表', async () => {
+  await session(async page => {
+    await page.setViewportSize({width: 1440, height: 900});
+    await page.goto(origin);
+    await ready(page);
+    await chat(page);
+    const bounds = await page.evaluate(() => ({
+      list: document.querySelector('.app-container').getBoundingClientRect().width,
+      chat: document.querySelector('#chat-view').getBoundingClientRect().left
+    }));
+    assert.deepEqual(bounds, {list: 372, chat: 372});
+    await page.locator('#btn-priv-lock').click();
+    assert.equal(await page.evaluate(() => [50, 900].every(x =>
+      document.elementFromPoint(x, 200)?.closest('#priv-veil'))), true);
+  });
+});

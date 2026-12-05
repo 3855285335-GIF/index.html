@@ -13,6 +13,11 @@
   :where(html[data-theme="dark"]) { background-color: #12101c; }
 </style>
 <script>
+  // 屏蔽双击手势，保留播放器等控件连续的单次点击。
+  window.addEventListener('dblclick', function (e) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
 /* 先定主题，再画第一帧：避免重进时“先深色一下再变回来” */
 (function () {
   try {
@@ -59,7 +64,7 @@
 })();
 </script>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="preload" as="script" href="app.js?v=20261204o">
+<link rel="preload" as="script" href="app.js?v=20261205a">
 <link rel="preconnect" href="https://uaoiqbxptnbrvkzjwguc.supabase.co" crossorigin>
 <link rel="dns-prefetch" href="https://uaoiqbxptnbrvkzjwguc.supabase.co">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2264%22 height=%2264%22 viewBox=%220 0 512 512%22%3E%3Crect width=%22512%22 height=%22512%22 rx=%22115%22 fill=%22%235B3BD8%22/%3E%3Cg transform=%22translate%28256 256%29 scale%281.0%29 translate%28-256 -256%29%22%3E%0A%3Cg fill=%22%23fff%22%3E%3Crect x=%2296%22 y=%22120%22 width=%22320%22 height=%22236%22 rx=%2296%22/%3E%3Cpath d=%22M158 340 L132 416 L236 350 Z%22/%3E%3C/g%3E%0A%3Ccircle cx=%22180%22 cy=%22238%22 r=%2220%22 fill=%22%236C4DF0%22 fill-opacity=%22.45%22/%3E%3Ccircle cx=%22256%22 cy=%22238%22 r=%2227%22 fill=%22%236C4DF0%22 fill-opacity=%22.75%22/%3E%3Ccircle cx=%22342%22 cy=%22238%22 r=%2235%22 fill=%22%23FF4F8B%22/%3E%0A%3C/g%3E%3C/svg%3E">
@@ -155,7 +160,7 @@
   .msg.same-prev.mine .bubble { border-top-right-radius: 8px; }
   .msg.same-prev:not(.mine) .bubble { border-top-left-radius: 8px; }
   .msg.swiping { transition: none !important; }
-  #priv-veil { position: fixed; inset: 0; z-index: 99999; background: var(--glass); background: color-mix(in srgb, var(--bg) 68%, transparent); backdrop-filter: blur(26px) saturate(1.2); -webkit-backdrop-filter: blur(26px) saturate(1.2); display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; color: var(--ink); font-weight: 700; font-size: 16px; cursor: pointer; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .15s ease, visibility 0s linear .15s; will-change: opacity; }
+  #priv-veil { position: fixed; inset: 0; z-index: 100001; background: var(--glass); background: color-mix(in srgb, var(--bg) 68%, transparent); backdrop-filter: blur(26px) saturate(1.2); -webkit-backdrop-filter: blur(26px) saturate(1.2); display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; color: var(--ink); font-weight: 700; font-size: 16px; cursor: pointer; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .15s ease, visibility 0s linear .15s; will-change: opacity; }
   #priv-veil.on { opacity: 1; visibility: visible; pointer-events: auto; transition: none; }
   .view { display: none; position: absolute; inset: 0; flex-direction: column; }
   .view.active { display: flex; }
@@ -464,6 +469,12 @@
   #chat-title .sub.on { color: var(--ok); }
   #chat-title .sub.on i { background: var(--ok); opacity: 1; box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
   .call-btns { display: flex; gap: 0; flex-shrink: 0; }
+  #btn-priv-lock .ic { stroke-width: 1.85; }
+  #priv-blur-note { margin: 0; padding: 4px 14px 12px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+  @media (max-width: 390px) {
+    #chat-view > header { gap: 2px; padding-left: 4px; padding-right: 4px; }
+    #chat-view > header .icon-btn { width: 44px; height: 44px; padding: 8px; }
+  }
   #chat-messages { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 14px 12px 8px; display: flex; flex-direction: column; gap: 10px; background-image: var(--doodle); background-size: 180px 180px; }
   .msg { display: flex; gap: 8px; align-items: flex-start; }
   .msg.new { animation: pop .22s cubic-bezier(.3,1.3,.5,1); }   /* 只有新来的消息弹一下：以前每次刷新所有气泡都重新弹，看起来就是闪 */
@@ -1361,7 +1372,8 @@
               <button id="btn-devices" type="button">登录设备</button>
               <button id="btn-blocks" type="button">黑名单</button>
               <button id="btn-hide-banner" type="button">横幅藏正文：关</button>
-              <button id="btn-priv-blur" type="button">离开自动毛玻璃：关</button>
+              <button id="btn-priv-blur" type="button" aria-describedby="priv-blur-note">离开自动毛玻璃：关</button>
+              <p id="priv-blur-note">说明：电脑端与安卓客户端支持切后台自动毛玻璃；苹果手机网页版受系统限制无法在多任务界面自动模糊，防偷看请点聊天右上角锁头一键遮罩。</p>
             </div>
           </div>
 
@@ -1399,6 +1411,7 @@
             <div class="section-title">其他</div>
             <div class="btns me-grid">
               <button id="btn-install" type="button">添加到桌面</button>
+              <button id="btn-download-apk" type="button">下载安卓安装包</button>
               <button id="btn-exp" type="button">导出本机设置</button>
               <button id="btn-imp" type="button">导入本机设置</button>
               <button id="btn-copylog" type="button">复制诊断信息</button>
@@ -1442,6 +1455,7 @@
       <button id="chat-back" type="button" class="icon-btn" aria-label="返回"><svg class="ic" viewBox="0 0 24 24" style="width:26px;height:26px"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></button>
       <div id="chat-title"></div>
       <div class="call-btns">
+        <button id="btn-priv-lock" type="button" class="icon-btn" title="防窥遮罩" aria-label="防窥遮罩"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" stroke-width="1.85"><rect x="5" y="10" width="14" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg></button>
         <button id="btn-voice-call" type="button" class="icon-btn" title="语音通话" aria-label="语音通话"><svg class="ic" viewBox="0 0 24 24"><path d="M5.2 4h3.3l1.6 4.2-2 1.4a11 11 0 0 0 5.3 5.3l1.4-2 4.2 1.6v3.3a1.8 1.8 0 0 1-1.9 1.8C10.8 19.2 4.8 13.2 3.4 5.9A1.8 1.8 0 0 1 5.2 4z"/></svg></button>
         <button id="btn-more" type="button" class="icon-btn" title="更多" aria-label="更多"><svg class="ic" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/></svg></button>
         <button id="btn-video-call" type="button" class="icon-btn" title="视频通话" aria-label="视频通话"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="6.5" width="12.5" height="11" rx="3"/><path d="m15.5 11 5-3v8l-5-3z"/></svg></button>
@@ -1678,7 +1692,7 @@
   </div>
 </div>
 
-<div id="priv-veil" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" style="width:36px;height:36px;color:var(--accent)"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><div>Chatter 隐私保护中</div><div style="font-size:13px;font-weight:400;color:var(--muted)">回到界面自动恢复</div></div>
-<script src="app.js?v=20261204o" defer onerror="this.onerror=null;var s=document.createElement('script');s.src='app.js?v=20261204o&retry='+Date.now();s.defer=true;document.body.appendChild(s);"></script>
+<div id="priv-veil" role="button" tabindex="-1" aria-hidden="true" aria-labelledby="priv-veil-title priv-veil-sub"><svg class="ic" viewBox="0 0 24 24" style="width:36px;height:36px;color:var(--accent)"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><div id="priv-veil-title">Chatter 隐私保护中</div><div id="priv-veil-sub" style="font-size:13px;font-weight:400;color:var(--muted)">回到界面自动恢复</div></div>
+<script src="app.js?v=20261205a" defer onerror="this.onerror=null;var s=document.createElement('script');s.src='app.js?v=20261205a&retry='+Date.now();s.defer=true;document.body.appendChild(s);"></script>
 </body>
 </html>
