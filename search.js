@@ -407,6 +407,11 @@ mark.ws-hl.cur{background:#ff9f1a;color:#1b1b1b}
 .ws-cache button{background:transparent;padding:2px 0;color:var(--accent);font-size:12.5px;height:auto}
 .ws-tag.off{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
 .ws-r.offr{background:color-mix(in srgb,var(--ok) 6%,transparent)}
+
+/* Phase 4（8.4）：统一令牌、舒适纸质阅读行距与减动效适配 */
+.ws-field{box-shadow:var(--sh-1,var(--shadow));border:1px solid var(--line);border-radius:var(--r-md,16px)}
+.ws-reader,.ws-art,.ws-art p{line-height:1.75}
+@media (prefers-reduced-motion:reduce){.ws,.ws *,.ws-v{animation:none!important;transition:none!important}}
 `;
 
 /* ---------- 界面骨架 ---------- */
@@ -1140,7 +1145,7 @@ function itemActs(it) {
   if (navigator.share) items.push({ label: '分享到其他 App', fn: () => share(it.u, it.t) });
   items.push({ label: '看互联网档案馆的存档', fn: () => go('read', { u: it.u, t: it.t, at: 'latest' }) });
   items.push({ label: '复制链接', fn: () => B.copy(it.u) });
-  items.push({ label: '发给好友', fn: () => B.forward((it.t ? it.t + '\n' : '') + it.u) });
+  items.push({ label: '发给好友', fn: () => (B.forwardWeb ? B.forwardWeb({ u: it.u, t: it.t || '', s: it.s || '' }) : B.forward((it.t ? it.t + '\n' : '') + it.u)) });
   items.push({ label: '取消', fn: null });
   B.acts(h, items);
 }
@@ -1876,7 +1881,7 @@ function onClick(e) {
     case 'img-raw': { const x = t && t.d.it; if (x) ext(x.img || x.th); break; }
     case 'vid-go': if (it && it.u) { const vid = vidOf(it.u); if (vid) go('vid', { u: it.u, t: it.t, vid: vid }); else openUrl(it.u, it.t); } break;
     case 'vid-out': if (t && t.d.u) openBrowser(t.d.u, t.d.t); break;
-    case 'vid-send': if (t && t.d.u) B.forward((t.d.t ? t.d.t + '\n' : '') + t.d.u); break;
+    case 'vid-send': if (t && t.d.u) (B.forwardWeb ? B.forwardWeb({ u: t.d.u, t: t.d.t || '' }) : B.forward((t.d.t ? t.d.t + '\n' : '') + t.d.u)); break;
     case 'rd-orig': if (t && t.d.u) {   // 原网页能在 App 里显示就在 App 里；显示不了的，按钮上写的就是“在浏览器打开”
       const u = archUrl(t.d), ti = (t.d.art && t.d.art.title) || t.d.t;
       if (!t.d.at && (t.d.noFrame || el.dataset.ext || noFrame(t.d.u))) openBrowser(u, ti); else go('web', { u: u, t: ti, fromRead: true });
@@ -1913,7 +1918,7 @@ function onClick(e) {
         d.desk ? { label: d.zoom ? '缩小到整页' : '放大（原大小）', fn: () => { d.zoom = !d.zoom; fitDesk(); } } : null,
         { label: isFav(d.u, '') ? '取消收藏' : '收藏这个网页', fn: () => { const on = toggleFav({ u: d.u, t: d.t || host(u), s: host(u) }); B.toast(on ? '已收藏，在搜索首页的“收藏”里' : '已取消收藏'); } },
         { label: '复制链接', fn: () => B.copy(u) },
-        { label: '发给好友', fn: () => B.forward((d.t ? d.t + '\n' : '') + u) },
+        { label: '发给好友', fn: () => (B.forwardWeb ? B.forwardWeb({ u: u, t: d.t || '' }) : B.forward((d.t ? d.t + '\n' : '') + u)) },
         { label: '在浏览器打开', fn: () => openBrowser(u, d.t) },
         navigator.share ? { label: '分享到其他 App', fn: () => share(u, d.t) } : null,
         { label: '取消', fn: null }
@@ -1929,7 +1934,7 @@ function onClick(e) {
         { label: TTS.on ? '停止朗读' : '朗读', fn: () => { if (TTS.on) ttsStop(); else if (top() === t) ttsStart(t); } },
         { label: '历史版本（互联网档案馆）', fn: () => showVersions(d) },
         { label: '复制链接', fn: () => B.copy(u) },
-        { label: '发给好友', fn: () => B.forward(((d.art && d.art.title) ? d.art.title + '\n' : '') + u) },
+        { label: '发给好友', fn: () => (B.forwardWeb ? B.forwardWeb({ u: u, t: (d.art && d.art.title) || d.t || '', s: (d.art && d.art.lead) || '' }) : B.forward(((d.art && d.art.title) ? d.art.title + '\n' : '') + u)) },
         { label: '在浏览器打开', fn: () => openBrowser(u, (d.art && d.art.title) || d.t) },
         navigator.share ? { label: '分享到其他 App', fn: () => share(u, (d.art && d.art.title) || d.t) } : null,
         { label: '窗口（' + tabsGet().list.length + ' 个）', fn: () => go('tabs') },
@@ -1948,7 +1953,7 @@ function onClick(e) {
       t.d.dirty = false; renderRead(t); B.toast(on ? '已收藏，没网也能看；在搜索首页的“收藏”里' : '已取消收藏'); break;
     }
     case 'rd-copy': if (t) B.copy(archUrl(t.d)); break;
-    case 'rd-send': if (t) B.forward(((t.d.art && t.d.art.title) ? t.d.art.title + '\n' : '') + archUrl(t.d)); break;
+    case 'rd-send': if (t) { const _u = archUrl(t.d); B.forwardWeb ? B.forwardWeb({ u: _u, t: (t.d.art && t.d.art.title) || t.d.t || '', s: (t.d.art && t.d.art.lead) || '' }) : B.forward(((t.d.art && t.d.art.title) ? t.d.art.title + '\n' : '') + _u); } break;
     case 'rd-goto': if (el.dataset.u) openUrl(el.dataset.u); break;
     case 'rd-search': if (el.dataset.q) search(el.dataset.q, 'web'); break;
     case 'lk-go': { const a = t && t.d.art, l = a && a.links && a.links[+el.dataset.i]; if (l) { if (a.arch) go('read', { u: l.u, t: l.t, at: a.arch }); else openUrl(l.u, l.t); } break; }
@@ -1961,5 +1966,5 @@ function onClick(e) {
   }
 }
 
-window.ChatterSearch = { open: open, openPage: openPage, _read: (u, t, at) => { if (!W.on) open(); go('read', { u: u, t: t || '', at: at || '' }); }, onPop: onPop, isOpen: () => W.on, closeNow: close, resetAccount, _w: W, _hit: hit, _arrange: arrange, _sanitize: sanitize, _vidOf: vidOf, _lookAlike: lookAlike, _foreign: foreign, _jumped: jumped, _unpack: unpack, _pack: packUnit, _sugList: sugList, _oftenSites: oftenSites, _artGet: artGet };
+window.ChatterSearch = { open: open, openPage: openPage, search: (q) => { if (!W.on) open(); const txt = String(q || '').trim(); if (txt) search(txt, W.type); }, _read: (u, t, at) => { if (!W.on) open(); go('read', { u: u, t: t || '', at: at || '' }); }, onPop: onPop, isOpen: () => W.on, closeNow: close, resetAccount, _w: W, _hit: hit, _arrange: arrange, _sanitize: sanitize, _vidOf: vidOf, _lookAlike: lookAlike, _foreign: foreign, _jumped: jumped, _unpack: unpack, _pack: packUnit, _sugList: sugList, _oftenSites: oftenSites, _artGet: artGet };
 })();

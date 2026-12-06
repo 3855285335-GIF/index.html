@@ -783,7 +783,7 @@
     const acts = ['<button class="solid" id="p-route">路线</button>', '<button id="p-amap">高德地图</button>'];
     if (isAppleDev) acts.push('<button id="p-apple">苹果地图</button>');
     acts.push('<button id="p-from">设为起点</button>');
-    if (PEER && bridge && bridge.sendPlace && !bridge.fromApps) acts.push('<button id="p-send">发给' + esc(PEER_NAME) + '</button>');
+    if ((PEER || (bridge && bridge.canSendPlace)) && bridge && bridge.sendPlace && !bridge.fromApps) acts.push('<button id="p-send">' + (PEER ? ('发给' + esc(PEER_NAME)) : '发到群聊') + '</button>');
     if (PEER && bridge && bridge.rpc && !(trip && trip.active)) acts.push('<button id="p-invite">邀请' + esc(PEER_NAME) + '一起去</button>');
     if (PEER && trip && trip.active) acts.push('<button id="p-invite">改成在这里会合</button>');
     $('p-acts').innerHTML = acts.join('');
@@ -798,7 +798,7 @@
     if (id === 'p-amap' && place) { const u = nativeMapUrls(place, 'car'); if (u) openNativeUrl(u.amap); }
     if (id === 'p-apple' && place) { const u = nativeMapUrls(place, 'car'); if (u) openNativeUrl(u.apple); }
     if (id === 'p-from') { origin = { name: place.name || '地图上的点', lat: place.lat, lon: place.lon }; banner('已设为起点：' + esc(origin.name) + '（选目的地后点“路线”即可）'); }
-    if (id === 'p-send') { try { bridge.sendPlace({ name: place.name || '地图上的点', addr: place.addr || '', lat: place.lat, lon: place.lon }); banner('已发到和' + esc(PEER_NAME) + '的聊天'); } catch (err) { banner('没发出去：' + esc(err && err.message || '请重试')); } }
+    if (id === 'p-send') { try { bridge.sendPlace({ name: place.name || '地图上的点', addr: place.addr || '', lat: place.lat, lon: place.lon }); banner(PEER ? ('已发到和' + esc(PEER_NAME) + '的聊天') : '已发到群聊'); } catch (err) { banner('没发出去：' + esc(err && err.message || '请重试')); } }
     if (id === 'p-invite') { remember(place); invite(place); }
   };
   V.onLongPress((lat, lon) => {   // 长按地图（电脑上点右键）：选这个点

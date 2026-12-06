@@ -351,6 +351,11 @@ const CSS = `
 #mu-bili{position:fixed;z-index:63;left:-9999px;top:0;width:320px;height:180px;border-radius:14px;overflow:hidden;background:#000}
 #mu-bili iframe{width:100%;height:100%;border:0;display:block}
 body.chat-open:not(.mu-open) #mu-bili,body.ws-open:not(.mu-open) #mu-bili{left:-9999px!important}
+
+/* Phase 4（8.4）：统一暖纸与暮靛对比度与减动效适配 */
+.mu-btn.pri,.mu-go,.mu-chip.on{background:var(--btn-pri-bg,var(--accent));color:var(--btn-pri-ink,#fff)}
+.mu-field{box-shadow:var(--sh-1,var(--shadow));border-radius:var(--r-md,16px)}
+@media (prefers-reduced-motion:reduce){.mu,.mu *,.mu-v{animation:none!important;transition:none!important}}
 `;
 
 /* ---------- 页面 ---------- */
@@ -610,12 +615,12 @@ function ensureAudio() {
   audio = document.createElement('audio');
   audio.id = 'mu-audio'; audio.preload = 'auto'; audio.setAttribute('playsinline', ''); audio.style.display = 'none';
   document.body.appendChild(audio);
-  audio.addEventListener('play', () => { M.wait = false; if (M.bili) stopBili(); paint(); });
-  audio.addEventListener('playing', () => { M.wait = false; M.failRow = 0; paint(); });
-  audio.addEventListener('pause', () => { M.wait = false; paint(); saveNow(); });   // 缓冲中点了暂停：不再一直显示“正在缓冲…”
-  audio.addEventListener('waiting', () => { M.wait = true; paintState(); });
-  audio.addEventListener('ended', () => onEnded());
-  audio.addEventListener('error', () => onAudioError());
+  audio.addEventListener('play', () => { M.wait = false; if (M.bili) stopBili(); paint(); emitMusicEv('play'); });
+  audio.addEventListener('playing', () => { M.wait = false; M.failRow = 0; paint(); emitMusicEv('playing'); });
+  audio.addEventListener('pause', () => { M.wait = false; paint(); saveNow(); emitMusicEv('pause'); });   // 缓冲中点了暂停：不再一直显示“正在缓冲…”
+  audio.addEventListener('waiting', () => { M.wait = true; paintState(); emitMusicEv('waiting'); });
+  audio.addEventListener('ended', () => { emitMusicEv('ended'); onEnded(); });
+  audio.addEventListener('error', () => { emitMusicEv('error'); onAudioError(); });
   audio.addEventListener('loadedmetadata', () => { if (M.resumeAt) { try { audio.currentTime = M.resumeAt; } catch (e) { /* 不支持就从头 */ } M.resumeAt = 0; } paintProg(); });
   audio.addEventListener('timeupdate', () => { paintProg(); if (Date.now() - (M.savedAt || 0) > 5000) saveSync(); });   // 放的时候每 5 秒记一次位置
   document.addEventListener('visibilitychange', () => { if (document.hidden && cur()) saveSync(); });   // 切到后台、锁屏：马上记下
@@ -624,11 +629,21 @@ function ensureAudio() {
   setupSession();
   return audio;
 }
+function emitMusicEv(type) {
+  try {
+    const t = cur();
+    const d = M.bili
+      ? { type, src: 'bili', bv: (M.bili.item && M.bili.item.bv) || '', t: (M.bili.item && M.bili.item.t) || '', playing: true, waiting: false, currentTime: 0, duration: 0 }
+      : { type, src: t ? (t.local ? 'local' : 'au') : '', id: (t && t.id) || '', t: (t && t.t) || '', playing: !!(audio && !audio.paused), waiting: !!M.wait, currentTime: (audio && Number.isFinite(audio.currentTime)) ? audio.currentTime : 0, duration: (audio && Number.isFinite(audio.duration)) ? audio.duration : ((t && t.d) || 0) };
+    window.dispatchEvent(new CustomEvent('chatter-music-ev', { detail: d }));
+  } catch (e) {}
+}
 function playAt(list, i, from) {
   M.restored = true;   // 把这串歌作为播放列表，从第 i 首开始放
   if (!list || !list[i]) return;
   const start = Math.max(0, Math.min(i - 100, list.length - 200));   // 播放列表最多 200 首：取所选这首前后的一段（以前只取前 200 首，第 201 首就放不了）
   M.q = list.slice(start, start + 200); M.i = i - start; M.order = null; M.nextUp = null; M.from = from || '';
+  emitMusicEv('trackchange');
   startCur(true);
 }
 function startCur(autoplay, keepPos) {   // keepPos：重开 App 后第一次点播放，从上次的位置接着放
@@ -993,7 +1008,13 @@ window.ChatterMusic = {
   toggle: () => { if (M.bili) stopBili(); else toggle(); }, next: () => { if (M.bili) biliStep(1); else step(1); },
   pause: () => { const wasWait = M.wait; M.playSeq++; M.wait = false; if (audio && !audio.paused) audio.pause(); stopBili(); if (wasWait) paint(); },
   stop: stopAudio,   // 来电、打电话、录语音：B 站的没法暂停，只能停掉
-  now: () => { if (M.bili) { const x = M.bili.item; return { t: x.t, a: 'B 站 · ' + (x.a || ''), art: x.pic ? x.pic + '@160w_160h_1c.jpg' : '', playing: true, waiting: false, bili: true }; } const t = cur(); return t ? { t: t.t, a: t.a, art: t.s, playing: !!(audio && !audio.paused), waiting: !!M.wait } : (M.wait ? { t: '', a: '', art: '', playing: false, waiting: true } : null); },
+  now: () => { if (M.bili) { const x = M.bili.item; return { t: x.t, a: 'B 站 · ' + (x.a || ''), rawA: x.a || '', art: x.pic ? x.pic + '@160w_160h_1c.jpg' : '', bv: x.bv || '', src: 'bili', playing: true, waiting: false, bili: true }; } const t = cur(); return t ? { id: t.id || '', t: t.t, a: t.a, art: t.s, d: t.d || 0, mir: t.mir || [], p: t.p || '', local: !!t.local, src: t.local ? 'local' : 'au', playing: !!(audio && !audio.paused), waiting: !!M.wait } : (M.wait ? { t: '', a: '', art: '', playing: false, waiting: true } : null); },
+  getPlayback: () => {
+    if (M.bili) { const x = M.bili.item || {}; return { src: 'bili', bv: x.bv || '', t: x.t || '', a: x.a || '', art: x.pic ? x.pic + '@160w_160h_1c.jpg' : '', playing: true, currentTime: 0, duration: 0, local: false }; }
+    const t = cur();
+    return t ? { src: t.local ? 'local' : 'au', id: t.id || '', t: t.t || '', a: t.a || '', art: t.s || '', playing: !!(audio && !audio.paused), currentTime: (audio && Number.isFinite(audio.currentTime)) ? audio.currentTime : 0, duration: (audio && Number.isFinite(audio.duration)) ? audio.duration : (t.d || 0), local: !!t.local } : null;
+  },
+  seekTo: (sec, expectedId) => { try { if (M.bili) return false; const t = cur(); if (expectedId && (!t || t.id !== expectedId)) return false; const s = Math.max(0, Number(sec) || 0); if (audio && audio.readyState >= 1 && Number.isFinite(audio.duration) && s < audio.duration) { M.resumeAt = 0; audio.currentTime = s; return true; } M.resumeAt = s; return true; } catch (e) {} return false; },
   _m: M, _toTrack: toTrack, _au: AU, _play: (list, i) => playAt(list, i), _next: t => playNext(t), _bili: (list, i) => playBili(list, i)
 };
 })();

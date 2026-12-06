@@ -155,6 +155,53 @@ function parseMusicMsg(body) {
   } catch (e) {}
   return null;
 }
+function parseSafeHttpUrl(raw) {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim().slice(0, 1000);
+  if (!/^https?:\/\//i.test(s)) return null;
+  try {
+    const u = new URL(s);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    const host = (u.hostname || '').toLowerCase().replace(/^www\./, '');
+    if (!host || (!host.includes('.') && host !== 'localhost')) return null;
+    return { href: u.href, host: host.slice(0, 60) };
+  } catch (e) { return null; }
+}
+function parseWebMsg(body) {
+  if (typeof body !== 'string' || body.charAt(0) !== SEP || body.charAt(1) !== 'W') return null;
+  const p = body.split(SEP);
+  if (p.length < 3) return null;
+  try {
+    const j = JSON.parse(p[2]);
+    const safe = parseSafeHttpUrl(j && j.u);
+    if (!safe) return null;
+    return { u: safe.href, t: String((j && j.t) || safe.host || '网页链接').trim().slice(0, 100), d: safe.host, s: String((j && j.s) || '').trim().slice(0, 160) };
+  } catch (e) { return null; }
+}
+function encWebMsg(obj) {
+  const safe = parseSafeHttpUrl(obj && obj.u);
+  if (!safe) return '';
+  const t = String((obj && obj.t) || safe.host || '网页链接').trim().slice(0, 100);
+  const s = String((obj && obj.s) || '').trim().slice(0, 160);
+  const payload = { u: safe.href, t: t, d: safe.host };
+  if (s) payload.s = s;
+  return SEP + 'W' + SEP + JSON.stringify(payload) + SEP + '[网页] ' + t + ' ' + safe.href;
+}
+function parsePlanMsg(body) {
+  if (typeof body !== 'string' || body.charAt(0) !== SEP || body.charAt(1) !== 'A') return null;
+  const p = body.split(SEP);
+  if (p.length < 3) return null;
+  try {
+    const j = JSON.parse(p[2]);
+    if (!j || !j.id || !j.t) return null;
+    return { id: String(j.id).slice(0, 64), t: String(j.t).trim().slice(0, 100), at: String(j.at || '').slice(0, 40), pl: String(j.pl || '').slice(0, 80), tr: !!j.tr, st: String(j.st || 'open'), v: Math.max(1, Number(j.v) || 1) };
+  } catch (e) { return null; }
+}
+function encPlanMsg(pl) {
+  if (!pl || !pl.id || !pl.title) return '';
+  const obj = { id: String(pl.id), t: String(pl.title).trim().slice(0, 100), at: pl.plan_at ? String(pl.plan_at).slice(0, 40) : '', pl: (pl.place_json && pl.place_json.name) ? String(pl.place_json.name).slice(0, 80) : '', tr: !!pl.is_trip, st: pl.status || 'open', v: pl.plan_version || 1 };
+  return SEP + 'A' + SEP + JSON.stringify(obj) + SEP + '[共同计划] ' + obj.t;
+}
 function parsePollMsg(body) {
   if (typeof body !== 'string' || body.charAt(0) !== SEP || body.charAt(1) !== 'P') return null;
   const p = body.split(SEP);
@@ -281,7 +328,7 @@ function maskGroupLinks(s, rep, partial) {
   }
   return s;
 }
-const previewOf = m => { if (isCtrlMsg(m)) return ''; if (m.type === 'text') { const mu = parseMusicMsg(m.body); if (mu) return '[音乐] ' + mu.t; const pl = parsePollMsg(m.body); if (pl) return '[投票] ' + pl.q; const lc = parseLocMsg(m.body); if (lc) return '[位置] ' + lc.name; return maskGroupLinks(parseQ(m.body).text, '[群链接]', false); } return m.type === 'file' ? '[文件] ' + cpSlice((parseFile(m.body) || {}).n || '', 60) : PREV[m.type] || '[消息]'; };
+const previewOf = m => { if (isCtrlMsg(m)) return ''; if (m.type === 'text') { const mu = parseMusicMsg(m.body); if (mu) return '[音乐] ' + mu.t; const pl = parsePollMsg(m.body); if (pl) return '[投票] ' + pl.q; const lc = parseLocMsg(m.body); if (lc) return '[位置] ' + lc.name; const wb = parseWebMsg(m.body); if (wb) return '[网页] ' + wb.t; const pn = parsePlanMsg(m.body); if (pn) return '[共同计划] ' + pn.t; return maskGroupLinks(parseQ(m.body).text, '[群链接]', false); } return m.type === 'file' ? '[文件] ' + cpSlice((parseFile(m.body) || {}).n || '', 60) : PREV[m.type] || '[消息]'; };
 
 const LOG = [];
 function logErr(tag, e) {
@@ -413,7 +460,7 @@ function setupManifest() {
     const base = location.href.split('#')[0].split('?')[0], dir = base.replace(/[^/]*$/, '');
     const abs = f => new URL(f, base).href;
     const icons = [{ src: ICON_DATA, sizes: '180x180', type: 'image/png', purpose: 'any' }, { src: abs('icon-192.png'), sizes: '192x192', type: 'image/png', purpose: 'any' }, { src: abs('icon-512.png'), sizes: '512x512', type: 'image/png', purpose: 'any' }, { src: abs('icon-maskable-512.png'), sizes: '512x512', type: 'image/png', purpose: 'maskable' }];
-    const m = { name: 'Chatter', short_name: 'Chatter', description: '絮语 · 即时聊天、语音与视频通话', lang: 'zh-CN', start_url: base, scope: dir, display: 'standalone', orientation: 'portrait', background_color: '#12101c', theme_color: '#6c5ce7', icons };
+    const m = { name: 'Chatter', short_name: 'Chatter', description: '絮语 · 即时聊天、语音与视频通话', lang: 'zh-CN', start_url: base, scope: dir, display: 'standalone', orientation: 'portrait', background_color: '#13121a', theme_color: '#5248c2', icons };
     const url = URL.createObjectURL(new Blob([JSON.stringify(m)], { type: 'application/manifest+json' }));
     let l = document.querySelector('link[rel=manifest]'); if (!l) { l = document.createElement('link'); l.rel = 'manifest'; document.head.appendChild(l); }
     l.href = url;
@@ -671,7 +718,7 @@ async function msgMigrate() {
 let saveT = 0, saveMT = 0;
 function saveCache() {
   clearTimeout(saveT);
-  saveT = setTimeout(() => { if (S.uid && S.me) LS.set(ck(S.uid), { me: S.me, friends: S.friends, profiles: S.profiles, convs: S.convs.map(c => Object.assign({}, c, { last_body: recalledListPreview(c) ?? c.last_body })), requests: S.requests }); }, 500);
+  saveT = setTimeout(() => { if (S.uid && S.me) LS.set(ck(S.uid), { uid: S.uid, me: S.me, friends: S.friends, profiles: S.profiles, convs: S.convs.map(c => Object.assign({}, c, { last_body: recalledListPreview(c) ?? c.last_body })), requests: S.requests }); }, 500);
 }
 function hydrate(c) {
   S.me = c.me; S.friends = c.friends || []; S.profiles = c.profiles || {}; S.convs = c.convs || []; S.requests = c.requests || [];
@@ -724,13 +771,41 @@ function updateTitle() {
   try { if (navigator.setAppBadge) { if (n) navigator.setAppBadge(n).catch(() => {}); else if (navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {}); } } catch (e) {}
 }
 let splashGone = false;
+function kickIosTopRepaint() {
+  try {
+    if (!isIOS()) return;
+    const standalone = navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+    if (!standalone) return;
+    const run = () => {
+      const av = document.getElementById('app-view');
+      if (av) { av.style.transform = 'translateZ(0)'; requestAnimationFrame(() => { av.style.transform = ''; }); }
+      const tc = document.querySelectorAll('meta[name="theme-color"]');
+      tc.forEach(m => { const c = m.getAttribute('content'); if (c) { m.setAttribute('content', c); } });
+    };
+    requestAnimationFrame(run);
+    setTimeout(run, 140);
+  } catch (e) {}
+}
 function hideSplash() {
   if (splashGone) return; splashGone = true;
   const s = document.getElementById('splash'); if (!s) return;
   s.classList.add('done');
+  kickIosTopRepaint();
   setTimeout(function () { try { s.remove(); } catch (e) {} }, 700);
 }
-function showApp() { $('auth-view').classList.remove('active'); $('app-view').classList.add('active'); hideSplash(); setTimeout(function () { preloadWS(); restoreMusicLater(); }, 5000); }
+let bootConnState = 'idle';
+function setBootConnState(st) {
+  bootConnState = st || 'online';
+  const map = {
+    online: '',
+    connecting: '正在连接服务器…（当前显示本地缓存）',
+    offline: '当前离线，显示的是本地缓存',
+    cache_unavailable: '本地缓存不可用，正在从服务器加载…',
+    auth_expired: '登录状态已失效，请重新登录'
+  };
+  try { showBanner(map[bootConnState] || ''); } catch (e) {}
+}
+function showApp() { $('auth-view').classList.remove('active'); $('app-view').classList.add('active'); loadP2Flags(); hideSplash(); setTimeout(function () { restoreMusicLater(); }, 5000); }
 function showAuth(msg) {
   $('app-view').classList.remove('active'); $('auth-view').classList.add('active');
   document.body.classList.remove('chat-open');
@@ -749,7 +824,7 @@ function avatarHTML(name, url, online, key) {
   const st = url ? '' : ' style="background:linear-gradient(140deg,hsl(' + hue + ',72%,64%),hsl(' + ((hue + 42) % 360) + ',74%,52%))"';
   return '<div class="avatar-wrapper" data-acc="' + esc(key || '') + '"><div class="avatar"' + st + '>' + inner + '</div>' + (online ? '<span class="online-dot"></span>' : '') + '</div>';
 }
-const EMPTY_SVG = '<svg viewBox="0 0 84 84" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="10" y="14" width="46" height="32" rx="14" fill="#6c5ce7" fill-opacity=".14" stroke="#6c5ce7" stroke-width="2.5"/><path d="M22 46l-3 12 14-12" fill="#6c5ce7" fill-opacity=".14" stroke="#6c5ce7" stroke-width="2.5"/><rect x="38" y="34" width="36" height="26" rx="12" fill="#e8508c" fill-opacity=".16" stroke="#e8508c" stroke-width="2.5"/><circle cx="48" cy="47" r="2" fill="#e8508c"/><circle cx="56" cy="47" r="2.6" fill="#e8508c"/><circle cx="65" cy="47" r="3.2" fill="#e8508c"/></svg>';
+const EMPTY_SVG = '<svg viewBox="0 0 84 84" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="10" y="14" width="46" height="32" rx="14" fill="#5248c2" fill-opacity=".14" stroke="#5248c2" stroke-width="2.5"/><path d="M22 46l-3 12 14-12" fill="#5248c2" fill-opacity=".14" stroke="#5248c2" stroke-width="2.5"/><rect x="38" y="34" width="36" height="26" rx="12" fill="#a85a2b" fill-opacity=".16" stroke="#a85a2b" stroke-width="2.5"/><circle cx="48" cy="47" r="2" fill="#a85a2b"/><circle cx="56" cy="47" r="2.6" fill="#a85a2b"/><circle cx="65" cy="47" r="3.2" fill="#a85a2b"/></svg>';
 const emptyHTML = t => '<div class="empty">' + EMPTY_SVG + t + '</div>';
 function renderMe() {
   try { ensureChatBg(); } catch (e) {}
@@ -832,6 +907,8 @@ function convPreview(c) {
   const _mu = parseMusicMsg(c.last_body); if (_mu) return '[音乐] ' + _mu.t;
   const _pl = parsePollMsg(c.last_body); if (_pl) return '[投票] ' + _pl.q;
   const _lc = parseLocMsg(c.last_body); if (_lc) return '[位置] ' + _lc.name;
+  const _wb = parseWebMsg(c.last_body); if (_wb) return '[网页] ' + _wb.t;
+  const _pn = parsePlanMsg(c.last_body); if (_pn) return '[共同计划] ' + _pn.t;
   let t = (typeof c.last_body === 'string' && c.last_body.charAt(0) === SEP && (c.last_body.charAt(1) === 'R' || c.last_body.charAt(1) === 'T' || c.last_body.charAt(1) === 'V')) ? '' : maskGroupLinks(parseQ(c.last_body).text, '[群链接]', true);
   if (/^t:[a-z0-9]{1,8}$/.test(t)) { const st = TMAP[t.slice(2)]; return st ? ('[表情] ' + st[1]) : '[表情]'; }
   if (/^e:[^\s]{1,16}$/u.test(t)) return '[表情]';
@@ -859,7 +936,21 @@ function renderList() {
   const el = $('conv-list');
   const vis = S.convs.filter(c => !convGone(c)), shown = vis.filter(c => isPinned(c.convKey)).concat(vis.filter(c => !isPinned(c.convKey)));
   const gh = '';
-  if (!shown.length && !gh) { el.innerHTML = (S.me && (convsReady || convsHydrated)) ? emptyHTML('还没有会话<br>去通讯录找个好友，说点什么') : '<div class="sk-row"><div class="sk-av"></div><div class="sk-lines"><div class="sk-line s"></div><div class="sk-line l"></div></div></div>'.repeat(3); return; }
+  const obCardHTML = () => '<div class="onboard-chat-card" id="onboard-chat-card">' +
+    '<div class="ob-t">添加你的第一位好友</div>' +
+    '<div class="ob-s">去「联系人」搜索对方账号，或复制自己的账号发给朋友，就能开始聊天。</div>' +
+    '<div class="ob-acts">' +
+    '<button class="btn-primary" id="ob-go-add" type="button">去添加好友</button>' +
+    '<button class="btn-soft" id="ob-copy-me" type="button">复制我的账号</button>' +
+    '</div></div>';
+  const bindObCard = () => {
+    const go = $('ob-go-add');
+    if (go) go.onclick = () => { goTab('contacts'); setTimeout(() => { const inp = $('search-input'); if (inp) inp.focus(); }, 120); };
+    const cp = $('ob-copy-me');
+    if (cp) cp.onclick = () => { if (ME()) copyText(ME(), () => toast('已复制账号：' + ME())); };
+  };
+  const needOnboard = !!(S.me && (convsReady || convsHydrated) && !S.friends.length && !(GRP.list && GRP.list.length));
+  if (!shown.length && !gh) { el.innerHTML = (S.me && (convsReady || convsHydrated)) ? (needOnboard ? obCardHTML() : emptyHTML('还没有会话<br>去联系人找个好友，说点什么')) : '<div class="sk-row"><div class="sk-av"></div><div class="sk-lines"><div class="sk-line s"></div><div class="sk-line l"></div></div></div>'.repeat(3); if (needOnboard) bindObCard(); return; }
   patchKids(el, shown.map(c => ({ k: 'c:' + c.convKey, h: (function () {
     const selfConv = c.convKey === SELF_KEY();
     const name = selfConv ? (nickOf(ME()) || '我') : peerName(c.peer_acc), un = c.convKey === S.conv ? 0 : (c.unread || 0), mu = isMuted(c.convKey), gp = isGroupKey(c.convKey), gg = gp ? grpOf(c.peer_acc) : null;
@@ -869,6 +960,10 @@ function renderList() {
       '<div class="conv-main"><div class="conv-top"><span class="conv-name">' + esc(name) + (gp ? '<span class="grp-mark">群</span>' : '') + (mu ? '<svg class="mute-ic" viewBox="0 0 24 24" aria-label="免打扰"><path d="M6 16.5h12l-1.6-2.2V10a4.4 4.4 0 0 0-8.8 0v4.3zM10.2 19.2a2 2 0 0 0 3.6 0M4 4l16 16"/></svg>' : '') + '</span><span class="conv-time">' + fmtListTime(c.last_ts) + '</span></div>' +
       '<div class="conv-sub"><span class="preview">' + (hasFail ? '<span class="fail-tag">[发送失败] </span>' : '') + (draftOf(c.convKey) && c.convKey !== S.conv ? '<span class="draft">[草稿] </span>' + esc(maskGroupLinks(draftOf(c.convKey), '[群链接]', true).slice(0, 60)) : (at ? '<span class="at-tag">[有人@你] </span>' : '') + esc(String(selfConv && !c.last_body ? '点这里写点什么' : convPreview(c)).slice(0, 120))) + '</span>' + ((un || at) ? '<span class="badge' + (at ? ' at' : (mu ? ' mute' : '')) + '">' + (at ? '@' : (un > 99 ? '99+' : un)) + '</span>' : '') + '</div></div>' + '</div>';
   })() })));
+  const prevOb = $('onboard-chat-card');
+  if (needOnboard) {
+    if (!prevOb) { const wrap = document.createElement('div'); wrap.innerHTML = obCardHTML(); el.appendChild(wrap.firstChild); bindObCard(); }
+  } else if (prevOb) { prevOb.remove(); }
 }
 function renderContacts() {
   const el = $('friend-list');
@@ -1223,7 +1318,7 @@ async function resync() {
 /* ---- 聊天窗口 DOM（增量更新，不整页重绘）---- */
 let audioEl = null, playingId = null;
 const BUB_CSS = {
-  violet: 'linear-gradient(135deg,#6c5ce7 0%,#8b5cf6 55%,#c94fa8 100%)',
+  violet: '#5248c2',
   blue: 'linear-gradient(135deg,#2f6fed 0%,#4f8bff 60%,#38bdf8 100%)',
   green: 'linear-gradient(135deg,#12a150 0%,#2fbf71 60%,#84cc16 100%)',
   orange: 'linear-gradient(135deg,#f97316 0%,#fb923c 60%,#f43f5e 100%)',
@@ -1340,7 +1435,7 @@ function paintPeerBubbleColor(color) {
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i]; if (r.classList.contains('mine')) continue;
       const b = r.querySelector('.bubble'); if (!b) continue;
-      if (b.matches('.recalled,.img,.sticker,.video,.file,.voice,.call,.mu-card,.poll-card,.loc-card,.gl-only')) continue;
+      if (b.matches('.recalled,.img,.sticker,.video,.file,.voice,.call,.mu-card,.poll-card,.loc-card,.web-card,.plan-card,.gl-only')) continue;
       b.style.background = bc; b.style.color = '#fff';
     }
   } catch (e) {}
@@ -1377,7 +1472,7 @@ function msgHTML(m) {
     case 'sticker': body = '<div class="bubble sticker">' + stkInner(m.body) + '</div>'; break;
     case 'video': {   // 先显示封面（几十 KB），点了才加载视频：聊天里有很多视频也不卡、不费流量
       const u = disp(m.body), local = /^blob:/.test(m.body);
-      const cover = (m._pu && String(m._pu).indexOf('blob:') === 0) ? '<img class="vposter" loading="lazy" src="' + esc(m._pu) + '" alt="">' : (m.cover && String(m.cover).indexOf(SUPABASE_URL + '/storage/v1/object/public/chat-media/') === 0) ? '<img class="vposter" loading="lazy" src="' + esc(disp(m.cover)) + '" alt="" decoding="async">' : local ? '<video src="' + esc(u) + '#t=0.1" preload="metadata" playsinline webkit-playsinline muted></video>' : '<img class="vposter" loading="lazy" src="' + esc(disp(m.body + '.jpg')) + '" alt="" decoding="async">';
+      const cover = (m._pu && String(m._pu).indexOf('blob:') === 0) ? '<img class="vposter" loading="lazy" decoding="async" src="' + esc(m._pu) + '" alt="">' : (m.cover && String(m.cover).indexOf(SUPABASE_URL + '/storage/v1/object/public/chat-media/') === 0) ? '<img class="vposter" loading="lazy" src="' + esc(disp(m.cover)) + '" alt="" decoding="async">' : local ? '<video src="' + esc(u) + '#t=0.1" preload="metadata" playsinline webkit-playsinline muted></video>' : '<img class="vposter" loading="lazy" src="' + esc(disp(m.body + '.jpg')) + '" alt="" decoding="async">';
       body = '<div class="bubble video" data-v="' + esc(u) + '">' + cover + (m._st === 'sending' ? '<span class="vup">' + (m._pct > 0 ? '上传中 ' + m._pct + '%' : '上传中…') + '</span><span class="upbar"><i style="width:' + (m._pct || 0) + '%"></i></span>' : '<span class="vplay"></span>') + (m.dur > 0 ? '<span class="vlen">' + fmtDur(m.dur) + '</span>' : '') + '</div>'; break;
     }
     case 'file': { const f = parseFile(m.body) || { u: '', n: '文件', s: 0 }, x = (extOfName(f.n) || '文件').slice(0, 4).toUpperCase(); body = '<div class="bubble file" data-u="' + esc(f.u) + '"><span class="fic">' + esc(x) + '</span><span class="fm"><b>' + esc(f.n) + '</b><small>' + (f.s ? fmtSize(f.s) : '') + (m._st === 'sending' ? '　<span class="fup">' + (m._pct > 0 ? '上传中 ' + m._pct + '%' : '上传中…') + '</span>' : m._st ? '' : '　点开查看') + '</small></span>' + (m._st === 'sending' ? '<span class="upbar"><i style="width:' + (m._pct || 0) + '%"></i></span>' : '') + '</div>'; break; }
@@ -1387,10 +1482,12 @@ function msgHTML(m) {
       const muCard = parseMusicMsg(m.body);
       const pollCard = !muCard ? parsePollMsg(m.body) : null;
       const locCard = (!muCard && !pollCard) ? parseLocMsg(m.body) : null;
+      const webCard = (!muCard && !pollCard && !locCard) ? parseWebMsg(m.body) : null;
+      const planCard = (!muCard && !pollCard && !locCard && !webCard) ? parsePlanMsg(m.body) : null;
       if (muCard) {
         const art = muCard.art ? '<img class="mu-c-art" src="' + esc(muCard.art) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '<div class="mu-c-art"><svg class="ic" viewBox="0 0 24 24" style="width:20px;height:20px"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>';
         const tag = muCard.src === 'bili' ? 'B站音乐' : '音乐';
-        body = '<div class="bubble mu-card" data-mu="' + esc(JSON.stringify(muCard)) + '"><div class="mu-c-top">' + art + '<div class="mu-c-meta"><div class="mu-c-title">' + esc(muCard.t) + '</div><div class="mu-c-sub">' + esc((muCard.a ? muCard.a + ' · ' : '') + tag) + '</div></div></div><div class="mu-c-acts"><button type="button" class="mu-c-btn pri" data-mu-act="play">播放</button>' + (muCard.src === 'au' ? '<button type="button" class="mu-c-btn" data-mu-act="next">下一首</button>' : '') + '</div></div>';
+        body = '<div class="bubble mu-card" data-mu="' + esc(JSON.stringify(muCard)) + '"><div class="mu-c-top">' + art + '<div class="mu-c-meta"><div class="mu-c-title">' + esc(muCard.t) + '</div><div class="mu-c-sub">' + esc((muCard.a ? muCard.a + ' · ' : '') + tag) + '</div></div></div><div class="mu-c-acts"><button type="button" class="mu-c-btn pri" data-mu-act="play">播放</button>' + (muCard.src === 'au' ? '<button type="button" class="mu-c-btn" data-mu-act="next">下一首</button>' : '') + (p3ListenOn() && S.conv && S.conv !== SELF_KEY() ? '<button type="button" class="mu-c-btn" data-mu-act="listen">一起听</button>' : '') + '</div></div>';
       } else if (pollCard) {
         const byUser = (S._polls && S._polls.get(m.id)) || new Map();
         const counts = pollCard.o.map(() => 0);
@@ -1401,9 +1498,17 @@ function msgHTML(m) {
           const cnt = counts[idx], pct = totalVotes ? Math.round(cnt * 100 / totalVotes) : 0, isMe = myPicks.indexOf(idx) >= 0;
           return '<button type="button" class="poll-opt' + (isMe ? ' me' : '') + '" data-pid="' + esc(m.id) + '" data-idx="' + idx + '"><span class="poll-bar" style="width:' + pct + '%"></span><span class="poll-tx">' + esc(opt) + '</span><span class="poll-stat">' + (totalVotes ? (cnt + '票 · ' + pct + '%') : '') + '</span></button>';
         }).join('');
-        body = '<div class="bubble poll-card" data-pid="' + esc(m.id) + '"><div class="poll-hd"><span class="poll-q">' + esc(pollCard.q) + '</span><span class="poll-tag">' + (pollCard.m ? '多选' : '单选') + '</span></div><div class="poll-opts">' + optsHTML + '</div><div class="poll-ft"><span>' + (byUser.size ? (byUser.size + ' 人已投') : '点击选项即可投票') + '</span><span>' + (myPicks.length ? '已投 · 可点击修改' : '实时同步') + '</span></div></div>';
+        const _topIdx = totalVotes ? counts.indexOf(Math.max.apply(null, counts)) : -1;
+        const _topOpt = _topIdx >= 0 ? (pollCard.o[_topIdx] || '') : '';
+        body = '<div class="bubble poll-card" data-pid="' + esc(m.id) + '"><div class="poll-hd"><span class="poll-q">' + esc(pollCard.q) + '</span><span class="poll-tag">' + (pollCard.m ? '多选' : '单选') + '</span></div><div class="poll-opts">' + optsHTML + '</div><div class="poll-ft"><span>' + (byUser.size ? (byUser.size + ' 人已投') : '点击选项即可投票') + '</span>' + (p2PlansOn() && _topOpt ? '<button type="button" class="poll-plan-btn" data-poll-plan-q="' + esc(pollCard.q) + '" data-poll-plan-p="' + esc(_topOpt) + '" data-poll-plan-mid="' + esc(m.id) + '">用最高票建出行计划</button>' : '<span>' + (myPicks.length ? '已投 · 可点击修改' : '实时同步') + '</span>') + '</div></div>';
       } else if (locCard) {
         body = '<div class="bubble loc-card" data-loc="' + esc(JSON.stringify(locCard)) + '"><div class="loc-c-top"><div class="loc-c-ic"><svg class="ic" viewBox="0 0 24 24" style="width:20px;height:20px"><path d="M12 21s-6-5.6-6-10.2a6 6 0 1 1 12 0C18 15.4 12 21 12 21z"/><circle cx="12" cy="10.8" r="2.2"/></svg></div><div class="loc-c-meta"><div class="loc-c-title">' + esc(locCard.name) + '</div>' + (locCard.addr ? '<div class="loc-c-sub">' + esc(locCard.addr) + '</div>' : '') + '</div></div><div class="loc-c-acts"><button type="button" class="loc-c-btn pri" data-loc-act="inapp">应用内看</button><button type="button" class="loc-c-btn" data-loc-act="amap">高德导航</button><button type="button" class="loc-c-btn" data-loc-act="apple">苹果地图</button></div></div>';
+      } else if (webCard) {
+        body = '<div class="bubble web-card" data-web="' + esc(JSON.stringify(webCard)) + '"><div class="web-c-host"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span>' + esc(webCard.d || '网页') + '</span></div><div class="web-c-title">' + esc(webCard.t) + '</div>' + (webCard.s ? '<div class="web-c-snip">' + esc(webCard.s) + '</div>' : '') + '<div class="web-c-acts"><button type="button" class="web-c-btn pri" data-web-act="read">阅读模式</button><button type="button" class="web-c-btn" data-web-act="open">打开网页</button></div></div>';
+      } else if (planCard) {
+        const _stMap = { open: '待确认', confirmed: '已确认', done: '已完成', cancelled: '已取消' };
+        const _meta = [planCard.at ? ('时间：' + planCard.at) : '时间待定', planCard.pl ? ('地点：' + planCard.pl) : (planCard.tr ? '地点待定' : '')].filter(Boolean).join(' · ');
+        body = '<div class="bubble plan-card" data-plan="' + esc(JSON.stringify(planCard)) + '"><div class="plan-c-top"><span>' + (planCard.tr ? '共同出行计划' : '共同计划') + '</span><span class="plan-c-badge">' + esc(_stMap[planCard.st] || '待确认') + '</span></div><div class="plan-c-title">' + esc(planCard.t) + '</div>' + (_meta ? '<div class="plan-c-meta">' + esc(_meta) + '</div>' : '') + '<div class="plan-c-acts"><button type="button" class="plan-c-btn pri" data-plan-act="open">查看计划</button><button type="button" class="plan-c-btn" data-plan-act="rsvp">表态 / 修改</button></div></div>';
       } else {
         const pq = parseQ(m.body); let qh = ''; if (pq.q) { const t = S.msgs.find(x => x.id === pq.q.id); qh = '<div class="quote" data-qid="' + esc(pq.q.id) + '"><b>' + esc(t ? (t.from_acc === ME() ? '我' : peerName(t.from_acc)) : '消息') + '</b>' + esc(t ? previewOf(t).slice(0, 40) : pq.q.snip) + '</div>'; }
         const _gs = glGids(pq.text), _cleanTx = _gs.length ? maskGroupLinks(pq.text, '', false).trim() : pq.text, _glOnly = _gs.length > 0 && !_cleanTx && !pq.q && !m.edited_at;
@@ -1412,7 +1517,7 @@ function msgHTML(m) {
     }
   }
   // 对方选过的气泡颜色：用他自己的颜色显示（本地没同步到就保持默认；特殊卡片不覆写）
-  if (!mine && m.type === 'text' && !parseMusicMsg(m.body) && !parsePollMsg(m.body) && !parseLocMsg(m.body)) {
+  if (!mine && m.type === 'text' && !parseMusicMsg(m.body) && !parsePollMsg(m.body) && !parseLocMsg(m.body) && !parseWebMsg(m.body) && !parsePlanMsg(m.body)) {
     const _pc = (S.profiles[m.from_acc] || {}).bubble_color || bubbleColorCache[m.from_acc];
     const _bc = bubCss(_pc);
     if (_bc) body = body.replace(/class="bubble([^"]*)"/, 'class="bubble$1" style="background:' + _bc + ';color:#fff"');
@@ -1536,6 +1641,7 @@ function chatRender(stick) {
   S._reacts = computeReactions(S.msgs);
   S._polls = computePolls(S.msgs);
   updateChatPinBar();
+  try { P3Activity.refresh(); } catch (e) {}
   updateChatFailBar();
   const vis = S.msgs.filter(m => !isHidden(m) && !isCtrlMsg(m));
   if (!vis.length) { b.innerHTML = '<div class="empty">' + EMPTY_SVG + '还没有消息，打个招呼吧</div>'; S.rendered = 0; return; }
@@ -1555,6 +1661,7 @@ function chatRender(stick) {
   if (typeof _groupMsgsFn === 'function') try { _groupMsgsFn(); } catch (e) {}
   fillGlCards(b);
   setTimeout(function () { try { fillGlCards(b); } catch (e) {} }, 700);
+  try { if (typeof P2Media !== 'undefined' && P2Media.hydrateContainer) P2Media.hydrateContainer(b); } catch (e) {}
   if (stick) { b.scrollTop = b.scrollHeight; S._newBelow = 0; }
   updateJumpBottomUI();
 }
@@ -1645,22 +1752,176 @@ async function checkConvMention(key) {
     if (hit && !atMeOf(key)) { setAtMe(key, true); if (!isMuted(key) && !nightOnAt(new Date())) SFX.at(); sched('list'); }
   } catch (e) {}
 }
-function onIncoming(m, noInc) {
+// 跨重启通知与群游标去重账本（按账号隔离存于 ch2nstate:<uid>）：
+// 防止冷启动/刷新/重连反复提醒同一条群/私聊消息，同时绝不误吞同毫秒不同 ID 的新消息，也不破坏未读计数
+const NSTATE = (() => {
+  const MAX_SEEN = 600, MAX_AT_TS = 40;
+  let loadedUid = '', data = null, seenSet = new Set();
+
+  function keyOf(uid) { return 'ch2nstate:' + (uid || ''); }
+  function empty() { return { seen: [], grp: {}, notif: {} }; }
+
+  function ensure() {
+    const uid = S.uid || '';
+    if (!uid) return empty();
+    if (loadedUid === uid && data) return data;
+    loadedUid = uid;
+    const raw = LS.get(keyOf(uid), null);
+    if (raw && typeof raw === 'object') {
+      data = {
+        seen: Array.isArray(raw.seen) ? raw.seen.slice(-MAX_SEEN) : [],
+        grp: (raw.grp && typeof raw.grp === 'object') ? raw.grp : {},
+        notif: (raw.notif && typeof raw.notif === 'object') ? raw.notif : {}
+      };
+    } else {
+      data = empty();
+    }
+    seenSet = new Set(data.seen);
+    return data;
+  }
+
+  function save() {
+    if (!loadedUid || !data) return;
+    try { LS.set(keyOf(loadedUid), data); } catch (e) {}
+  }
+
+  function resetMemory() {
+    loadedUid = ''; data = null; seenSet = new Set();
+  }
+
+  function hasSeenId(id) {
+    if (!id) return false;
+    ensure();
+    return seenSet.has(id);
+  }
+
+  function markSeenId(id) {
+    if (!id) return;
+    const d = ensure();
+    if (seenSet.has(id)) return;
+    seenSet.add(id);
+    d.seen.push(id);
+    if (d.seen.length > MAX_SEEN) {
+      d.seen = d.seen.slice(-MAX_SEEN);
+      seenSet = new Set(d.seen);
+    }
+    save();
+  }
+
+  function getGrpCursor(convKey) {
+    const d = ensure();
+    const rec = d.grp[convKey];
+    if (!rec || typeof rec !== 'object') return null;
+    return { ts: Number(rec.ts) || 0, ids: Array.isArray(rec.ids) ? rec.ids : [] };
+  }
+
+  function advanceGrpCursor(convKey, ts, id) {
+    if (!convKey || !ts) return;
+    const d = ensure();
+    const rec = d.grp[convKey];
+    if (!rec || ts > (Number(rec.ts) || 0)) {
+      d.grp[convKey] = { ts, ids: id ? [id] : [] };
+      save();
+    } else if (ts === Number(rec.ts) && id) {
+      if (!Array.isArray(rec.ids)) rec.ids = [];
+      if (!rec.ids.includes(id)) {
+        rec.ids.push(id);
+        if (rec.ids.length > MAX_AT_TS) rec.ids = rec.ids.slice(-MAX_AT_TS);
+        save();
+      }
+    }
+  }
+
+  function getGrpScan(convKey) {
+    const d = ensure();
+    const v = d.scan && d.scan[convKey];
+    return Number(v) || 0;
+  }
+
+  function advanceGrpScan(convKey, ts) {
+    if (!convKey || !ts) return;
+    const d = ensure();
+    if (!d.scan || typeof d.scan !== 'object') d.scan = {};
+    if (ts > (Number(d.scan[convKey]) || 0)) {
+      d.scan[convKey] = ts;
+      save();
+    }
+  }
+
+  function clearGrpCursor(convKey) {
+    const d = ensure();
+    let changed = false;
+    if (d.grp && d.grp[convKey]) { delete d.grp[convKey]; changed = true; }
+    if (d.scan && d.scan[convKey]) { delete d.scan[convKey]; changed = true; }
+    if (changed) save();
+  }
+
+  function isAlreadyRead(convKey, ts) {
+    if (!convKey || !ts) return false;
+    const c = convOf(convKey);
+    const lrt = c && c.last_read_ts ? (Date.parse(c.last_read_ts) || 0) : 0;
+    return lrt > 0 && ts <= lrt;
+  }
+
+  function hasNotified(id, convKey, ts) {
+    if (!id) return false;
+    const d = ensure();
+    if (seenSet.has(id)) return true;
+    if (isAlreadyRead(convKey, ts)) return true;
+    const rec = convKey && d.notif[convKey];
+    if (rec && ts && ts === Number(rec.ts) && Array.isArray(rec.ids) && rec.ids.includes(id)) return true;
+    return false;
+  }
+
+  function markNotified(id, convKey, ts) {
+    if (!id) return;
+    const d = ensure();
+    if (!seenSet.has(id)) {
+      seenSet.add(id);
+      d.seen.push(id);
+      if (d.seen.length > MAX_SEEN) {
+        d.seen = d.seen.slice(-MAX_SEEN);
+        seenSet = new Set(d.seen);
+      }
+    }
+    if (convKey && ts) {
+      const rec = d.notif[convKey];
+      if (!rec || ts > (Number(rec.ts) || 0)) {
+        d.notif[convKey] = { ts, ids: [id] };
+      } else if (ts === Number(rec.ts)) {
+        if (!Array.isArray(rec.ids)) rec.ids = [];
+        if (!rec.ids.includes(id)) {
+          rec.ids.push(id);
+          if (rec.ids.length > MAX_AT_TS) rec.ids = rec.ids.slice(-MAX_AT_TS);
+        }
+      }
+    }
+    save();
+  }
+
+  return { ensure, resetMemory, hasSeenId, markSeenId, getGrpCursor, advanceGrpCursor, getGrpScan, advanceGrpScan, clearGrpCursor, isAlreadyRead, hasNotified, markNotified };
+})();
+
+function onIncoming(m, noInc, opts) {
   m = redactRecalled(m);
   const first = !S.seen.has(m.id); S.seen.add(m.id);
   if (isCtrlMsg(m)) { if (S.conv === m.conv) upsertMsg(m); return; }
   if (S.seen.size > 800) S.seen = new Set(Array.from(S.seen).slice(-400));
   const open = S.conv === m.conv;
-  const at = first && isGroupKey(m.conv) && mentionsOf(m).some(function (x) { return x.acc === ME() || x.acc === '@all'; });
+  const msgTs = Date.parse(m.created_at) || 0;
+  const alreadyRead = NSTATE.isAlreadyRead(m.conv, msgTs);
+  const alreadyNotified = !!(opts && opts.silent) || NSTATE.hasNotified(m.id, m.conv, msgTs);
+  const at = first && !alreadyRead && isGroupKey(m.conv) && mentionsOf(m).some(function (x) { return x.acc === ME() || x.acc === '@all'; });
   if (at && !readingChat(m.conv)) setAtMe(m.conv, true);   // 被 @ 了：会话列表标“有人@你”（免打扰也标，但不出声）
   if (open && m.from_acc === S.peer) { S.typingUntil = 0; sched('title'); }
-  if (first && m.type !== 'call' && !isMuted(m.conv) && !nightOnAt(new Date())) { try { const _t = now(), _burst = _t - (S.lastIncAt || 0) < 1500; S.lastIncAt = _t; if (!_burst) SFX.recv(open); } catch (e) {} if (document.hidden) flashTitle(); if ((!open || document.hidden) && m.type !== 'recalled') noteIncoming(m); }
+  if (first && !alreadyNotified && m.type !== 'call' && !isMuted(m.conv) && !nightOnAt(new Date())) { try { const _t = now(), _burst = _t - (S.lastIncAt || 0) < 1500; S.lastIncAt = _t; if (!_burst) SFX.recv(open); } catch (e) {} if (document.hidden) flashTitle(); if ((!open || document.hidden) && m.type !== 'recalled') noteIncoming(m); }
+  if (first && m.type !== 'call') NSTATE.markNotified(m.id, m.conv, msgTs);
   if (open) {
     upsertMsg(m);
     if (first) markReadSoon(m.conv);
     m = S.msgs.find(x => x.id === m.id) || m;
   }
-  touchConv(m.conv, previewOf(m), m.created_at, !noInc && first && !readingChat(m.conv) && m.type !== 'call');
+  touchConv(m.conv, previewOf(m), m.created_at, !noInc && first && !alreadyNotified && !readingChat(m.conv) && m.type !== 'call');
   if (!S.profiles[m.from_acc]) fetchProfile(m.from_acc);
 }
 function hideMsgPreview() { try { return !!LS.get('ch2hideBanner', false) || (typeof pushSt === 'function' && pushSt().pv === false); } catch (e) { return !!LS.get('ch2hideBanner', false); } }
@@ -1814,9 +2075,14 @@ async function writeMessage(row) {
     })]);
   } finally { clearTimeout(timer); }
 }
+const OUTBOX_MAX_CONCURRENT = 3;
+const OUTBOX_MAX_AUTO_TRIES = 6;
+const cancelledOutIds = new Set();
 async function deliver(m, silent) {
   const id = m.id, generation = accountGeneration;
-  if (m.from_acc !== ME()) return;
+  if (m.from_acc !== ME() || (typeof cancelledOutIds !== 'undefined' && cancelledOutIds.has(id)) || (typeof isHidden === 'function' && isHidden(m))) return;
+  if (m._inFlight) return;   // 防止手动点重发与自动重试并发竞态
+  m._inFlight = true;
   const tracked = S.out.get(id) === m;
   // 同一会话按点击发送的顺序串行入库（不同会话独立 lane 并行）；上传具备 30 秒停滞超时，避免永久死锁。
   const lane = S.uid + ':' + m.conv, previous = writeTurns.get(lane) || Promise.resolve();
@@ -1867,11 +2133,14 @@ async function deliver(m, silent) {
     const t0 = now();
     let { data, error } = await writeMessage(row);
     if (generation !== accountGeneration) return;
-    if (error && error.code === '23505') {
-      const persisted = await sb.from('messages').select('*').eq('id', id)
-        .eq('conv_key', m.conv).eq('from_acc', m.from_acc).eq('to_acc', m.to_acc).maybeSingle();
-      if (generation !== accountGeneration) return;
-      if (!persisted.error && persisted.data) { data = persisted.data; error = null; }
+    if (error && (error.code === '23505' || (isNetErr(error) && (m._tries || 0) > 0))) {
+      // 主键冲突或重试阶段遇响应丢失：先按客户端唯一 id 查库确认是否已落库，实现严格幂等不重复发消息
+      try {
+        const persisted = await sb.from('messages').select('*').eq('id', id)
+          .eq('conv_key', m.conv).eq('from_acc', m.from_acc).eq('to_acc', m.to_acc).maybeSingle();
+        if (generation !== accountGeneration) return;
+        if (!persisted.error && persisted.data) { data = persisted.data; error = null; }
+      } catch (x) {}
     }
     if (error) throw error;
     if (!data) throw new Error('服务器未返回发送结果');
@@ -1903,12 +2172,19 @@ async function deliver(m, silent) {
     const noType = /invalid message type/i.test(em), tooBig = /maximum allowed size|exceeded|too large|413/i.test(em);
     if (noType && m.type !== 'recalled') S.v6 = false;
     if (m.type === 'recalled') { m._fatal = true; }
-    m._st = 'failed'; if ((e && e.code === '42501') || noType || tooBig) m._fatal = true; patchMsg(id, { _st: 'failed' }); saveOutQueue(); updateChatFailBar(); sched('list');
+    const stCode = Number(e && (e.statusCode || e.status)) || 0;
+    const pgCode = String((e && e.code) || '');
+    const nonRetryable = pgCode === '42501' || pgCode === '23503' || pgCode === '22P02' || [400, 401, 403, 404, 422].includes(stCode) || noType || tooBig;
+    m._st = 'failed'; if (nonRetryable) m._fatal = true; patchMsg(id, { _st: 'failed' }); saveOutQueue(); updateChatFailBar(); sched('list');
     m._nextRetry = now() + Math.min(60000, 3000 * Math.pow(2, Math.min(m._tries || 0, 5)));
-    if (!silent || m._fatal) toast(m._filePending && m._fatal && !m._blob ? '本机未能保留待发附件，请重新选择文件' : e && e.code === '42501' ? (isGroupKey(m.conv) ? '发送失败：你不在这个群里了' : '发送失败：对方不是你的好友') : noType ? '发送失败：' + NEED_V6 : tooBig ? '发送失败：文件超过当前大小限制，请选择较小的文件' : '发送失败，网络恢复后会自动重发，也可点消息左边的 ! 重试');
+    if (!silent || m._fatal) toast(m._filePending && m._fatal && !m._blob ? '本机未能保留待发附件，请重新选择文件' : pgCode === '42501' ? (isGroupKey(m.conv) ? '发送失败：你不在这个群里了' : '发送失败：对方不是你的好友') : noType ? '发送失败：' + NEED_V6 : tooBig ? '发送失败：文件超过当前大小限制，请选择较小的文件' : nonRetryable ? '发送失败（不可重试错误），请检查内容或重新登录' : '发送失败，网络恢复后会自动重发，也可点消息左边的 ! 重试');
   } finally {
+    m._inFlight = false;
     if (release) release();
     if (tail) tail.then(() => { if (writeTurns.get(lane) === tail) writeTurns.delete(lane); });
+    if (generation === accountGeneration && (typeof navigator === 'undefined' || navigator.onLine !== false) && typeof retryFailed === 'function') {
+      setTimeout(() => { if (generation === accountGeneration) retryFailed(false); }, 80);
+    }
   }
 }
 /* ---- @某人 ---- */
@@ -2478,6 +2754,8 @@ async function restorePendingFile(m, uid) {
   if (S.conv === m.conv) patchMsg(m.id, { body:m.body, _blob:m._blob, _pu:m._pu });
 }
 function removePending(id) {
+  const opts = arguments[1];
+  if (opts && opts.cancelled && id && typeof cancelledOutIds !== 'undefined') cancelledOutIds.add(id);
   const m = S.out.get(id);
   if (!m) return;
   S.out.delete(id);
@@ -2487,8 +2765,8 @@ function saveOutQueue() {
   try {
     const arr = [];
     S.out.forEach(function (m) {
-      if (!m || !m._st || m.type === 'call') return;
-      const row = { id:m.id, conv:m.conv, from_acc:m.from_acc, to_acc:m.to_acc, type:m.type, body:m._filePending ? '' : m.body, dur:m.dur, mentions:m.mentions || null, created_at:m.created_at, cover:m.cover || null };
+      if (!m || !m._st || m.type === 'call' || (typeof cancelledOutIds !== 'undefined' && cancelledOutIds.has(m.id))) return;
+      const row = { uid:S.uid || '', id:m.id, conv:m.conv, from_acc:m.from_acc, to_acc:m.to_acc, type:m.type, body:m._filePending ? '' : m.body, dur:m.dur, mentions:m.mentions || null, created_at:m.created_at, cover:m.cover || null };
       if (m._filePending) Object.assign(row, { _filePending:true, _ext:m._ext, _ct:m._ct, _fm:m._fm, _w:m._w, _h:m._h });
       if (m._fatal) row._fatal = true;
       arr.push(row);
@@ -2506,21 +2784,33 @@ function loadOutQueue() {
     const arr = LS.get(outKey(), []) || [];
     let removed = false;
     arr.forEach(function (o) {
-      if (!o || !o.id || !o.conv || o.from_acc !== ME()) return;
-      if (isHidden(o)) { if (o._filePending) idbDel(pendingFileKey(S.uid, o.id)); removed = true; return; }
-      if (!S.out.has(o.id)) S.out.set(o.id, Object.assign({}, o, { _st: 'failed' }));
+      if (!o || !o.id || !o.conv || o.from_acc !== ME() || (o.uid && S.uid && o.uid !== S.uid)) return;
+      if (isHidden(o) || (typeof cancelledOutIds !== 'undefined' && cancelledOutIds.has(o.id))) { if (o._filePending) idbDel(pendingFileKey(S.uid, o.id)); removed = true; return; }
+      if (!S.out.has(o.id)) S.out.set(o.id, Object.assign({}, o, { _st: 'failed', _inFlight: false }));
     });
     if (removed) saveOutQueue();
   } catch (e) {}
 }
 function retryMsg(id) {
-  const m = S.out.get(id); if (!m || m._st !== 'failed') return;
+  const m = S.out.get(id); if (!m || m._st !== 'failed' || m._inFlight || (typeof cancelledOutIds !== 'undefined' && cancelledOutIds.has(id))) return;
   m._tries = 0; m._fatal = false; m._st = 'sending'; patchMsg(id, { _st: 'sending' }); updateChatFailBar(); sched('list'); deliver(m);
 }
 function retryFailed(immediate) {
   if (!sb || !S.me || navigator.onLine === false) return;
+  let inFlight = 0;
+  const readyList = [];
   S.out.forEach(m => {
-    if (m._st !== 'failed' || m._fatal || (!immediate && (m._nextRetry || 0) > now())) return;
+    if (!m || (typeof cancelledOutIds !== 'undefined' && cancelledOutIds.has(m.id))) return;
+    if (m._st === 'sending' || m._inFlight) { inFlight++; return; }
+    if (m._st !== 'failed' || m._fatal) return;
+    if (!immediate && ((m._nextRetry || 0) > now() || (m._tries || 0) >= OUTBOX_MAX_AUTO_TRIES)) return;
+    readyList.push(m);
+  });
+  const slots = Math.max(0, OUTBOX_MAX_CONCURRENT - inFlight);
+  if (!slots || !readyList.length) return;
+  // 按原始发送时间升序依次补发，限制并发上限防弱网拥塞
+  readyList.sort((a, b) => (Date.parse(a.created_at) || 0) - (Date.parse(b.created_at) || 0));
+  readyList.slice(0, slots).forEach(m => {
     m._tries = (m._tries || 0) + 1; m._st = 'sending'; patchMsg(m.id, { _st: 'sending' }); deliver(m, true);
   });
   saveOutQueue(); updateChatFailBar(); sched('list');
@@ -2529,7 +2819,7 @@ function retryFailed(immediate) {
 /* ---- 撤回 ---- */
 let menuId = null;
 let menuOpenAt = 0;
-/* ================= 20261205u 消息收藏夹 + 输入栏快捷加号 ================= */
+/* ================= 20261206g 消息收藏夹 + 输入栏快捷加号 ================= */
 function msgFavKey() { return 'ch2mfav:' + (S.uid || 'guest'); }
 function getMsgFavs() { try { const a = LS.get(msgFavKey(), []); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
 function isMsgFav(id) { return !!id && getMsgFavs().some(x => x && x.id === id); }
@@ -2545,7 +2835,7 @@ function toggleMsgFav(m) {
   }
   const conv = m.conv || S.conv || '';
   const peer = isGroupKey(conv) ? conv : (m.from_acc === ME() ? m.to_acc : m.from_acc);
-  const isCard = m.type !== 'text' || parsePollMsg(m.body) || parseMusicMsg(m.body) || parseLocMsg(m.body);
+  const isCard = m.type !== 'text' || parsePollMsg(m.body) || parseMusicMsg(m.body) || parseLocMsg(m.body) || parseWebMsg(m.body) || parsePlanMsg(m.body);
   const text = (isCard ? previewOf(m) : parseQ(m.body).text).slice(0, 140);
   list.unshift({ id: m.id, conv, peer, from: m.from_acc, fromName: m.from_acc === ME() ? (nickOf(ME()) || '我') : peerName(m.from_acc), convName: isGroupKey(conv) ? grpName(conv) : peerName(peer), text: String(text || '').slice(0, 140), ts: m.created_at || new Date().toISOString(), savedAt: Date.now() });
   LS.set(msgFavKey(), list.slice(0, 200));
@@ -2583,7 +2873,12 @@ function showMsgMenu(id) {
   $('msg-menu-reply').style.display = plain ? '' : 'none';
   $('msg-menu-copy').style.display = plain && (m.type === 'text' || m.type === 'image') ? '' : 'none';
   if ($('msg-menu-pin')) { $('msg-menu-pin').style.display = plain ? '' : 'none'; $('msg-menu-pin').textContent = (S._pinId === m.id) ? '取消置顶' : '置顶此消息'; }
-  if ($('msg-menu-zoom')) $('msg-menu-zoom').style.display = (plain && m.type === 'text' && !parseMusicMsg(m.body) && !parsePollMsg(m.body) && !parseLocMsg(m.body)) ? '' : 'none';
+  const isPlainText = plain && m.type === 'text' && !parseMusicMsg(m.body) && !parsePollMsg(m.body) && !parseLocMsg(m.body) && !parseWebMsg(m.body) && !parsePlanMsg(m.body);
+  if ($('msg-menu-zoom')) $('msg-menu-zoom').style.display = isPlainText ? '' : 'none';
+  if ($('msg-menu-search')) $('msg-menu-search').style.display = isPlainText ? '' : 'none';
+  if ($('msg-menu-trans')) $('msg-menu-trans').style.display = isPlainText ? '' : 'none';
+  if ($('msg-menu-space')) $('msg-menu-space').style.display = (plain && p2SpaceOn() && (isPlainText || m.type === 'image' || !!parseMusicMsg(m.body) || !!parseWebMsg(m.body))) ? '' : 'none';
+  if ($('msg-menu-plan')) $('msg-menu-plan').style.display = (isPlainText && p2PlansOn()) ? '' : 'none';
   if ($('msg-menu-reacts')) {
     $('msg-menu-reacts').style.display = plain ? 'flex' : 'none';
     const rm = S._reacts && S._reacts.get(m.id);
@@ -2597,7 +2892,7 @@ function showMsgMenu(id) {
   $('msg-menu-stk').style.display = plain && (m.type === 'image' || (m.type === 'sticker' && isStoreUrl(m.body))) ? '' : 'none';
   $('msg-menu-save').style.display = plain && (m.type === 'image' || m.type === 'video' || m.type === 'file' || (m.type === 'sticker' && isStoreUrl(m.body))) ? '' : 'none';
   $('msg-menu-recall').style.display = canRecall ? '' : 'none';
-  $('msg-menu-edit').style.display = (mine && m.type === 'text' && !parseMusicMsg(m.body) && !parsePollMsg(m.body) && !parseLocMsg(m.body) && !m._st && !m.edited_at && now() + skewMs - ts(m) <= 60000) ? '' : 'none';   // 只能改一次：改过就不显示编辑
+  $('msg-menu-edit').style.display = (mine && isPlainText && !m._st && !m.edited_at && now() + skewMs - ts(m) <= 60000) ? '' : 'none';   // 只能改一次：改过就不显示编辑
   $('msg-menu-del').style.display = '';
   $('msg-menu-title').textContent = canRecall ? '2 分钟内可撤回' : '消息';
   menuId = id; menuOpenAt = now(); $('msg-menu-backdrop').classList.add('active'); $('msg-menu').classList.add('active');
@@ -2702,11 +2997,15 @@ function togglePinMsg(m) {
 function menuAction(kind) {
   const id = menuId, m = S.msgs.find(x => x.id === id); closeMenu(); if (!m) return;
   if (kind === 'reply') setReply(m);
-  else if (kind === 'copy') { if (m.type === 'image') copyImageMsg(m); else { const _mc = parseMusicMsg(m.body); const _pl = !_mc && parsePollMsg(m.body); const _lc = !_mc && !_pl && parseLocMsg(m.body); copyText(_mc ? (_mc.t + (_mc.a ? ' — ' + _mc.a : '') + (m.body.split(SEP)[3] ? '\n' + m.body.split(SEP)[3] : '')) : _pl ? ('[投票] ' + _pl.q + '\n' + _pl.o.map((x, i) => (i + 1) + '. ' + x).join('\n')) : _lc ? ('[位置] ' + _lc.name + (_lc.addr ? '（' + _lc.addr + '）' : '')) : parseQ(m.body).text); } }
+  else if (kind === 'copy') { if (m.type === 'image') copyImageMsg(m); else { const _mc = parseMusicMsg(m.body); const _pl = !_mc && parsePollMsg(m.body); const _lc = !_mc && !_pl && parseLocMsg(m.body); const _wb = !_mc && !_pl && !_lc && parseWebMsg(m.body); copyText(_mc ? (_mc.t + (_mc.a ? ' — ' + _mc.a : '') + (m.body.split(SEP)[3] ? '\n' + m.body.split(SEP)[3] : '')) : _pl ? ('[投票] ' + _pl.q + '\n' + _pl.o.map((x, i) => (i + 1) + '. ' + x).join('\n')) : _lc ? ('[位置] ' + _lc.name + (_lc.addr ? '（' + _lc.addr + '）' : '')) : _wb ? (_wb.t + '\n' + _wb.u) : parseQ(m.body).text); } }
   else if (kind === 'fwd') setTimeout(() => openForward(m), 50);
   else if (kind === 'stk') addToStickers(m);
   else if (kind === 'save') saveMsg(m);
   else if (kind === 'zoom') { openTextZoom(parseQ(m.body).text); }
+  else if (kind === 'search') { const q = parseQ(m.body).text.trim().slice(0, 120); if (!q) { toast('没有可搜索的文字'); return; } openWS(() => { if (window.ChatterSearch && window.ChatterSearch.search) window.ChatterSearch.search(q); }); }
+  else if (kind === 'trans') { translateMsg(m); }
+  else if (kind === 'space') { addMsgToSharedSpace(m); }
+  else if (kind === 'plan') { openPlanComposerFromMsg(m); }
   else if (kind === 'pin') { togglePinMsg(m); }
   else if (kind === 'edit') setTimeout(function () { editMsg(m); }, 50);
   else if (kind === 'del') {
@@ -2787,6 +3086,8 @@ async function openConv(key, peer) {
     clearInterval(GRP.chatT); GRP.chatT = 0; clearInterval(GRP.muteT); GRP.muteT = 0; clearInterval(GC.tipT); GC.tipT = 0; gcTipHide();
   }
   closeNavigation(false);
+  closeSharedSpace();
+  try { P3Listen.minimize(); } catch (e) {}
   const generation = ++chatGeneration;
   cancelMediaPreviews();
   olderCursor = null; S.loadingOlder = false;
@@ -2905,6 +3206,8 @@ function closeChat() {
   }
   clearTimeout(chatBackTimer); chatBackTimer = 0;
   closeNavigation(false);
+  closeSharedSpace();
+  try { P3Listen.minimize(); P3Activity.hide(); } catch (e) {}
   ++chatGeneration; cancelMediaPreviews(); olderCursor = null; S.loadingOlder = false;
   const generation = accountGeneration, revision = MSG.revision;
   if (S.conv) lastChat = { key: S.conv, peer: S.peer };
@@ -4418,7 +4721,7 @@ function teardown(opts) {
   if (window.__muteSyncT) { clearInterval(window.__muteSyncT); window.__muteSyncT = 0; }
   if (window.__bubSyncT) { clearInterval(window.__bubSyncT); window.__bubSyncT = 0; }
   if (window.__kickT) { clearInterval(window.__kickT); window.__kickT = 0; }
-  pendingFriendRequests.clear(); pendingMomentLikes.clear(); cancelMediaPreviews(); olderCursor = null;
+  pendingFriendRequests.clear(); pendingMomentLikes.clear(); msgTransCache.clear(); NSTATE.resetMemory(); if (GRP.bootTs) GRP.bootTs = {}; grpPollBusy = false; P2Media.clearCache(); p2FlagsLoaded = false; closeSharedSpace(true); try { P3Listen.teardown(); P3Activity.hide(); } catch (e) {} cancelMediaPreviews(); olderCursor = null;
   Object.values(readT).forEach(entry => clearTimeout(entry.timer)); readT = {};
   closeForm(); closeActs(); closeMenu(); closeMomentCompose(); closeVis(); resetStore(); closeMediaGallery();
   MO.list = []; MO.likes = {}; MO.comments = {}; MO.notices = []; MO.ats = [];
@@ -5009,7 +5312,7 @@ function searchMsgs() {
       if (gen !== accountGeneration) return;
       if (error) throw error;
       const ql = q.toLowerCase();
-      const rows = (data || []).map(rowToMsg).filter(function (m) { return m && m.type === 'text' && !isHidden(m) && !isCtrlMsg(m) && !parseMusicMsg(m.body) && !parsePollMsg(m.body) && !parseLocMsg(m.body) && parseQ(m.body).text.toLowerCase().indexOf(ql) >= 0; });
+      const rows = (data || []).map(rowToMsg).filter(function (m) { return m && m.type === 'text' && !isHidden(m) && !isCtrlMsg(m) && !parseMusicMsg(m.body) && !parsePollMsg(m.body) && !parseLocMsg(m.body) && !parseWebMsg(m.body) && !parsePlanMsg(m.body) && parseQ(m.body).text.toLowerCase().indexOf(ql) >= 0; });
       if (!rows.length) { toast('没有找到相关消息'); return; }
       const items = rows.slice(0, 12).map(function (m) {
         const gp = isGroupKey(m.conv);
@@ -5618,19 +5921,21 @@ function openGroupSettings(gid) {
   if (mine && mine.title) items.push({ label: mine.title_on ? '我的头衔：戴上（点一下收起）' : '我的头衔：已收起（点一下戴上）', fn: function () { setMyTitleVisible(gid, !mine.title_on); } });
   if (owner) items.push({ label: '转让群主', fn: function () { transferOwner(gid); } });
   if (!GL.link[gid]) { try { sb.rpc('ensure_group_link', { p_gid: gid }).then(function (r) { GL.link[gid] = r && r.data; }, function () {}); } catch (e) {} }
-  items.unshift({ label: '复制邀请链接（发给好友）', fn: function () {
-    const t = GL.link[gid];
-    if (t) { copyText(location.origin + location.pathname + '#g=' + gid + '&k=' + t); return; }   // 有缓存就同步复制：Safari 要求点击当下就写剪贴板
-    sb.rpc('ensure_group_link', { p_gid: gid }).then(function (r) {
-      const tt = r && r.data; GL.link[gid] = tt;
-      const lk = location.origin + location.pathname + '#g=' + gid + (tt ? ('&k=' + tt) : '');
-      copyText(lk);
-      openForm('邀请链接', [{ ph: '邀请链接', val: lk, max: 400, hint: '如果提示复制失败，长按上面的链接手动复制' }], function () { return ''; }, '关闭');
-    }, function () { toast('生成链接失败，检查网络'); });
-  } });
+  items.unshift({ label: '复制邀请链接（发给好友）', fn: function () { copyGroupInviteLink(gid); } });
   if (!items.length) { toast('这里还没有可设置的'); return; }
   items.push({ label: '取消', fn: null });
   openActs('群设置', items);
+}
+function copyGroupInviteLink(gid) {
+  if (!gid) return;
+  const t = GL.link[gid];
+  if (t) { copyText(location.origin + location.pathname + '#g=' + gid + '&k=' + t); return; }   // 有缓存就同步复制：Safari 要求点击当下就写剪贴板
+  sb.rpc('ensure_group_link', { p_gid: gid }).then(function (r) {
+    const tt = r && r.data; GL.link[gid] = tt;
+    const lk = location.origin + location.pathname + '#g=' + gid + (tt ? ('&k=' + tt) : '');
+    copyText(lk);
+    openForm('邀请链接', [{ ph: '邀请链接', val: lk, max: 400, hint: '如果提示复制失败，长按上面的链接手动复制' }], function () { return ''; }, '关闭');
+  }, function () { toast('生成链接失败，检查网络'); });
 }
 async function uploadGroupIcon(gid, file) {
   if (!file || !/^image\//.test(file.type)) { toast('请选择图片'); return; }
@@ -5742,46 +6047,243 @@ async function grpLeave(key) {
     if (gen !== accountGeneration) return;
     S.convs = S.convs.filter(function (c) { return c.convKey !== k; });
     GRP.list = GRP.list.filter(function (x) { return x.id !== gid; }); grpCacheSave();
-    delete GRP.members[gid]; delete GRP.count[gid]; delete GRP.cursor[k];
+    delete GRP.members[gid]; delete GRP.count[gid]; delete GRP.cursor[k]; if (GRP.bootTs) delete GRP.bootTs[k]; NSTATE.clearGrpCursor(k);
     if (GC.on && GC.gid === gid) gcEnd(owner ? '群聊已解散' : '已退出群聊');
     if (S.conv === k) closeChat();
     sched('list'); sched('contacts'); updateTitle();
     toast(owner ? '群聊已解散' : '已退出群聊');
   } catch (e) { logErr('grpLeave', e); toast('操作失败：' + grpErr(e)); }
 }
+let grpPollBusy = false;
+const GRP_OVERLAP_MS = 10000;      // 统一数据库查询与本地校验的重叠窗口（10 秒），避免乱序消息漏拉
+const GRP_PAGE_LIMIT = 200;        // 单页固定 200 条，依靠真实分页补拉而非调大 limit 掩盖问题
+const GRP_MAX_BACKFILL_PAGES = 5;  // 单轮轮询总请求预算 5 页（1000 条），超出部分从连续扫描水位在下一轮继续
+const GRP_ALERT_BURST_CAP = 3;     // 单群单轮补拉超过 3 条未提醒消息时仅提醒最新一条，防止历史通知刷屏
+const GRP_LAG_SPLIT_MS = 300000;   // 群间扫描水位相差超过 5 分钟时拆分活跃/落后分桶，防止积压群饿死活跃群
 async function grpPoll() {
   const generation = accountGeneration;
-  if (!sb || !S.me || document.hidden) return;
+  if (!sb || !S.me || document.hidden || grpPollBusy) return;
   const keys = S.convs.filter(function (c) { return isGroupKey(c.convKey); }).map(function (c) { return c.convKey; }).slice(0, 50);
   if (!keys.length) return;
+  if (!GRP.bootTs) GRP.bootTs = {};
+  if (!GRP.scanTs) GRP.scanTs = {};
+  const queryCursor = {};
+  const effStart = {};
   keys.forEach(function (k) {
-    if (!GRP.cursor[k]) { const c = convOf(k); GRP.cursor[k] = Date.parse(c && c.last_ts || 0) || (now() - 60000); }
+    const persisted = NSTATE.getGrpCursor(k);
+    const persistedScan = typeof NSTATE.getGrpScan === 'function' ? NSTATE.getGrpScan(k) : 0;
+    const c = convOf(k), convTs = Date.parse(c && c.last_ts || 0) || 0;
+    if (GRP.cursor[k]) {
+      queryCursor[k] = GRP.cursor[k];
+    } else if (persisted && persisted.ts > 0) {
+      queryCursor[k] = persisted.ts;
+    } else {
+      // 首次无账本冷启动：只记录待静默初始化水位，不提前写死 GRP.cursor，确保首次请求失败后重试仍保持静默初始化
+      queryCursor[k] = convTs || (now() - 60000);
+      if (convTs > 0 && !GRP.bootTs[k]) GRP.bootTs[k] = convTs;
+    }
+    // 区分“最后收到消息时间”与“已连续扫描水位”：扫描水位仅用于调度查询起点，不改写消息游标也不误吞乱序消息
+    effStart[k] = Math.max(queryCursor[k] || 0, GRP.scanTs[k] || 0, persistedScan || 0);
   });
-  let since = Infinity;
-  keys.forEach(function (k) { const v = GRP.cursor[k]; if (v && v < since) since = v; });
-  if (!Number.isFinite(since)) since = now() - 60000;
+
+  // 按扫描水位差值判断是否需要分桶调度（总页数预算仍严格 <= GRP_MAX_BACKFILL_PAGES）
+  let minStart = Infinity, maxStart = 0;
+  keys.forEach(function (k) {
+    const v = effStart[k];
+    if (v > 0 && v < minStart) minStart = v;
+    if (v > maxStart) maxStart = v;
+  });
+  const buckets = [];
+  if (Number.isFinite(minStart) && maxStart - minStart > GRP_LAG_SPLIT_MS && keys.length > 1) {
+    const liveKeys = keys.filter(function (k) { return maxStart - effStart[k] <= GRP_LAG_SPLIT_MS; });
+    const lagKeys = keys.filter(function (k) { return maxStart - effStart[k] > GRP_LAG_SPLIT_MS; });
+    if (liveKeys.length && lagKeys.length) {
+      buckets.push({ keys: liveKeys, budget: 1 });
+      buckets.push({ keys: lagKeys, budget: Math.max(1, GRP_MAX_BACKFILL_PAGES - 1) });
+    } else {
+      buckets.push({ keys: keys, budget: GRP_MAX_BACKFILL_PAGES });
+    }
+  } else {
+    buckets.push({ keys: keys, budget: GRP_MAX_BACKFILL_PAGES });
+  }
+
+  grpPollBusy = true;
   try {
-    const { data, error } = await sb.from('messages').select('*')
-      .in('conv_key', keys).gt('created_at', new Date(since - 5000).toISOString())
-      .order('created_at', { ascending: false }).limit(200);
-    if (error) throw error;
-    if (generation !== accountGeneration) return;
     let fresh = 0;
-    (data || []).slice().reverse().forEach(function (r) { if (grpRow(r)) fresh++; });
+    const seenInPoll = new Set();
+    const alertedByConv = {};
+
+    for (let bi = 0; bi < buckets.length; bi++) {
+      if (generation !== accountGeneration) return;
+      const bKeys = buckets[bi].keys;
+      const budget = buckets[bi].budget;
+      let since = Infinity;
+      bKeys.forEach(function (k) { const v = effStart[k]; if (v && v < since) since = v; });
+      if (!Number.isFinite(since)) since = now() - 60000;
+
+      let page = 0;
+      let pageAfterIso = new Date(since - GRP_OVERLAP_MS).toISOString();
+      let pageInclusive = false;
+      let pageKeyset = null;
+      let finishedBucket = false;
+
+      while (page < budget) {
+        if (generation !== accountGeneration) return;
+        let q = sb.from('messages').select('*').in('conv_key', bKeys);
+        if (pageKeyset && typeof q.or === 'function') {
+          q = q.or('created_at.gt.' + pageKeyset.iso + ',and(created_at.eq.' + pageKeyset.iso + ',id.gt.' + pageKeyset.id + ')');
+        } else if (pageInclusive && typeof q.gte === 'function') {
+          q = q.gte('created_at', pageAfterIso);
+        } else {
+          q = q.gt('created_at', pageAfterIso);
+        }
+        q = q.order('created_at', { ascending: true });
+        if (typeof q.order === 'function') q = q.order('id', { ascending: true });
+        const { data, error } = await q.limit(GRP_PAGE_LIMIT);
+        if (error) throw error;
+        if (generation !== accountGeneration) return;
+
+        const rawRows = Array.isArray(data) ? data : [];
+        const fullPage = rawRows.length >= GRP_PAGE_LIMIT;
+        const sortedRows = rawRows.slice().sort(function (a, b) {
+          const ta = Date.parse(a && a.created_at || 0) || 0, tb = Date.parse(b && b.created_at || 0) || 0;
+          if (ta !== tb) return ta - tb;
+          return String(a && a.id || '').localeCompare(String(b && b.id || ''));
+        });
+        const newRows = [];
+        sortedRows.forEach(function (r) {
+          if (!r || !r.id || seenInPoll.has(r.id)) return;
+          seenInPoll.add(r.id);
+          newRows.push(r);
+        });
+
+        const pendingByConv = {};
+        const lastPendingId = {};
+        newRows.forEach(function (r) {
+          const k = r.conv_key || r.conv;
+          if (!k || r.from_acc === ME()) return;
+          if (GRP.done.has(r.id) || NSTATE.hasSeenId(r.id)) return;
+          const t = Date.parse(r.created_at) || 0;
+          const bt = GRP.bootTs[k] || 0;
+          if (bt > 0 && t && t <= bt) return;
+          pendingByConv[k] = (pendingByConv[k] || 0) + 1;
+          lastPendingId[k] = r.id;
+        });
+
+        newRows.forEach(function (r) {
+          const k = r && (r.conv_key || r.conv);
+          const bt = k ? (GRP.bootTs[k] || 0) : 0;
+          const alreadyAlerted = k ? (alertedByConv[k] || 0) : 0;
+          const burstInPage = k ? ((pendingByConv[k] || 0) > GRP_ALERT_BURST_CAP || (fullPage && (pendingByConv[k] || 0) > 1)) : false;
+          const suppressAlert = !!(k && (alreadyAlerted >= GRP_ALERT_BURST_CAP || (burstInPage && r.id !== lastPendingId[k])));
+          const isFresh = grpRow(r, {
+            fromPoll: true,
+            holdCursor: true,
+            isBootstrap: bt > 0,
+            bootstrapTs: bt,
+            silentBurst: suppressAlert
+          });
+          if (isFresh) {
+            fresh++;
+            if (!suppressAlert && k) alertedByConv[k] = alreadyAlerted + 1;
+          }
+        });
+
+        // 1. 仅对本页实际有消息到达的群推进“最后收到消息游标”
+        const pageMax = {};
+        let pageEndTs = 0;
+        sortedRows.forEach(function (r) {
+          const k = r && (r.conv_key || r.conv), t = Date.parse(r && r.created_at || 0) || 0;
+          if (!k || !t) return;
+          if (t > pageEndTs) pageEndTs = t;
+          const prev = pageMax[k];
+          if (!prev || t > prev.ts) pageMax[k] = { ts: t, ids: r.id ? [r.id] : [] };
+          else if (t === prev.ts && r.id && !prev.ids.includes(r.id)) prev.ids.push(r.id);
+        });
+        Object.keys(pageMax).forEach(function (k) {
+          const pm = pageMax[k];
+          if (!GRP.cursor[k] || pm.ts > GRP.cursor[k]) GRP.cursor[k] = pm.ts;
+          pm.ids.forEach(function (id) { NSTATE.advanceGrpCursor(k, pm.ts, id); });
+          if (!pm.ids.length) NSTATE.advanceGrpCursor(k, pm.ts, '');
+        });
+        // 2. 对本桶所有参与本次升序查询的群（含无新消息的不活跃群）统一推进“已连续扫描水位”至 pageEndTs
+        if (pageEndTs > 0) {
+          bKeys.forEach(function (k) {
+            if (!GRP.scanTs[k] || pageEndTs > GRP.scanTs[k]) GRP.scanTs[k] = pageEndTs;
+            if (typeof NSTATE.advanceGrpScan === 'function') NSTATE.advanceGrpScan(k, pageEndTs);
+          });
+        }
+
+        if (!fullPage) {
+          finishedBucket = true;
+          break;
+        }
+        if (!newRows.length) break;
+
+        page++;
+        if (page >= budget) break;
+
+        const firstRow = sortedRows[0], lastRow = sortedRows[sortedRows.length - 1];
+        if (!lastRow || !lastRow.created_at) break;
+        if (firstRow && firstRow.created_at === lastRow.created_at) {
+          pageKeyset = { iso: lastRow.created_at, id: String(lastRow.id || '') };
+          pageInclusive = false;
+          pageAfterIso = lastRow.created_at;
+        } else {
+          pageKeyset = null;
+          pageInclusive = true;
+          pageAfterIso = lastRow.created_at;
+        }
+      }
+
+      if (finishedBucket && generation === accountGeneration) {
+        bKeys.forEach(function (k) {
+          const bt = GRP.bootTs[k] || 0;
+          if (!GRP.cursor[k]) GRP.cursor[k] = queryCursor[k];
+          if (bt > 0) {
+            NSTATE.advanceGrpCursor(k, Math.max(GRP.cursor[k] || 0, bt), '');
+            delete GRP.bootTs[k];
+          }
+        });
+      }
+    }
     if (fresh) resyncSoon();
   } catch (e) { logErr('grpPoll', e); }
+  finally { grpPollBusy = false; }
 }
-function grpRow(r) {   // 一条群消息：轮询查到的、实时通道推来的都走这里（GRP.done 去重）；返回 true = 是别人发的新消息
+function grpRow(r, opts) {   // 一条群消息：轮询查到的、实时通道推来的都走这里（内存 GRP.done + 持久化 NSTATE 双层去重）；返回 true = 是别人发的新消息
   const m = confirmedMessage(r), t = Date.parse(m.created_at) || 0;
   if (GRP.done.has(m.id)) return false;
   GRP.done.add(m.id); if (GRP.done.size > 1600) GRP.done = new Set(Array.from(GRP.done).slice(-800));
-  const cur = GRP.cursor[m.conv] || 0;
-  if (t && t < cur) return false;                     // 打开应用前就有的消息：不当作新消息（同毫秒靠 GRP.done 去重）
-  if (t > cur) GRP.cursor[m.conv] = t;
-  if (m.from_acc === ME()) { if (S.conv === m.conv && !S.msgs.some(function (x) { return x.id === m.id; })) upsertMsg(m); return false; }
-  if (S.conv === m.conv && S.msgs.some(function (x) { return x.id === m.id; })) return false;
-  onIncoming(m, true);                                // 未读数交给数据库的会话行，避免重复 +1
-  return true;
+  const persisted = NSTATE.getGrpCursor(m.conv);
+  const curTs = Math.max(GRP.cursor[m.conv] || 0, (persisted && persisted.ts) || 0);
+  // 1. 已经持久化处理过的消息 ID 绝不重复提醒
+  if (NSTATE.hasSeenId(m.id) || (persisted && t && t === persisted.ts && persisted.ids.includes(m.id))) return false;
+  // 2. 严格早于重叠安全窗口（curTs - GRP_OVERLAP_MS）的历史消息直接忽略；窗口内未见过 ID 的乱序消息放行
+  if (t && curTs > 0 && t < curTs - GRP_OVERLAP_MS) return false;
+  // 3. 推进高水位游标：轮询分页补拉期间由 grpPoll 统一提交连续水位；Realtime 并发到达或在离线缺口(>10s)/静默初始化期间不越过未拉取区间
+  const holdCursor = !!(opts && opts.holdCursor);
+  const fromPoll = !!(opts && opts.fromPoll);
+  const hasPendingBoot = !!(GRP.bootTs && GRP.bootTs[m.conv] > 0);
+  const rtWouldSkipGap = !fromPoll && (grpPollBusy || hasPendingBoot || (curTs > 0 && t > curTs + GRP_OVERLAP_MS));
+  if (!holdCursor && !rtWouldSkipGap && t >= curTs) {
+    if (t > curTs) GRP.cursor[m.conv] = t;
+    NSTATE.advanceGrpCursor(m.conv, t, m.id);
+  }
+  if (m.from_acc === ME()) {
+    NSTATE.markSeenId(m.id);
+    if (S.conv === m.conv && !S.msgs.some(function (x) { return x.id === m.id; })) upsertMsg(m);
+    return false;
+  }
+  if (S.conv === m.conv && S.msgs.some(function (x) { return x.id === m.id; })) {
+    NSTATE.markSeenId(m.id);
+    return false;
+  }
+  const activeBootTs = (opts && opts.bootstrapTs) || (GRP.bootTs && GRP.bootTs[m.conv]) || 0;
+  const silentBoot = !!(activeBootTs > 0 && t && t <= activeBootTs);
+  const silentBurst = !!(opts && opts.silentBurst);
+  onIncoming(m, true, (silentBoot || silentBurst) ? { silent: true } : null);   // 未读数交给数据库的会话行，避免重复 +1
+  return !silentBoot;
 }
 let grpRtN = 0;
 function startGrpRealtime() {   // 订阅“我所在的群”的新消息；连不上也没关系，轮询照样兜底
@@ -6067,13 +6569,13 @@ async function applyVis() {
 function closeVis() { visTarget = null; $('vis-backdrop').classList.remove('active'); $('vis-sheet').classList.remove('active'); }
 function renderMomentsFiltered() { MO.sig = ''; if (sb && S.me) momentsLoad(true); }   // 改了“不看对方的朋友圈”：重新取一遍
 let momentComposeGeneration = 0;
-function openMomentCompose() {
+function openMomentCompose(presetText) {
   momentComposeGeneration++;
   $('moment-post').disabled = false;
   MO.imgs = []; MO.urls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} }); MO.urls = []; MO.vis = null; MO.mode = 'all'; paintVisLabel();
   try { if (MO.vurl) URL.revokeObjectURL(MO.vurl); } catch (e) {}
   MO.vid = null; MO.vurl = ''; paintMomentVideo();
-  $('moment-text').value = ''; renderMomentEditor();
+  $('moment-text').value = typeof presetText === 'string' ? presetText.slice(0, 1000) : ''; renderMomentEditor();
   raiseSheet('moment-sheet', 'moment-backdrop');
   $('moment-backdrop').classList.add('active'); $('moment-sheet').classList.add('active');
   setTimeout(function () { $('moment-text').focus(); }, 60);
@@ -6114,9 +6616,9 @@ async function postMoment() {
   const btn = $('moment-post'); if (btn.disabled) return; btn.disabled = true;
   criticalAsyncCount++;
   const uploadedPaths = [];
-  let inserted = false;
+  let inserted = false, insertAttempted = false, insertAmbiguous = false;
   const cleanupOrphans = () => {
-    if (inserted || !uploadedPaths.length || !sb) return;
+    if (inserted || insertAmbiguous || !uploadedPaths.length || !sb) return;
     const batch = uploadedPaths.splice(0);
     try { sb.storage.from('chat-media').remove(batch).catch(function () {}); } catch (e) {}
   };
@@ -6153,8 +6655,10 @@ async function postMoment() {
     if (!current()) return;
     const row = { author_acc: actor, body, images: urls, visibility: privatePost ? 'private' : 'friends', visible_to: visible, video: videoUrl || null, cover: cover || null };
     if (hidden) row.hidden_from = hidden;   // 数据库会把名单挪进只有作者能读的表里
+    insertAttempted = true;
     const { data, error } = await sb.from('moments').insert(row).select('id,author_acc,body,images,visibility,created_at,visible_to,video,cover').single();
     if (error) {
+      if (isNetErr(error)) insertAmbiguous = true;
       if (hidden && /hidden_from/.test(error.message || '')) { S.v9 = false; throw new Error('“不给谁看”要先运行 11-19 的数据库更新（朋友圈权限），这条没发出去'); }
       throw error;
     }
@@ -6165,7 +6669,7 @@ async function postMoment() {
       if (visible || hidden) MO.aud[data.id] = { only: visible, hide: hidden };
       MO.list.unshift(data); MO.likes[data.id] = []; MO.comments[data.id] = []; renderMoments();
     }
-  } catch (e) { if (!current()) return; logErr('momentPost', e); toast('发表失败：' + ((e && e.message) || '请重试')); }
+  } catch (e) { if (insertAttempted && isNetErr(e)) insertAmbiguous = true; if (!current()) return; logErr('momentPost', e); toast('发表失败：' + ((e && e.message) || '请重试')); }
   finally { cleanupOrphans(); criticalAsyncCount = Math.max(0, criticalAsyncCount - 1); if (current()) btn.disabled = false; }
 }
 const pendingMomentLikes = new Map();
@@ -6293,8 +6797,8 @@ function openMomentImage(url) {
 function paintMomentBadge() {
   const b = $('moment-badge'); if (!b) return;
   const n = (MO.notices || []).length + (MO.ats || []).length;
-  b.style.display = n ? '' : 'none';
-  b.textContent = n > 9 ? '9+' : n;
+  b.style.display = n ? 'inline-block' : 'none';
+  b.title = n ? (n + ' 条新动态提醒') : '';
 }
 function renderMomentNotices() {
   const el = $('moment-notify'); if (!el) return;
@@ -6422,7 +6926,7 @@ function multiDel() {
 function multiCopy() {
   const ids = S.msgs.filter(function (m) { return selSet.has(m.id) && m.type === 'text' && !isCtrlMsg(m); }).map(function (m) { return m.id; });
   if (!ids.length) { toast('选中的消息里没有可复制的文字'); return; }
-  const txt = ids.map(function (id) { const m = S.msgs.find(function (x) { return x.id === id; }); const _mc = parseMusicMsg(m.body); if (_mc) return _mc.t + (_mc.a ? ' — ' + _mc.a : '') + (m.body.split(SEP)[3] ? '\n' + m.body.split(SEP)[3] : ''); const _pl = parsePollMsg(m.body); if (_pl) return '[投票] ' + _pl.q + '\n' + _pl.o.map((x, i) => (i + 1) + '. ' + x).join('\n'); const _lc = parseLocMsg(m.body); if (_lc) return '[位置] ' + _lc.name + (_lc.addr ? '（' + _lc.addr + '）' : ''); return parseQ(m.body).text; }).join('\n');
+  const txt = ids.map(function (id) { const m = S.msgs.find(function (x) { return x.id === id; }); const _mc = parseMusicMsg(m.body); if (_mc) return _mc.t + (_mc.a ? ' — ' + _mc.a : '') + (m.body.split(SEP)[3] ? '\n' + m.body.split(SEP)[3] : ''); const _pl = parsePollMsg(m.body); if (_pl) return '[投票] ' + _pl.q + '\n' + _pl.o.map((x, i) => (i + 1) + '. ' + x).join('\n'); const _lc = parseLocMsg(m.body); if (_lc) return '[位置] ' + _lc.name + (_lc.addr ? '（' + _lc.addr + '）' : ''); const _wb = parseWebMsg(m.body); if (_wb) return _wb.t + '\n' + _wb.u; const _pn = parsePlanMsg(m.body); if (_pn) return '[共同计划] ' + _pn.t; return parseQ(m.body).text; }).join('\n');
   copyText(txt, function () { toast('已复制 ' + ids.length + ' 条文字'); exitMulti(); });
 }
 function multiFwd() {
@@ -6473,7 +6977,7 @@ function applyTheme() {
     else document.documentElement.setAttribute('data-theme', t);
     // 系统画的部分（键盘、输入框、网页框底色、状态栏）跟着 App 的主题走，不跟手机系统（index.html 开头也做了一样的事）
     const tc = document.querySelectorAll('meta[name="theme-color"]');
-    tc.forEach((m, i) => m.setAttribute('content', t === 'dark' ? '#12101c' : t === 'light' ? '#f6f3ee' : (i ? '#12101c' : '#f6f3ee')));
+    tc.forEach((m, i) => m.setAttribute('content', t === 'dark' ? '#13121a' : t === 'light' ? '#f7f4ef' : (i ? '#13121a' : '#f7f4ef')));
     const cs = document.querySelector('meta[name="color-scheme"]'); if (cs) cs.setAttribute('content', t === 'auto' ? 'light dark' : t);
     const dark = t === 'dark' || (t === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
     if (window.caches && 'serviceWorker' in navigator) {
@@ -6553,7 +7057,7 @@ async function runChatSearch(q) {
   } catch (e) { logErr('search-chat', e); rows = S.msgs.filter(m => m.type === 'text'); }
   if (seq !== csSeq || generation !== chatGeneration) return;
   const low = q.toLowerCase();
-  const hit = rows.filter(m => !isHidden(m) && !isCtrlMsg(m) && !parseMusicMsg(m.body) && !parsePollMsg(m.body) && !parseLocMsg(m.body) && parseQ(m.body).text.toLowerCase().indexOf(low) >= 0).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 50);
+  const hit = rows.filter(m => !isHidden(m) && !isCtrlMsg(m) && !parseMusicMsg(m.body) && !parsePollMsg(m.body) && !parseLocMsg(m.body) && !parseWebMsg(m.body) && !parsePlanMsg(m.body) && parseQ(m.body).text.toLowerCase().indexOf(low) >= 0).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 50);
   $('cs-list').innerHTML = hit.length ? hit.map(m => '<div class="cs-item" data-id="' + esc(m.id) + '"><div class="cs-meta">' + esc(m.from_acc === ME() ? '我' : peerName(m.from_acc)) + ' · ' + esc(new Date(m.created_at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })) + '</div><div class="cs-text">' + hl(parseQ(m.body).text, q) + '</div></div>').join('') : '<div class="cs-empty">没有找到相关消息</div>';
 }
 async function gotoMsg(id) {
@@ -7295,9 +7799,14 @@ function saveMsg(m) {
 
 /* ---- 转发 ---- */
 function openForward(m) {
-  const list = [{ label: '发给自己（备忘）', fn: function () { forwardTo(m, ME()); } }];
-  S.friends.filter(a => !isBlocked(a)).forEach(function (a) { list.push({ label: peerName(a) + (a === S.peer ? '（当前聊天）' : ''), fn: function () { forwardTo(m, a); } }); });
-  (GRP.list || []).forEach(function (g) { list.push({ label: '群 · ' + g.name, fn: function () { forwardToGroup(m, g.id); } }); });
+  const list = [];
+  if (S.conv && S.conv !== SELF_KEY()) {
+    if (isGroupKey(S.conv)) { const _gid = gidOf(S.conv); list.push({ label: '发回当前群 · ' + grpName(S.conv), fn: function () { forwardToGroup(m, _gid); } }); }
+    else if (S.peer && !isBlocked(S.peer)) { const _p = S.peer; list.push({ label: '发回当前聊天 · ' + peerName(_p), fn: function () { forwardTo(m, _p); } }); }
+  }
+  list.push({ label: '发给自己（备忘）', fn: function () { forwardTo(m, ME()); } });
+  S.friends.filter(a => !isBlocked(a) && a !== S.peer).forEach(function (a) { list.push({ label: peerName(a), fn: function () { forwardTo(m, a); } }); });
+  (GRP.list || []).filter(g => 'g:' + g.id !== S.conv).forEach(function (g) { list.push({ label: '群 · ' + g.name, fn: function () { forwardToGroup(m, g.id); } }); });
   if (list.length <= 1) { toast('还没有可以转发的聊天'); return; }
   list.push({ label: '取消', fn: null });
   openActs('转发给', list);
@@ -7453,8 +7962,8 @@ function onConvChange(row) {
     if (pinChanged) syncPins();
   } catch (e) {}
 }
-const USER_DATA_PREFIX_RE = /^ch2(?:outq:|dr:|del:|pvh:|eds:|rd:|mfav:|muLike:|mute:|muteOk:|whereFav:|ws:)/;
-const DEVICE_PREF_RE = /^ch2(?:theme|font|vs|sfx|imgq|lib4:|lastV|ice|updTry|dev|imgSession|imgDrop:)/;
+const USER_DATA_PREFIX_RE = /^ch2(?:outq:|dr:|del:|pvh:|eds:|rd:|mfav:|muLike:|mute:|muteOk:|whereFav:|ws:|nstate:)/;
+const DEVICE_PREF_RE = /^ch2(?:theme|font|vs|sfx|imgq|lib4:|lastV|ice|updTry|dev|imgSession|imgDrop:|transConsent|p2Mock)/;
 function clearAccountStorage(uid, opts) {
   const purged = !!(opts && opts.purged);
   try {
@@ -7497,7 +8006,7 @@ async function logout(opts) {
   const purgeUid = purged ? curUid : '';
   if (purged && curUid) {
     try {
-      ['ch2outq:', 'ch2dr:', 'ch2del:', 'ch2pvh:', 'ch2eds:', 'ch2rd:', 'ch2mfav:', 'ch2muLike:', 'ch2mute:', 'ch2muteOk:', 'ch2whereFav:', 'ch2onboard:', 'ch2ws:'].forEach(p => LS.del(p + curUid));
+      ['ch2outq:', 'ch2dr:', 'ch2del:', 'ch2pvh:', 'ch2eds:', 'ch2rd:', 'ch2mfav:', 'ch2muLike:', 'ch2mute:', 'ch2muteOk:', 'ch2whereFav:', 'ch2onboard:', 'ch2ws:', 'ch2nstate:'].forEach(p => LS.del(p + curUid)); LS.del('ch2p2mock:' + curUid + ':space'); LS.del('ch2p2mock:' + curUid + ':plans');
       LS.del('ch2whereFav:guest');
       sessionStorage.setItem('ch2deleted', '1');
     } catch (e) {}
@@ -7676,7 +8185,7 @@ async function syncMyBubble() {
     if (window.__bubApply) window.__bubApply(v, true);
     else {
       LS.set('ch2bubble', v);
-      const css = bubCss(v); if (css) document.documentElement.style.setProperty('--mine', css);
+      if (v === 'violet') document.documentElement.style.removeProperty('--mine'); else { const css = bubCss(v); if (css) document.documentElement.style.setProperty('--mine', css); }
       const o = { violet: '紫', blue: '蓝', green: '绿', orange: '橙', pink: '粉', black: '黑' };
       setBtnVal('btn-bubble', '气泡颜色', o[v] || '自定义');
     }
@@ -8070,7 +8579,7 @@ function exportHTML(peer, list, truncated) {
   const link = (u, t) => { const su = safeMediaUrl(u); return su ? '<a href="' + esc(su) + '" target="_blank" rel="noopener">' + esc(t) + '</a>' : esc(t); };
   const body = m => {
     switch (m.type) {
-      case 'text': { const pl = parsePollMsg(m.body); if (pl) return '[投票] ' + esc(pl.q) + '（' + pl.o.map(esc).join(' / ') + '）'; const mu = parseMusicMsg(m.body); if (mu) return '[音乐] ' + esc(mu.t || '') + (mu.a ? ' - ' + esc(mu.a) : ''); const q = parseQ(m.body); return (q.q ? '<blockquote>' + esc(String(q.q.snip || '').slice(0, 120)) + '</blockquote>' : '') + linkify(q.text).replace(/\n/g, '<br>'); }
+      case 'text': { const pl = parsePollMsg(m.body); if (pl) return '[投票] ' + esc(pl.q) + '（' + pl.o.map(esc).join(' / ') + '）'; const mu = parseMusicMsg(m.body); if (mu) return '[音乐] ' + esc(mu.t || '') + (mu.a ? ' - ' + esc(mu.a) : ''); const wb = parseWebMsg(m.body); if (wb) return '[网页] ' + esc(wb.t || '') + ' (' + esc(wb.u || '') + ')'; const pn = parsePlanMsg(m.body); if (pn) return '[共同计划] ' + esc(pn.t || ''); const q = parseQ(m.body); return (q.q ? '<blockquote>' + esc(String(q.q.snip || '').slice(0, 120)) + '</blockquote>' : '') + linkify(q.text).replace(/\n/g, '<br>'); }
       case 'image': { const su = safeMediaUrl(m.body); return su ? '<a href="' + esc(su) + '" target="_blank" rel="noopener"><img src="' + esc(su) + '" alt="图片" loading="lazy"></a>' : '[图片]'; }
       case 'video': return link(m.body, '[视频' + (m.dur ? ' ' + fmtDur(m.dur) : '') + '] 点开播放');
       case 'voice': { const su = safeMediaUrl(m.body); return (su ? '<audio controls preload="none" src="' + esc(su) + '"></audio> ' : '[语音] ') + (m.dur ? m.dur + '″' : ''); }
@@ -8233,6 +8742,7 @@ async function wsCall(body, ms) {
 window.__chWS = {
   call: wsCall, toast: toast, acts: openActs, form: openForm, copy: copyText, logErr: logErr,
   forward: function (text) { openForward({ type: 'text', body: String(text || '') }); },
+  forwardWeb: function (obj) { const b = encWebMsg(obj); openForward({ type: 'text', body: b || ((obj && obj.t ? obj.t + '\n' : '') + (obj && obj.u || '')) }); },
   sb: function () { return sb; }, uid: function () { return S.uid; },
   link: function (u, t) { openLink(u, t); }
 };
@@ -8644,6 +9154,7 @@ function goTab(name) {
   try { if (window.ChatterMusic && window.ChatterMusic.isOpen()) window.ChatterMusic.closeNow(); } catch (e) {}
   if (name === 'requests') name = 'contacts';   // 以前的“请求”页并进了通讯录
   if (S.conv) backFromChat();
+  if (window.__chOpenTab) { window.__chOpenTab(name); return; }
   const b = document.querySelector('.app-nav button[data-tab="' + name + '"]'); if (b) b.click();
 }
 function noteIncoming(m) {   // 别的聊天来了新消息（开着这个聊天、免打扰的不会走到这里）
@@ -8849,6 +9360,14 @@ function bindViewport() {
     if (!document.hidden) suspendedField = null;
     apply();
   });
+  document.addEventListener('focusout', () => {
+    measureAfterTransition();
+    setTimeout(() => {
+      if (!editing(document.activeElement) && (window.scrollY > 0 || (vv.offsetTop || 0) > 0)) {
+        try { window.scrollTo(0, 0); } catch (e) {}
+      }
+    }, 180);
+  });
   document.addEventListener('focusout', () => requestAnimationFrame(apply));
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { rememberFocus(); return; }
@@ -8932,13 +9451,13 @@ function closeNavigation(pop = true) {
   if ($('tab-apps')?.classList.contains('active')) renderApps();
   if (n.opener?.isConnected) n.opener.focus();
 }
-function openNavigation(peer, invitation, fromApps = false, placeHash = '') {
+function openNavigation(peer, invitation, fromApps = false, placeHash = '', groupPlace = false) {
   if (navPanel) { if (placeHash && !navPanel.peer) navPanel.frame.contentWindow.location.hash = placeHash; return; }
   const dialog = document.createElement('div'), frame = document.createElement('iframe');
   dialog.setAttribute('role','dialog');
   dialog.className = 'navigation-dialog'; dialog.setAttribute('aria-label','导航');
   frame.title='导航'; frame.allow='geolocation'; dialog.append(frame);
-  navPanel = {dialog,frame,peer,invitation,uid:S.uid,chat:S.conv,fromApps,id:null,opener:document.activeElement,notified:null};
+  navPanel = {dialog,frame,peer,invitation,uid:S.uid,chat:S.conv,fromApps,groupPlace:!!groupPlace,id:null,opener:document.activeElement,notified:null};
   frame.src='navigation.html?v=' + (APP_V || '0') + (placeHash || '');   // 和 app.js 同一个版本号：发新版时导航页一起更新
   document.body.append(dialog); frame.focus();
   history.pushState({navigation:true},'');
@@ -8948,8 +9467,8 @@ window.getChatterNavigation = function (sender) {
   if (!n || n.frame.contentWindow!==sender) return null;
   const current = () => navPanel===n && n.uid===S.uid && (!n.peer || n.fromApps || (n.chat===S.conv && n.peer===S.peer));
   const style = getComputedStyle(document.body);
-  return {peer:n.peer, fromApps:n.fromApps, peerLabel:n.peer && peerName(n.peer), me:ME(), uid:S.uid, invitation:n.invitation, font:style.fontFamily, appearance:document.documentElement.dataset.theme,
-    theme:Object.fromEntries(Object.entries({'--paper':'--bg','--surface':'--surface','--ink':'--ink','--muted':'--muted','--line':'--line','--accent':'--accent'}).map(([key,src])=>[key,style.getPropertyValue(src)])),
+  return {peer:n.peer, fromApps:n.fromApps, canSendPlace:!n.fromApps && (!!n.peer || !!n.groupPlace), peerLabel:n.peer ? peerName(n.peer) : (n.groupPlace ? '群聊' : ''), me:ME(), uid:S.uid, invitation:n.invitation, font:style.fontFamily, appearance:document.documentElement.dataset.theme,
+    theme:Object.fromEntries(Object.entries({'--paper':'--bg','--surface':'--surface','--ink':'--ink','--muted':'--muted','--line':'--line','--accent':'--accent','--btn-pri-bg':'--btn-pri-bg','--btn-pri-ink':'--btn-pri-ink'}).map(([key,src])=>[key,style.getPropertyValue(src)])),
     beforeSound:() => !(!current() || S.incoming || S.call || GC.on || rec.state !== 'idle'),   // 打电话、录语音时导航不出声；音乐不停（以前每次转弯提示都把歌停了，不会再接着放）
     close:() => { if (current()) closeNavigation(); },
     async getServices(signal) {
@@ -8984,7 +9503,7 @@ window.getChatterNavigation = function (sender) {
       n.notified=id; addLocal(newMsg('text',NAV_INVITE_TEXT,null,{ id }));
     },
     sendPlace(p) {   // 把地点发到这个私聊：一行字 + 链接，对方点了直接在 Chatter 的导航里打开
-      if (!current() || !n.peer) throw new Error('已离开原聊天');
+      if (!current() || (!n.peer && !n.groupPlace)) throw new Error('已离开原聊天');
       if (n.fromApps || S.conv !== n.chat || !canSendHere()) throw new Error('从聊天里打开导航才能发');
       if (!p || !Number.isFinite(p.lat) || !Number.isFinite(p.lon)) throw new Error('地点不对');
       const u = new URL('navigation.html', location.href);
@@ -8996,6 +9515,48 @@ window.getChatterNavigation = function (sender) {
 
 let _groupMsgsFn = null;
 function syncSendReady() { const b = $('btn-send'), i = $('chat-input'); if (b && i) b.classList.toggle('ready', !!i.value.trim()); }
+const msgTransCache = new Map();
+async function translateMsg(m, consented) {
+  if (!m || m.type !== 'text') return;
+  const raw = parseQ(m.body).text.trim();
+  if (!raw) { toast('没有可翻译的文字'); return; }
+  if (!consented && !LS.get('ch2transConsent', false)) {
+    openActs('首次使用消息翻译：仅会将你当前选中的这一条消息发送至第三方免费翻译服务，绝不会自动翻译其他私人聊天。', [
+      { label: '同意并翻译本条', fn: () => { LS.set('ch2transConsent', true); translateMsg(m, true); } },
+      { label: '取消', fn: null }
+    ]);
+    return;
+  }
+  const el = msgElOf(m.id); const bd = el && el.querySelector('.msg-body');
+  const renderBox = (txt, label) => {
+    if (!bd) return;
+    let box = bd.querySelector('.msg-trans');
+    if (!box) { box = document.createElement('div'); box.className = 'msg-trans'; bd.appendChild(box); }
+    box.innerHTML = '<div class="msg-trans-hd"><span>' + esc(label) + '</span><button type="button" class="msg-trans-x" data-tx-close="1">收起</button></div><div>' + esc(txt) + '</div>';
+  };
+  const cached = msgTransCache.get(m.id);
+  if (cached) { renderBox(cached.text, cached.label); return; }
+  const hasZh = /[\u4e00-\u9fff]/.test(raw), tl = hasZh ? 'en' : 'zh-CN', label = hasZh ? '译文（英文）' : '译文（中文）';
+  renderBox('正在翻译…', label);
+  const gen = accountGeneration, conv = S.conv;
+  const ctl = window.AbortController ? new AbortController() : null;
+  const tmr = setTimeout(() => { if (ctl) try { ctl.abort(); } catch (e) {} }, 6500);
+  try {
+    const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=' + encodeURIComponent(tl) + '&dt=t&q=' + encodeURIComponent(raw.slice(0, 1000));
+    const r = await fetch(url, ctl ? { signal: ctl.signal } : {});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    const out = Array.isArray(data && data[0]) ? data[0].map(x => (x && x[0]) || '').join('').trim() : '';
+    if (gen !== accountGeneration || S.conv !== conv) return;
+    if (!out) throw new Error('empty');
+    msgTransCache.set(m.id, { text: out, label: label });
+    renderBox(out, label);
+  } catch (e) {
+    if (gen !== accountGeneration || S.conv !== conv) return;
+    const box = bd && bd.querySelector('.msg-trans'); if (box) box.remove();
+    toast('翻译暂时不可用，可长按点「搜一下」查词');
+  } finally { clearTimeout(tmr); }
+}
 function openTextZoom(txt) {
   const z = $('text-zoom'), t = $('tz-text'); if (!z || !t) return;
   t.textContent = txt || ''; z.classList.add('active'); z.setAttribute('aria-hidden', 'false');
@@ -9198,7 +9759,7 @@ function _whereFetchMore(cat) {
   return p;
 }
 
-/* ================= 20261205u 聊天媒体与文件相册 + 轻量投票 ================= */
+/* ================= 20261206g 聊天媒体与文件相册 + 轻量投票 ================= */
 let cmState = { conv: '', tab: 'image', items: [], cursor: null, hasMore: false, loading: false, gen: 0 };
 let cmVideoMsg = null;
 function closeCmVideo() {
@@ -9520,19 +10081,28 @@ function bindUI() {
   });
 
   /* 顶部导航 */
+  function activateTab(name) {
+    const target = $('tab-' + name);
+    if (!target) return;
+    document.querySelectorAll('.app-nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === name || (name === 'moments' && b.dataset.tab === 'convs') || (name === 'apps' && b.dataset.tab === 'me')));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    target.classList.add('active');
+    if ($('btn-top-moments')) $('btn-top-moments').classList.toggle('on', name === 'moments');
+    if (name !== 'convs' && S.conv && window.innerWidth >= 980) backFromChat();
+    if (name === 'me') { probeAccountService(false); renderEnv(); }
+    if (name === 'contacts') grpInvitesLoad(true);
+    if (name === 'apps') renderApps();
+    clearTimeout(_moSeenT);
+    if (name === 'moments') { momentNotifyCheck(); paintMomentsHead(); applyMomentCover(); loadMyCover(); momentsLoad(true); _moSeenT = setTimeout(markMomentsSeen, 1500); }
+  }
+  window.__chOpenTab = activateTab;
   document.querySelectorAll('.app-nav button').forEach(btn => {
-    btn.onclick = () => {
-      document.querySelectorAll('.app-nav button').forEach(b => b.classList.remove('active')); btn.classList.add('active');
-      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
-      $('tab-' + btn.dataset.tab).classList.add('active');
-      if (btn.dataset.tab !== 'convs' && S.conv && window.innerWidth >= 980) backFromChat();
-      if (btn.dataset.tab === 'me') { probeAccountService(false); renderEnv(); }
-      if (btn.dataset.tab === 'contacts') grpInvitesLoad(true);
-      if (btn.dataset.tab === 'apps') renderApps();
-      clearTimeout(_moSeenT);
-      if (btn.dataset.tab === 'moments') { momentNotifyCheck(); paintMomentsHead(); applyMomentCover(); loadMyCover(); momentsLoad(true); _moSeenT = setTimeout(markMomentsSeen, 1500); }
-    };
+    btn.onclick = () => activateTab(btn.dataset.tab);
   });
+  if ($('btn-top-moments')) $('btn-top-moments').onclick = () => activateTab($('tab-moments').classList.contains('active') ? 'convs' : 'moments');
+  if ($('mo-back-convs')) $('mo-back-convs').onclick = () => activateTab('convs');
+  if ($('btn-me-tools')) $('btn-me-tools').onclick = () => activateTab('apps');
+  if ($('ap-back-me')) $('ap-back-me').onclick = () => activateTab('me');
   setInterval(() => { try { if (!document.hidden && $('tab-me').classList.contains('active')) renderEnv(); } catch (e) {} }, 1500);   // 诊断页自动刷新：实时通道连上后会自己变绿
   let lpT = 0, lpFired = 0;
   const cl = $('conv-list');
@@ -9577,7 +10147,7 @@ function bindUI() {
   const chatView = $('chat-view');
   chatView.addEventListener('touchstart', e => {
     const t = e.touches[0];
-    edgeSwipe = S.conv && e.touches.length === 1 && t.clientX <= 18
+    edgeSwipe = S.conv && !spaceState.open && !(window.ChatterListen && window.ChatterListen.isOpen()) && e.touches.length === 1 && t.clientX <= 18
       ? { x: t.clientX, y: t.clientY, chat: S.conv, taken: false } : null;
   }, { passive: true });
   chatView.addEventListener('touchmove', e => {
@@ -9591,7 +10161,7 @@ function bindUI() {
   chatView.addEventListener('touchend', e => {
     const swipe = edgeSwipe, t = e.changedTouches[0]; edgeSwipe = null;
     if (!swipe || !swipe.taken || !t || swipe.chat !== S.conv) return;
-    if (t.clientX - swipe.x >= 64 && t.clientX - swipe.x > Math.abs(t.clientY - swipe.y) * 2) backFromChat();
+    if (t.clientX - swipe.x >= 64 && t.clientX - swipe.x > Math.abs(t.clientY - swipe.y) * 2) { try { if (document.activeElement && typeof document.activeElement.blur === 'function') document.activeElement.blur(); } catch (err) {} backFromChat(); }
   }, { passive: true });
   chatView.addEventListener('touchcancel', () => { edgeSwipe = null; }, { passive: true });
   window.addEventListener('popstate', (e) => {
@@ -9619,6 +10189,8 @@ function bindUI() {
     if ($('imgedit-sheet')?.classList.contains('active')) { ieClose(); keepState(); return; }
     if ($('ipv-sheet')?.classList.contains('active')) { closeImgPreview(false); keepState(); return; }
     if ($('vpv-sheet')?.classList.contains('active')) { if (!VPV.busy) closeVideoPreview(null); keepState(); return; }
+    if ($('listen-view')?.classList.contains('active')) { P3Listen.minimize(); keepState(); return; }
+    if ($('space-view')?.classList.contains('active')) { closeSharedSpace(); keepState(); return; }
     if (S.conv) { S.hist = false; closeChat(); return; }
     const st = (e && e.state) || history.state;
     // 关掉聊天后浏览器会留一条“前进”记录：从右边缘往左滑（前进）时，真的把刚才那个聊天打开，
@@ -9725,6 +10297,29 @@ function bindUI() {
     const rw = e.target.closest('.react-who-btn'); if (rw && rw.dataset.rwho) { showReactWho(rw.dataset.rwho); return; }
     const rp = e.target.closest('.react-pill'); if (rp && rp.dataset.rmid && rp.dataset.rem) { sendReaction(rp.dataset.rmid, rp.dataset.rem); return; }
     const po = e.target.closest('.poll-opt'); if (po && po.dataset.pid) { castVote(po.dataset.pid, +po.dataset.idx); return; }
+    const pp = e.target.closest('[data-poll-plan-p]'); if (pp) { openPlanComposerFromMsg({ id: pp.dataset.pollPlanMid || null, body: '' }, pp.dataset.pollPlanQ || '共同出行', pp.dataset.pollPlanP || ''); return; }
+    const txc = e.target.closest('.msg-trans-x'); if (txc) { const tb = txc.closest('.msg-trans'); if (tb) tb.remove(); return; }
+    const pcb = e.target.closest('.plan-c-btn'); if (pcb) {
+      const card = pcb.closest('.bubble.plan-card');
+      try {
+        const d = JSON.parse(card.dataset.plan || '{}');
+        if (!p2PlansOn()) { toast('请先在「我 -> 隐私与安全」开启体验共同空间，或等待管理员开启此功能'); return; }
+        if (pcb.dataset.planAct === 'rsvp' && d.id) openPlanRsvpSheet(d.id);
+        else openSharedSpace('plans', d.id || '');
+      } catch (err) {}
+      return;
+    }
+    const wcb = e.target.closest('.web-c-btn'); if (wcb) {
+      const card = wcb.closest('.bubble.web-card');
+      try {
+        const d = JSON.parse(card.dataset.web || '{}');
+        if (d.u && /^https?:\/\//i.test(d.u)) {
+          if (wcb.dataset.webAct === 'read') openWS(() => { if (window.ChatterSearch && window.ChatterSearch._read) window.ChatterSearch._read(d.u, d.t || ''); });
+          else openLink(d.u, d.t || '');
+        }
+      } catch (err) {}
+      return;
+    }
     const lcb = e.target.closest('.loc-c-btn'); if (lcb) {
       const card = lcb.closest('.bubble.loc-card');
       try {
@@ -9744,6 +10339,7 @@ function bindUI() {
       const card = mub.closest('.bubble.mu-card');
       try {
         const d = JSON.parse(card.dataset.mu || '{}');
+        if (mub.dataset.muAct === 'listen' && window.ChatterListen) { window.ChatterListen.startFromSong(S.conv, d); return; }
         if (d.src === 'bili' && d.bv) openMusic(() => {
           if (!window.ChatterMusic) return;
           const item = Object.assign({ pic: d.art || '' }, d);
@@ -9814,12 +10410,13 @@ function bindUI() {
   $('btn-more').onclick = () => {
     if (!S.conv) return; const key = S.conv;
     if (isGroupKey(key)) {
-      openActs('群聊选项', [
-        { label: '群信息', fn: () => setTimeout(() => grpInfo(key), 50) },
-        { label: '发起投票', fn: () => { if (!canSendHere()) return; setTimeout(() => openPollComposer(), 50); } },
+      const grpActs = [
+        { label: '群信息与群设置', fn: () => setTimeout(() => grpInfo(key), 50) }
+      ];
+      if (p2SpaceOn()) grpActs.push({ label: '共同空间', fn: () => openSharedSpace('memories') });
+      grpActs.push(
         { label: '图片、视频与文件', fn: () => openMediaGallery(key) },
-        { label: '发送文件', fn: () => { if (!canSendHere()) return; const di = $('doc-input'); if (di) { di.value = ''; di.click(); } } },
-        { label: '聊天记录', fn: () => setTimeout(() => openActs('聊天记录', [
+        { label: '聊天记录（搜索 / 导出）', fn: () => setTimeout(() => openActs('聊天记录', [
           { label: '搜索聊天记录', fn: openSearch },
           { label: '导出聊天记录', fn: () => exportChat(key) },
           { label: '取消', fn: null }
@@ -9827,14 +10424,27 @@ function bindUI() {
         { label: isPinned(key) ? '取消置顶' : '置顶聊天', fn: () => togglePin(key) },
         { label: isMuted(key) ? '关闭消息免打扰' : '消息免打扰', fn: () => toggleMute(key) },
         { label: '取消', fn: null }
-      ]);
+      );
+      openActs('群聊管理', grpActs);
       return;
     }
     const selfChat = key === SELF_KEY();
     const dmActs = [];
-    if (!selfChat) dmActs.push({ label:'一起导航', fn:() => { if (!canSendHere()) return; openNavigation(S.peer); } });
-    dmActs.push({ label: '发起投票', fn: () => { if (!canSendHere()) return; setTimeout(() => openPollComposer(), 50); } }, { label: '图片、视频与文件', fn: () => openMediaGallery(key) }, { label: '发送文件', fn: () => { if (!canSendHere()) return; const di = $('doc-input'); if (di) { di.value = ''; di.click(); } } }, { label: '查看资料 / 设置备注', fn: () => setTimeout(() => openProfile(S.peer), 50) }, { label: '专属聊天背景', fn: openFriendBgMenu }, { label: '搜索聊天记录', fn: openSearch }, { label: '导出聊天记录', fn: () => exportChat(key) }, { label: isPinned(key) ? '取消置顶' : '置顶聊天', fn: () => togglePin(key) }, { label: isMuted(key) ? '关闭消息免打扰' : '消息免打扰', fn: () => toggleMute(key) }, { label: '清空聊天记录', danger: true, fn: () => setTimeout(() => confirmClear(key, false), 50) }, { label: '取消', fn: null });
-    openActs('聊天选项', dmActs);
+    if (p2SpaceOn()) dmActs.push({ label: '共同空间', fn: () => openSharedSpace('memories') });
+    dmActs.push(
+      { label: '图片、视频与文件', fn: () => openMediaGallery(key) },
+      { label: '搜索聊天记录', fn: openSearch },
+      { label: '导出聊天记录', fn: () => exportChat(key) }
+    );
+    if (!selfChat) dmActs.push({ label: '查看资料 / 设置备注', fn: () => setTimeout(() => openProfile(S.peer), 50) });
+    dmActs.push(
+      { label: '专属聊天背景', fn: openFriendBgMenu },
+      { label: isPinned(key) ? '取消置顶' : '置顶聊天', fn: () => togglePin(key) },
+      { label: isMuted(key) ? '关闭消息免打扰' : '消息免打扰', fn: () => toggleMute(key) },
+      { label: '清空聊天记录', danger: true, fn: () => setTimeout(() => confirmClear(key, false), 50) },
+      { label: '取消', fn: null }
+    );
+    openActs('聊天管理', dmActs);
   };
   $('cs-close').onclick = closeSearch;
   if ($('cm-close')) $('cm-close').onclick = closeMediaGallery;
@@ -9877,6 +10487,10 @@ function bindUI() {
   $('msg-menu-fwd').onclick = () => menuAction('fwd'); $('msg-menu-stk').onclick = () => menuAction('stk'); $('msg-menu-save').onclick = () => menuAction('save');
   $('msg-menu-edit').onclick = () => menuAction('edit');
   if ($('msg-menu-zoom')) $('msg-menu-zoom').onclick = () => menuAction('zoom');
+  if ($('msg-menu-search')) $('msg-menu-search').onclick = () => menuAction('search');
+  if ($('msg-menu-trans')) $('msg-menu-trans').onclick = () => menuAction('trans');
+  if ($('msg-menu-space')) $('msg-menu-space').onclick = () => menuAction('space');
+  if ($('msg-menu-plan')) $('msg-menu-plan').onclick = () => menuAction('plan');
   if ($('msg-menu-pin')) $('msg-menu-pin').onclick = () => menuAction('pin');
   if ($('msg-menu-reacts')) $('msg-menu-reacts').onclick = e => {
     const b = e.target.closest('.mm-rbtn'); if (!b || !menuId) return;
@@ -10028,7 +10642,7 @@ function bindUI() {
 (function () {
   const b = $('btn-bubble'); if (!b) return;
   const OPTS = [
-    ['紫', 'violet', 'linear-gradient(135deg,#6c5ce7 0%,#8b5cf6 55%,#c94fa8 100%)'],
+    ['紫', 'violet', '#5248c2'],
     ['蓝', 'blue', 'linear-gradient(135deg,#2f6fed 0%,#4f8bff 60%,#38bdf8 100%)'],
     ['绿', 'green', 'linear-gradient(135deg,#12a150 0%,#2fbf71 60%,#84cc16 100%)'],
     ['橙', 'orange', 'linear-gradient(135deg,#f97316 0%,#fb923c 60%,#f43f5e 100%)'],
@@ -10045,7 +10659,7 @@ function bindUI() {
   const apply = function (v, remote) {
     cur = v;
     if (/^#[0-9a-f]{6}$/i.test(v)) { try { LS.set('ch2bubbleCustom', v); } catch (e) {} }
-    try { document.documentElement.style.setProperty('--mine', cssOf(v)); } catch (e) {}
+    try { if (v === 'violet') document.documentElement.style.removeProperty('--mine'); else document.documentElement.style.setProperty('--mine', cssOf(v)); } catch (e) {}
     if (remote !== 'reset') LS.set('ch2bubble', v);
     if (!remote) {
       try { LS.set('ch2bubbleAt', Date.now()); } catch (e) {}
@@ -10073,7 +10687,7 @@ function bindUI() {
     raiseSheet('bub-sheet', 'bub-backdrop');
     try { $('bub-backdrop').classList.add('active'); $('bub-sheet').classList.add('active'); } catch (e) {}
     const inp = $('bub-custom');
-    if (inp) inp.value = /^#[0-9a-f]{6}$/i.test(cur) ? cur : (LS.get('ch2bubbleCustom', '#6c5ce7') || '#6c5ce7');
+    if (inp) inp.value = /^#[0-9a-f]{6}$/i.test(cur) ? cur : (LS.get('ch2bubbleCustom', '#5248c2') || '#5248c2');
   };
   if ($('bub-backdrop')) $('bub-backdrop').onclick = close;
   if ($('bub-done')) $('bub-done').onclick = close;
@@ -10384,16 +10998,19 @@ if ($('msg-menu-fav')) $('msg-menu-fav').onclick = () => { const id = menuId; cl
 if ($('btn-fav-msgs')) $('btn-fav-msgs').onclick = openMsgFavs;
 if ($('btn-chat-plus')) $('btn-chat-plus').onclick = () => {
   if (!S.conv) return;
-  const gp = isGroupKey(S.conv), selfChat = S.conv === SELF_KEY();
+  const gp = isGroupKey(S.conv), selfChat = S.conv === SELF_KEY(), curGid = gp ? gidOf(S.conv) : '';
   const items = [
     { label: '发送文件', fn: () => { if (!canSendHere()) return; const di = $('doc-input'); if (di) { di.value = ''; di.click(); } } },
-    { label: '发起投票', fn: () => { if (!canSendHere()) return; setTimeout(() => openPollComposer(), 40); } },
-    { label: '聊天相册与文件', fn: () => openMediaGallery(S.conv) }
+    { label: '分享音乐', fn: () => { if (!canSendHere()) return; openMusic(); } },
+    { label: '发起投票', fn: () => { if (!canSendHere()) return; setTimeout(() => openPollComposer(), 40); } }
   ];
-  if (!gp && !selfChat) items.push({ label: '一起导航 / 发位置', fn: () => { if (!canSendHere()) return; openNavigation(S.peer); } });
-  items.push({ label: '搜索本聊天记录', fn: () => openSearch() });
+  if (!selfChat) items.push({ label: gp ? '分享位置' : '一起导航 / 发位置', fn: () => { if (!canSendHere()) return; gp ? openNavigation(null, null, false, '', true) : openNavigation(S.peer); } });
+  if (!selfChat && typeof openWhereToday === 'function') items.push({ label: '今天去哪（出行投票灵感）', fn: () => openWhereToday() });
+  if (p3ListenOn() && !selfChat) items.push({ label: '一起听歌', fn: () => P3Listen.open(S.conv) });
+  if (p2PlansOn()) items.push({ label: '新建共同计划', fn: () => openPlanComposerFromMsg(null, '') });
+  if (gp && curGid) items.push({ label: '分享群链接', fn: () => copyGroupInviteLink(curGid) });
   items.push({ label: '取消', fn: null });
-  openActs('更多功能', items);
+  openActs('发送与互动', items);
 };
 
 $('btn-web').onclick = function () { openWS(); };
@@ -10485,7 +11102,7 @@ try {
   }
 } catch (e) {}
 
-/* ================= 20261205u 体验舒适度 + 隐私防窥 + 「今天去哪」 ================= */
+/* ================= 20261206g 体验舒适度 + 隐私防窥 + 「今天去哪」 ================= */
 (function initComfortAndWhere() {
   const paintPriv = () => {
     setBtnVal('btn-hide-banner', '横幅藏正文', hideMsgPreview() ? '开' : '关');
@@ -10908,13 +11525,24 @@ $('btn-copylog').onclick = () => copyText($('diag').textContent + '\n\n' + LOG.j
   };
 
   /* 页面回到前台：立刻校对 */
+  let lastWakeAt = 0;
+  const WAKE_COOLDOWN_MS = 1500;
   const wake = () => {
     if (document.hidden || !sb || !S.me) return;
+    const tNow = now();
+    if (tNow - lastWakeAt < WAKE_COOLDOWN_MS) return;   // 合并 visibilitychange / focus / online 连续触发，防止前台恢复请求风暴
+    lastWakeAt = tNow;
+    const gen = accountGeneration;
+    if (navigator.onLine !== false && bootConnState === 'offline') setBootConnState('connecting');
     if (!S.rt.db || !S.rt.user) startRealtime();
     resyncSoon(); retryFailed(true);
-    grpLoad(true); grpInvitesLoad(true); grpPoll().catch(() => {});
-    momentNotifyCheck();
-    if (S.v8 !== true) checkSchema();   // 刚在 Supabase 运行完新的 SQL 回来：直接查，不等同步（同步正忙时会跳过）
+    grpLoad(true); grpPoll().catch(() => {});
+    setTimeout(() => {
+      if (gen !== accountGeneration || document.hidden || !sb || !S.me) return;
+      grpInvitesLoad(true);
+      momentNotifyCheck();
+      if (S.v8 !== true) checkSchema();
+    }, 650);
   };
   document.addEventListener('visibilitychange', () => { if (document.hidden) { flushDrafts(); if (S.conv && readT[S.conv]) { clearTimeout(readT[S.conv].timer); delete readT[S.conv]; } recAbort(); flushPush(); if (!S.call && S.me) { restRpc('heartbeat', { p_online: false }); announcePresence(false, true); } } else { try { verCheck('fg'); } catch (e) {} try { if (now() - kickAt > 20000) checkKick(); } catch (e) {} heartbeat(true).then(() => announcePresence(true)); if (S.me && sb && !S.noSigDb) pollSignals().catch(() => {}); lastSigPoll = 0; lastMsgPoll = 0; fbKick(); stopFlash(); wake(); if (S.call) wakeOn(); if (S.conv) { setAtMe(S.conv, false); clearChatNotes(S.conv); markReadSoon(S.conv); sendReadAck(S.conv, true); } } });
   window.addEventListener('pagehide', () => { flushDrafts(); flushPush(); if (GC.on && GC.cid) restRpc('group_call_leave', { p_cid: GC.cid }); if (S.me && !S.call) { restRpc('heartbeat', { p_online: false }); announcePresence(false, true); } });
@@ -10975,9 +11603,10 @@ function verBusyReasons() {   // 返回当前正在进行的所有交互/任务�
       const el = $(id); if (el && typeof el.value === 'string' && el.value.trim() && isElVisible(el)) r.add('input:' + id);
     }
     for (const m of S.out.values()) if (m._st === 'sending' || m._st === 'failed') r.add('out:' + m._st);
-    const ovSel = '.sheet.active, .sheet-bd.active, #priv-veil.on, #lightbox.open, #lightbox.active, #cm-video-modal.active, #text-zoom.active, #chat-media.active, #chat-search.active, #msg-menu.active, #msg-menu-backdrop.active, #emoji-panel.active, #multi-bar.active, #reply-bar.active, #record-overlay.active, #call-ui.active, #incoming-ui.active, #gc-ui.active, #a2hs';
+    const ovSel = '.sheet.active, .sheet-bd.active, #priv-veil.on, #lightbox.open, #lightbox.active, #cm-video-modal.active, #text-zoom.active, #space-view.active, #listen-view.active, #chat-media.active, #chat-search.active, #msg-menu.active, #msg-menu-backdrop.active, #emoji-panel.active, #multi-bar.active, #reply-bar.active, #record-overlay.active, #call-ui.active, #incoming-ui.active, #gc-ui.active, #a2hs';
     const ovs = document.querySelectorAll ? document.querySelectorAll(ovSel) : [];
     for (let oi = 0; oi < ovs.length; oi++) r.add('ov:' + (ovs[oi].id || ovs[oi].className || ('idx' + oi)));
+    if (window.ChatterListen && window.ChatterListen.isActive()) r.add('listen:active');
     if (!ovs.length && document.querySelector && document.querySelector(ovSel)) r.add('ov:active');
     const vids = document.querySelectorAll('video');
     for (let vi = 0; vi < vids.length; vi++) if (!vids[vi].paused && !vids[vi].ended) r.add('video:play');
@@ -11269,14 +11898,19 @@ function boot() {
   const uid = peekUid();
   if (uid) {
     const c = LS.get(ck(uid));
-    if (c && c.me) { S.uid = uid; beginImageSession(uid); hydrate(c); }
+    if (c && c.me && (!c.uid || c.uid === uid)) {
+      S.uid = uid; beginImageSession(uid); hydrate(c);
+      setBootConnState(navigator.onLine === false ? 'offline' : 'connecting');
+    } else {
+      setBootConnState(navigator.onLine === false ? 'offline' : 'cache_unavailable');
+    }
     showApp(); renderAll();            // 已登录过：直接进主界面，不闪登录页
   } else { showAuth(); msgAuth('正在准备应用，请稍候…'); requestAnimationFrame(hideSplash); }
   try { verBoot(); } catch (e) {}
   window.__chBooted = true;   // 告诉页面里的白屏保护：程序已经正常启动
 }
-if (window.__TEST__) window.__T = { onInvite, get sb() { return sb; }, clearConv, renderList, renderRequests, renderApps, msgCacheClear, menuAct: (id, k) => { menuId = id; menuAction(k); }, momentsLoad, openVisPicker, applyVis, loadRemarks, setMomentPerm, openMomentPerm, postMoment, openMomentCompose, momentVisText, showA2HS, a2hsEnv, kickOthers, checkKick, firePushRetry, toggleMute, goLink, pushSync, firePush, PUSH, togglePlay, S, onAuth, onFastRecall, loadOlder, sendImage, sendFiles, declineRequest, openConv, sendText, onFastMsg, onSig, startCall, acceptCall, endCall, recStart, recEnd, recMove, encodeWav, msgHTML, closeChat, onIncoming, upsertMsg, bcast, deliver, runSearch, toggleMomentLike, MO, addLocal, newMsg, getSb: () => sb, getReady: () => ready, LOG, GRP, grpLoad, grpPoll, grpCreate, grpNew, grpInfo, grpLeave, grpName, isGroupKey, grpInvitesLoad, grpInviteAccept, grpInviteDecline, grpOpenMeta, grpMembers, msgCacheGet, msgCacheSave, MSG, compressImage, TEXT_MAX, grpInvite, grpKick, rec, pickVoiceMime, exportChat, isExporting: () => exporting, openProfile, GC, gcStart, gcEnd, gcTick, gcToggleMute, gcTipPoll, loadMyCover, applyMomentCover, forceCover: () => { myCoverAt = 0; loadMyCover(); }, refreshMomentReact, momentReactHTML, momentNotifyCheck, spkLevel, gcMarkSpeaking, getAudio: () => audioEl, getPlaying: () => playingId, IE, pullRefresh };
-window.addEventListener('offline', function () { try { showBanner('当前离线，显示的是本地缓存'); } catch (e) {} });window.addEventListener('online', function () { try { showBanner(''); if (S.conv) pollConv(S.conv); retryBadImgs(); } catch (e) {} });
+if (window.__TEST__) window.__T = { onInvite, get sb() { return sb; }, clearConv, renderList, renderRequests, renderApps, msgCacheClear, menuAct: (id, k) => { menuId = id; menuAction(k); }, momentsLoad, openVisPicker, applyVis, loadRemarks, setMomentPerm, openMomentPerm, postMoment, openMomentCompose, momentVisText, showA2HS, a2hsEnv, kickOthers, checkKick, firePushRetry, toggleMute, goLink, pushSync, firePush, PUSH, togglePlay, S, onAuth, onFastRecall, loadOlder, sendImage, sendFiles, declineRequest, openConv, sendText, onFastMsg, onSig, startCall, acceptCall, endCall, recStart, recEnd, recMove, encodeWav, msgHTML, closeChat, onIncoming, upsertMsg, bcast, deliver, runSearch, toggleMomentLike, MO, addLocal, newMsg, getSb: () => sb, getReady: () => ready, LOG, NSTATE, GRP, grpLoad, grpPoll, grpRow, grpCreate, grpNew, grpInfo, grpLeave, grpName, isGroupKey, grpInvitesLoad, grpInviteAccept, grpInviteDecline, grpOpenMeta, grpMembers, msgCacheGet, msgCacheSave, MSG, compressImage, TEXT_MAX, grpInvite, grpKick, rec, pickVoiceMime, exportChat, isExporting: () => exporting, openProfile, GC, gcStart, gcEnd, gcTick, gcToggleMute, gcTipPoll, loadMyCover, applyMomentCover, forceCover: () => { myCoverAt = 0; loadMyCover(); }, refreshMomentReact, momentReactHTML, momentNotifyCheck, spkLevel, gcMarkSpeaking, getAudio: () => audioEl, getPlaying: () => playingId, IE, pullRefresh };
+window.addEventListener('offline', function () { setBootConnState('offline'); });window.addEventListener('online', function () { setBootConnState('online'); try { if (S.conv) pollConv(S.conv); retryBadImgs(); } catch (e) {} });
 document.addEventListener('visibilitychange', function () { if (!document.hidden) { try { retryBadImgs(); } catch (e) {} } });
 // 表情面板：点面板外面任何地方都收起（以前只有点输入框/发送才关，点空白点不掉）
 document.addEventListener('pointerdown', function (e) {
@@ -11289,6 +11923,1983 @@ document.addEventListener('pointerdown', function (e) {
     if (typeof hideSuggest === 'function') hideSuggest();
   } catch (err) {}
 }, true);
-boot();
+
+
+/* ==================== Phase 2（8.2.1）：私有媒体辅助模块、共同空间（3 标签）与轻量共同计划 ==================== */
+const P2_FLAGS = { private_media_read: false, private_media_upload: false, shared_space_enabled: false, shared_plans_enabled: false };
+let p2FlagsLoaded = false;
+function isP2Mock() { return !!LS.get('ch2p2Mock', false); }
+function p2SpaceOn() { return isP2Mock() || !!P2_FLAGS.shared_space_enabled; }
+function p2PlansOn() { return isP2Mock() || !!P2_FLAGS.shared_plans_enabled; }
+function p2PrivReadOn() { return isP2Mock() || !!P2_FLAGS.private_media_read; }
+function p2PrivUploadOn() { return isP2Mock() || !!P2_FLAGS.private_media_upload; }
+
+function p2IsGrpAdmin(convKey, acc) {
+  if (!isGroupKey(convKey) || !acc) return false;
+  const gid = gidOf(convKey);
+  const g = GRP.byId && GRP.byId[gid];
+  if (g && g.owner_acc === acc) return true;
+  const list = (GRP.members && GRP.members[gid]) || [];
+  const mine = list.find(x => x && x.acc === acc);
+  return !!(mine && (mine.role === 'owner' || mine.role === 'admin'));
+}
+
+function p2PeerAccForConv(convKey) {
+  if (!convKey || isGroupKey(convKey) || convKey === SELF_KEY()) return '';
+  if (S.conv === convKey && S.peer) return S.peer;
+  const parts = String(convKey).split('|');
+  if (parts.length === 2) return parts[0] === ME() ? parts[1] : parts[0];
+  return '';
+}
+
+async function loadP2Flags() {
+  if (p2FlagsLoaded || !sb) return;
+  p2FlagsLoaded = true;
+  try {
+    const { data, error } = await sb.from('app_config').select('value').eq('key', 'phase2_flags').maybeSingle();
+    if (!error && data && data.value && typeof data.value === 'object') {
+      Object.assign(P2_FLAGS, data.value);
+    }
+  } catch (e) {}
+}
+
+// 私有媒体签名、内存缓存与续签辅助模块（当前仅保留辅助能力，尚未接入正式上传/图片渲染/音视频播放主路径，待真实数据库联调时完成接入）
+const P2Media = (() => {
+  const SIGN_TTL_MS = 1800 * 1000;
+  const RENEW_BEFORE_MS = 300 * 1000;
+  const MAX_BATCH = 30;
+  const cache = new Map(); // path -> { url, expiresAt, gen }
+
+  function parsePrivPath(u) {
+    if (typeof u !== 'string') return '';
+    const m = /^priv:\/\/chat-media-private\/([a-z0-9_.-]+\/[a-zA-Z0-9._-]+)$/.exec(u.trim());
+    return m ? m[1] : '';
+  }
+  function isPrivUrl(u) { return !!parsePrivPath(u); }
+  function clearCache() { cache.clear(); }
+
+  function getCached(path) {
+    const rec = cache.get(path);
+    if (!rec || rec.gen !== accountGeneration) return null;
+    if (Date.now() >= rec.expiresAt) { cache.delete(path); return null; }
+    return rec;
+  }
+
+  async function signPaths(rawPaths, forceFresh) {
+    const gen = accountGeneration;
+    const uniq = Array.from(new Set((rawPaths || []).map(p => parsePrivPath(p) || String(p || '').trim()).filter(p => /^[a-z0-9_.-]+\/[a-zA-Z0-9._-]+$/.test(p)))).slice(0, MAX_BATCH);
+    const out = {};
+    const need = [];
+    for (const p of uniq) {
+      const rec = !forceFresh && getCached(p);
+      if (rec && rec.expiresAt - Date.now() > RENEW_BEFORE_MS) {
+        out[p] = rec.url;
+      } else {
+        if (rec) out[p] = rec.url;
+        need.push(p);
+      }
+    }
+    if (!need.length) return out;
+    if (!p2PrivReadOn()) return out;
+
+    // 模拟模式：仅返回清晰标记的本地模拟占位链接，不触碰生产 Edge Function
+    if (isP2Mock()) {
+      const exp = Date.now() + SIGN_TTL_MS;
+      for (const p of need) {
+        const mockUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="100%" height="100%" fill="#272439"/><text x="50%" y="48%" dominant-baseline="middle" text-anchor="middle" fill="#f1eefb" font-family="sans-serif" font-size="14">本地模拟私有媒体</text><text x="50%" y="64%" dominant-baseline="middle" text-anchor="middle" fill="#9c97b3" font-family="monospace" font-size="11">' + p + '</text></svg>');
+        if (gen === accountGeneration) cache.set(p, { url: mockUrl, expiresAt: exp, gen });
+        out[p] = mockUrl;
+      }
+      return out;
+    }
+
+    if (!sb) return out;
+    try {
+      const { data: sess } = await sb.auth.getSession();
+      const token = sess && sess.session && sess.session.access_token;
+      if (!token || gen !== accountGeneration) return out;
+      const r = await fetch(API_URL + '/functions/v1/chatter-media-sign', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', apikey: SUPABASE_KEY, authorization: 'Bearer ' + token },
+        body: JSON.stringify({ paths: need })
+      });
+      if (!r.ok || gen !== accountGeneration) return out;
+      const j = await r.json();
+      if (gen !== accountGeneration || !j || !j.ok || !j.results) return out;
+      for (const p of need) {
+        const item = j.results[p];
+        if (item && item.ok && item.url) {
+          cache.set(p, { url: item.url, expiresAt: item.expiresAt || (Date.now() + SIGN_TTL_MS), gen });
+          out[p] = item.url;
+        }
+      }
+    } catch (e) { logErr('privSign', e); }
+    return out;
+  }
+
+  // 音视频播放中途签名过期自动续签并恢复进度（辅助函数，待真实私有媒体播放路径接入）
+  async function renewAndResumeMedia(el, privPath) {
+    if (!el || !privPath || el.dataset.privRenewing === '1') return false;
+    el.dataset.privRenewing = '1';
+    const gen = accountGeneration;
+    const resumeAt = Number.isFinite(el.currentTime) ? el.currentTime : 0;
+    const wasPlaying = !el.paused;
+    try {
+      const res = await signPaths([privPath], true);
+      if (gen !== accountGeneration || !res[privPath]) return false;
+      el.src = res[privPath];
+      el.addEventListener('loadedmetadata', () => {
+        try { if (resumeAt > 0.5 && Number.isFinite(el.duration) && resumeAt < el.duration) el.currentTime = resumeAt; } catch (e) {}
+        if (wasPlaying) { try { el.play().catch(() => {}); } catch (e) {} }
+      }, { once: true });
+      return true;
+    } finally {
+      delete el.dataset.privRenewing;
+    }
+  }
+
+  // 双读兼容地址解析：旧公开直链与本地 blob 直接返回；priv://chat-media-private/... 优先命中 30 分钟内存缓存
+  function resolveDispUrl(raw) {
+    const p = parsePrivPath(raw);
+    if (!p) return typeof disp === 'function' ? disp(raw) : String(raw || '');
+    const rec = getCached(p);
+    return rec ? rec.url : '';
+  }
+
+  // 容器级批量签名（严格复用冻结 v3 chatter-media-sign，单批最多 30 条，账号切换自动失效，播放出错自动续签）
+  async function hydrateContainer(box) {
+    if (!box || !p2PrivReadOn()) return 0;
+    const nodes = Array.from(box.querySelectorAll('[data-priv-path]'));
+    if (!nodes.length) return 0;
+    const gen = accountGeneration;
+    const paths = nodes.map(el => el.getAttribute('data-priv-path')).filter(Boolean);
+    const signed = await signPaths(paths, false);
+    if (gen !== accountGeneration) return 0;
+    let updated = 0;
+    nodes.forEach(el => {
+      const p = el.getAttribute('data-priv-path');
+      const url = p && signed[p];
+      if (!url) return;
+      if (el.tagName === 'IMG' || el.tagName === 'VIDEO' || el.tagName === 'AUDIO') {
+        if (el.getAttribute('src') !== url) { el.setAttribute('src', url); updated++; }
+        if (el.hasAttribute('data-full')) el.setAttribute('data-full', url);
+        if (!el._privErrBound) {
+          el._privErrBound = true;
+          el.addEventListener('error', () => { renewAndResumeMedia(el, p).catch(() => {}); }, { once: true });
+        }
+      } else {
+        if (el.hasAttribute('data-v')) el.setAttribute('data-v', url);
+        if (el.hasAttribute('data-url')) el.setAttribute('data-url', url);
+        if (el.hasAttribute('data-u')) el.setAttribute('data-u', url);
+        updated++;
+      }
+    });
+    return updated;
+  }
+
+  // 严禁把开启私有写入后的私人媒体静默降级回公开桶
+  function assertNoPublicDowngrade(privEnabled, targetBucket) {
+    if (privEnabled && targetBucket !== 'chat-media-private') {
+      throw new Error('私有媒体写入已启用，禁止退回公开存储桶');
+    }
+    return true;
+  }
+
+  return { parsePrivPath, isPrivUrl, clearCache, getCached, signPaths, renewAndResumeMedia, resolveDispUrl, hydrateContainer, assertNoPublicDowngrade };
 })();
 
+// 统一数据适配层：1-to-1 对齐 v3 SQL 合约（模拟数据严格按账号隔离在 ch2p2mock:<uid>:*，不混入正式数据）
+const P2Api = (() => {
+  const mockKey = (kind) => 'ch2p2mock:' + (S.uid || 'guest') + ':' + kind;
+  const readMock = (kind) => LS.get(mockKey(kind), {});
+  const writeMock = (kind, data) => LS.set(mockKey(kind), data);
+
+  function ensureMockSeed(convKey) {
+    const spaces = readMock('space');
+    const plans = readMock('plans');
+    if (!spaces[convKey]) {
+      spaces[convKey] = [
+        { id: uuid(), conv_key: convKey, kind: 'memory', title: '聊天回忆示例', payload: { text: '「周末有空一起去海边吹风吧」——（本地模拟演示条目，可随时移除）' }, source_msg_id: null, created_by: ME() || 'me', created_at: new Date(Date.now() - 3600000).toISOString(), deleted_at: null, _mock: true },
+        { id: uuid(), conv_key: convKey, kind: 'song', title: '晴天（示例条目）', payload: { src: 'demo', t: '晴天（示例条目）', a: '周杰伦 · 演示用，从音乐模块加入真实歌曲后可直接播放', art: '' }, source_msg_id: null, created_by: ME() || 'me', created_at: new Date(Date.now() - 7200000).toISOString(), deleted_at: null, _mock: true }
+      ];
+      writeMock('space', spaces);
+    }
+    if (!plans[convKey]) {
+      plans[convKey] = [
+        {
+          id: uuid(), conv_key: convKey, title: '周末看一场电影（模拟计划）', note: '时间和影院待定，先看看大家哪天有空',
+          is_trip: false, plan_at: '', place_json: null, status: 'open', plan_version: 1,
+          source_msg_id: null, created_by: ME() || 'me', created_at: new Date(Date.now() - 1800000).toISOString(), updated_at: new Date().toISOString(),
+          members: [{ account_id: ME() || 'me', rsvp: 'accepted', proposal: '', confirmed_version: 1 }],
+          _mock: true
+        }
+      ];
+      writeMock('plans', plans);
+    }
+  }
+
+  async function listSpaceItems(convKey) {
+    if (!convKey) return [];
+    if (isP2Mock()) {
+      ensureMockSeed(convKey);
+      const all = (readMock('space')[convKey] || []).filter(x => !x.deleted_at);
+      return all.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+    }
+    const { data, error } = await sb.from('shared_space_items').select('*').eq('conv_key', convKey).is('deleted_at', null).order('created_at', { ascending: false }).limit(100);
+    if (error) throw error;
+    return data || [];
+  }
+
+  async function addSpaceItem(convKey, item) {
+    if (!convKey) throw new Error('未选择会话');
+    if (isP2Mock()) {
+      ensureMockSeed(convKey);
+      const spaces = readMock('space');
+      const row = {
+        id: uuid(), conv_key: convKey, kind: item.kind, title: String(item.title || '').slice(0, 120),
+        payload: item.payload || {}, source_msg_id: item.source_msg_id || null,
+        created_by: ME() || 'me', created_at: new Date().toISOString(), deleted_at: null, _mock: true
+      };
+      spaces[convKey] = [row].concat(spaces[convKey] || []);
+      writeMock('space', spaces);
+      return row;
+    }
+    const { data, error } = await sb.from('shared_space_items').insert({
+      conv_key: convKey, kind: item.kind, title: String(item.title || '').slice(0, 120),
+      payload: item.payload || {}, source_msg_id: item.source_msg_id || null
+    }).select('*').single();
+    if (error) throw error;
+    return data;
+  }
+
+  async function softDeleteSpaceItem(convKey, id) {
+    if (isP2Mock()) {
+      const spaces = readMock('space');
+      const list = spaces[convKey] || [];
+      const row = list.find(x => x.id === id);
+      if (!row) return;
+      row.deleted_at = new Date().toISOString();
+      row.deleted_by = ME() || 'me';
+      writeMock('space', spaces);
+      return;
+    }
+    const { error } = await sb.from('shared_space_items').update({ deleted_at: new Date().toISOString(), deleted_by: ME() }).eq('id', id);
+    if (error) throw error;
+  }
+
+  async function listPlans(convKey) {
+    if (!convKey) return [];
+    if (isP2Mock()) {
+      ensureMockSeed(convKey);
+      return (readMock('plans')[convKey] || []).slice().sort((a, b) => String(b.updated_at || b.created_at).localeCompare(String(a.updated_at || a.created_at)));
+    }
+    const { data, error } = await sb.from('shared_plans').select('*, shared_plan_members(*)').eq('conv_key', convKey).order('created_at', { ascending: false }).limit(50);
+    if (error) throw error;
+    return (data || []).map(p => Object.assign({}, p, { members: p.shared_plan_members || [] }));
+  }
+
+  async function createPlan(convKey, input) {
+    const title = String((input && input.title) || '').trim().slice(0, 100);
+    if (!title) throw new Error('计划标题不能为空');
+    if (isP2Mock()) {
+      ensureMockSeed(convKey);
+      const plans = readMock('plans');
+      const nowIso = new Date().toISOString();
+      const row = {
+        id: uuid(), conv_key: convKey, title, note: String(input.note || '').trim().slice(0, 500),
+        is_trip: !!input.is_trip, plan_at: input.plan_at ? String(input.plan_at).trim().slice(0, 40) : '',
+        place_json: input.place_json || null, status: 'open', plan_version: 1,
+        source_msg_id: input.source_msg_id || null, created_by: ME() || 'me',
+        created_at: nowIso, updated_at: nowIso,
+        members: [{ account_id: ME() || 'me', rsvp: 'accepted', proposal: '', confirmed_version: 1 }],
+        _mock: true
+      };
+      plans[convKey] = [row].concat(plans[convKey] || []);
+      writeMock('plans', plans);
+      return row;
+    }
+    const { data, error } = await sb.from('shared_plans').insert({
+      conv_key: convKey, title, note: String(input.note || '').trim().slice(0, 500),
+      is_trip: !!input.is_trip, plan_at: input.plan_at || null, place_json: input.place_json || null,
+      source_msg_id: input.source_msg_id || null
+    }).select('*').single();
+    if (error) throw error;
+    return Object.assign({}, data, { members: [] });
+  }
+
+  async function updatePlan(convKey, planId, patch) {
+    if (isP2Mock()) {
+      const plans = readMock('plans');
+      const list = plans[convKey] || [];
+      const pl = list.find(x => x.id === planId);
+      if (!pl) throw new Error('计划不存在');
+      const me = ME() || 'me';
+      if (pl.created_by !== me && !p2IsGrpAdmin(convKey, me)) {
+        throw new Error('仅发起者或群主/管理员可编辑或更改计划状态');
+      }
+      if (pl.status === 'done' && patch.status && patch.status !== 'done') throw new Error('已完成计划不可逆转状态');
+      if (pl.status === 'cancelled' && patch.status && patch.status !== 'cancelled' && patch.status !== 'open') throw new Error('已取消计划只能重新开启');
+      const coreChanged = (pl.status === 'cancelled' && patch.status === 'open')
+        || (patch.title !== undefined && patch.title !== pl.title)
+        || (patch.plan_at !== undefined && patch.plan_at !== pl.plan_at)
+        || (patch.place_json !== undefined && JSON.stringify(patch.place_json) !== JSON.stringify(pl.place_json))
+        || (patch.is_trip !== undefined && !!patch.is_trip !== !!pl.is_trip)
+        || (patch.note !== undefined && patch.note !== pl.note);
+      if (coreChanged) {
+        pl.plan_version = (pl.plan_version || 1) + 1;
+        if (pl.status === 'confirmed' && !patch.status) pl.status = 'open';
+        // 发起者主动更新内容后，自动同步发起者自己的接受版本，对方旧版本回应保留记录但需重新确认
+        pl.members = (pl.members || []).map(m => m.account_id === me
+          ? Object.assign({}, m, { rsvp: 'accepted', proposal: '', confirmed_version: pl.plan_version, updated_at: new Date().toISOString() })
+          : m);
+      }
+      const isDm = !isGroupKey(convKey) && convKey !== SELF_KEY();
+      if (patch.status === 'confirmed' && pl.status !== 'confirmed' && isDm) {
+        const peerOk = (pl.members || []).some(m => m.account_id !== pl.created_by && m.rsvp === 'accepted' && Number(m.confirmed_version) === Number(pl.plan_version));
+        if (!peerOk) throw new Error('私聊计划需要对方先接受当前版本，不能单方面确认');
+      }
+      Object.assign(pl, patch, { updated_at: new Date().toISOString() });
+      writeMock('plans', plans);
+      return pl;
+    }
+    const { data, error } = await sb.from('shared_plans').update(patch).eq('id', planId).select('*').single();
+    if (error) throw error;
+    return data;
+  }
+
+  function applyMockRespond(convKey, planId, actorAcc, rsvp, seenVersion, proposal, isSim) {
+    const plans = readMock('plans');
+    const pl = (plans[convKey] || []).find(x => x.id === planId);
+    if (!pl) throw new Error('计划不存在');
+    if (pl.status === 'done' || pl.status === 'cancelled') throw new Error('当前计划状态不可回应');
+    if (rsvp === 'accepted' && Number(seenVersion) !== Number(pl.plan_version)) {
+      throw new Error('计划内容已更新，请查看最新版本后再确认');
+    }
+    pl.members = (pl.members || []).filter(m => m.account_id !== actorAcc);
+    pl.members.push({
+      account_id: actorAcc, rsvp,
+      proposal: String(proposal || '').slice(0, 300),
+      confirmed_version: rsvp === 'accepted' ? Number(pl.plan_version) : 0,
+      _sim: !!isSim,
+      updated_at: new Date().toISOString()
+    });
+    const isDm = !isGroupKey(convKey) && convKey !== SELF_KEY();
+    if (isDm && pl.status === 'confirmed' && actorAcc !== pl.created_by && rsvp !== 'accepted') {
+      pl.status = 'open';
+    }
+    pl.updated_at = new Date().toISOString();
+    writeMock('plans', plans);
+    return pl;
+  }
+
+  async function respondPlan(convKey, planId, rsvp, seenVersion, proposal) {
+    if (!['pending', 'accepted', 'declined', 'proposed'].includes(rsvp)) throw new Error('无效回应状态');
+    if (isP2Mock()) {
+      return applyMockRespond(convKey, planId, ME() || 'me', rsvp, seenVersion, proposal, false);
+    }
+    const { error } = await sb.from('shared_plan_members').upsert({
+      plan_id: planId, account_id: ME(), rsvp,
+      proposal: String(proposal || '').slice(0, 300),
+      confirmed_version: rsvp === 'accepted' ? Number(seenVersion) : 0
+    }, { onConflict: 'plan_id,account_id' });
+    if (error) throw error;
+    return true;
+  }
+
+  // 仅本地模拟模式可用：在不破坏账号隔离的前提下，模拟对方接受/提修改/暂不参加/撤销接受
+  async function simulatePeerRespond(convKey, planId, rsvp, seenVersion, proposal) {
+    if (!isP2Mock()) throw new Error('仅本地模拟模式支持模拟对方回应');
+    if (!['pending', 'accepted', 'declined', 'proposed'].includes(rsvp)) throw new Error('无效回应状态');
+    if (convKey === SELF_KEY()) throw new Error('个人空间没有对方成员');
+    const simAcc = isGroupKey(convKey) ? 'mock_peer_member' : (p2PeerAccForConv(convKey) || 'mock_peer');
+    return applyMockRespond(convKey, planId, simAcc, rsvp, seenVersion, proposal, true);
+  }
+
+  return { listSpaceItems, addSpaceItem, softDeleteSpaceItem, listPlans, createPlan, updatePlan, respondPlan, simulatePeerRespond };
+})();
+
+let spaceState = { open: false, conv: '', tab: 'memories', filter: 'all', items: [], plans: [], loading: false, showDone: false };
+
+function closeSharedSpace(resetData) {
+  spaceState.open = false;
+  if (resetData) {
+    spaceState.conv = '';
+    spaceState.items = [];
+    spaceState.plans = [];
+    spaceState.loading = false;
+    spaceState.showDone = false;
+  }
+  const v = $('space-view');
+  if (v) { v.classList.remove('active'); v.setAttribute('aria-hidden', 'true'); }
+}
+
+async function openSharedSpace(tab, focusPlanId) {
+  if (!S.conv) return;
+  if (!p2SpaceOn()) { toast('可在「我 -> 隐私与安全」开启共同空间本地模拟体验'); return; }
+  const gen = accountGeneration, conv = S.conv;
+  spaceState.open = true;
+  spaceState.conv = conv;
+  spaceState.tab = tab || 'memories';
+  spaceState.loading = true;
+  const v = $('space-view');
+  if (v) { v.classList.add('active'); v.setAttribute('aria-hidden', 'false'); }
+  const mb = $('sp-mock-bar'); if (mb) mb.classList.toggle('on', isP2Mock());
+  const gp = isGroupKey(conv);
+  if ($('sp-title')) $('sp-title').textContent = gp ? (grpName(conv) + ' · 共同空间') : (conv === SELF_KEY() ? '我的空间' : ('你和 ' + peerName(S.peer) + ' 的共同空间'));
+  renderSharedSpace();
+  try {
+    const [items, plans] = await Promise.all([P2Api.listSpaceItems(conv), P2Api.listPlans(conv)]);
+    if (gen !== accountGeneration || spaceState.conv !== conv || !spaceState.open) return;
+    spaceState.items = items;
+    spaceState.plans = plans;
+    spaceState.loading = false;
+    renderSharedSpace(focusPlanId);
+  } catch (e) {
+    if (gen !== accountGeneration || spaceState.conv !== conv) return;
+    spaceState.loading = false;
+    logErr('openSharedSpace', e);
+    toast('加载共同空间失败：' + ((e && e.message) || '请重试'));
+    renderSharedSpace();
+  }
+}
+
+function p2SongSrcLabel(p) {
+  if (!p) return '未知音源';
+  if (p.src === 'bili' && p.bv) return 'B 站音源';
+  if (p.src === 'local' || p.local) return '本地音频（仅本机）';
+  if (p.src === 'demo' || (!p.id && !p.bv)) return '示例条目（无播源）';
+  return '在线音源';
+}
+
+function p2CanPlaySong(p) {
+  if (!p) return false;
+  if (p.src === 'bili' && p.bv) return true;
+  if (p.src === 'local' || p.local) return false;
+  return !!p.id;
+}
+
+function p2MemberLabel(acc, isSim) {
+  if (!acc) return '成员';
+  if (acc === ME()) return '我';
+  if (acc === 'mock_peer_member') return '模拟群友';
+  if (acc === 'mock_peer') return '模拟对方';
+  const name = peerName(acc);
+  return isSim ? ('模拟对方 · ' + name) : name;
+}
+
+function renderSharedSpace(focusPlanId) {
+  const bd = $('sp-body'); if (!bd || !spaceState.open) return;
+  const conv = spaceState.conv, gp = isGroupKey(conv), selfChat = conv === SELF_KEY();
+  const peerAcc = p2PeerAccForConv(conv);
+  const avHtml = gp
+    ? avatarHTML(grpName(conv), (GRP.byId[gidOf(conv)] || {}).avatar_url || '', false, conv)
+    : (selfChat ? avatarHTML(nickOf(ME()), avatarOf(ME()), false, ME()) : (avatarHTML(nickOf(ME()), avatarOf(ME()), false, ME()) + avatarHTML(nickOf(peerAcc), avatarOf(peerAcc), false, peerAcc)));
+  const relTitle = gp ? grpName(conv) : (selfChat ? '仅自己可见的私密空间' : ('你和 ' + peerName(peerAcc)));
+  const relSub = gp ? '仅当前群成员可见 · 不会自动发到朋友圈' : '仅当前会话双方可见 · 不会自动发到朋友圈';
+  const upcoming = (spaceState.plans || []).find(p => p.status === 'open' || p.status === 'confirmed');
+  const nextHtml = upcoming
+    ? '<div class="sp-ov-next" data-sp-tab="plans"><span><b>' + (upcoming.status === 'confirmed' ? '即将开始' : '待确认计划') + '</b> · ' + esc(upcoming.title) + '</span><span>查看</span></div>'
+    : '';
+
+  let html = '<div class="sp-ov"><div class="sp-ov-row"><div class="sp-avs">' + avHtml + '</div><div class="sp-ov-meta"><div class="sp-ov-name">' + esc(relTitle) + '</div><div class="sp-ov-sub">' + esc(relSub) + '</div></div></div>' + nextHtml + '</div>';
+  html += '<div class="sp-tabs" role="tablist">'
+    + '<button type="button" class="sp-tab' + (spaceState.tab === 'memories' ? ' on' : '') + '" data-sp-tab="memories">回忆与收藏</button>'
+    + '<button type="button" class="sp-tab' + (spaceState.tab === 'songs' ? ' on' : '') + '" data-sp-tab="songs">共同歌单</button>'
+    + '<button type="button" class="sp-tab' + (spaceState.tab === 'plans' ? ' on' : '') + '" data-sp-tab="plans">计划与足迹</button>'
+    + '</div>';
+
+  if (spaceState.loading) {
+    html += '<div class="sp-empty">正在轻盈加载共同空间…</div>';
+    bd.innerHTML = html;
+    return;
+  }
+
+  const me = ME() || 'me';
+  const isAdmin = p2IsGrpAdmin(conv, me);
+
+  if (spaceState.tab === 'memories') {
+    const f = spaceState.filter || 'all';
+    html += '<div class="sp-chips">'
+      + [['all', '全部'], ['album', '共同相册'], ['memory', '聊天回忆'], ['fav', '网页收藏']].map(([k, lb]) => '<button type="button" class="sp-chip' + (f === k ? ' on' : '') + '" data-sp-f="' + k + '">' + lb + '</button>').join('')
+      + '</div>';
+    const list = (spaceState.items || []).filter(x => ['album', 'memory', 'fav'].includes(x.kind) && (f === 'all' || x.kind === f));
+    if (!list.length) {
+      html += '<div class="sp-empty">这里还很安静。<br>长按聊天里的好句子、照片或网页，选「加入共同空间」就能留在这里。</div>';
+    } else {
+      html += '<div class="sp-list">' + list.map(it => {
+        const kindLabel = it.kind === 'album' ? '共同相册' : it.kind === 'fav' ? '网页收藏' : '聊天回忆';
+        let extra = '';
+        if (it.kind === 'memory') extra = '<div class="sp-card-sub">' + esc((it.payload && it.payload.text) || '') + '</div>';
+        else if (it.kind === 'fav') extra = '<div class="sp-card-sub">' + esc((it.payload && it.payload.url) || '') + '</div>';
+        else if (it.kind === 'album' && it.payload && it.payload.preview) extra = '<img class="sp-img" src="' + esc(it.payload.preview) + '" alt="" loading="lazy">';
+        const acts = [];
+        if (it.kind === 'fav' && it.payload && it.payload.url) acts.push('<button type="button" class="pri" data-sp-open-url="' + esc(it.payload.url) + '" data-sp-open-t="' + esc(it.title || '') + '">阅读 / 打开</button>');
+        if (it.created_by === me || isAdmin) acts.push('<button type="button" class="danger" data-sp-del="' + esc(it.id) + '">移除</button>');
+        return '<div class="sp-card"><div class="sp-card-top"><div class="sp-card-title">' + esc(it.title || kindLabel) + '</div><span class="sp-card-tag' + (it.kind === 'memory' ? ' warm' : '') + '">' + kindLabel + '</span></div>' + extra + (acts.length ? '<div class="sp-card-acts">' + acts.join('') + '</div>' : '') + '</div>';
+      }).join('') + '</div>';
+    }
+  } else if (spaceState.tab === 'songs') {
+    const songs = (spaceState.items || []).filter(x => x.kind === 'song');
+    if (!songs.length) {
+      html += '<div class="sp-empty">共同歌单还是空的。<br>把喜欢的歌分享到聊天并加入共同空间，随时点开一起听。</div>';
+    } else {
+      html += '<div class="sp-list">' + songs.map(it => {
+        const p = it.payload || {};
+        const playable = p2CanPlaySong(p);
+        const acts = ['<button type="button" class="' + (playable ? 'pri' : '') + '" data-sp-play="' + esc(JSON.stringify(p)) + '">' + (playable ? '播放' : '查看来源') + '</button>'];
+        if (playable && p3ListenOn() && !selfChat) acts.push('<button type="button" data-sp-listen="' + esc(JSON.stringify(p)) + '">一起听</button>');
+        if (it.created_by === me || isAdmin) acts.push('<button type="button" class="danger" data-sp-del="' + esc(it.id) + '">移除</button>');
+        return '<div class="sp-card"><div class="sp-card-top"><div><div class="sp-card-title">' + esc(p.t || it.title || '歌曲') + '</div><div class="sp-card-sub">' + esc((p.a ? p.a + ' · ' : '') + p2SongSrcLabel(p)) + '</div></div><span class="sp-card-tag ' + (playable ? 'pri' : '') + '">' + esc(playable ? '可播' : '仅记录') + '</span></div><div class="sp-card-acts">' + acts.join('') + '</div></div>';
+      }).join('') + '</div>';
+    }
+  } else if (spaceState.tab === 'plans') {
+    const allPlans = spaceState.plans || [];
+    const activePlans = allPlans.filter(p => p.status !== 'done');
+    const donePlans = allPlans.filter(p => p.status === 'done');
+    const footprints = (spaceState.items || []).filter(x => x.kind === 'footprint');
+    const fpPlanIds = new Set(footprints.map(fp => fp.payload && fp.payload.plan_id).filter(Boolean));
+
+    html += '<div class="sp-sec-h">共同计划</div>';
+    if (!activePlans.length) {
+      html += '<div class="sp-empty">还没有约定中的计划。<br>点右上角「添加」，或长按任意聊天消息点「转为共同计划」（时间地点都可以先空着）。</div>';
+    } else {
+      const stMap = { open: '待确认', confirmed: '已确认', cancelled: '已取消' };
+      const isDm = !gp && !selfChat;
+      html += '<div class="sp-list">' + activePlans.map(pl => {
+        const mems = pl.members || [];
+        const isCreator = pl.created_by === me;
+        const canManage = isCreator || isAdmin;
+        const myRec = mems.find(m => m.account_id === me);
+        const myAcceptedCur = !!(myRec && myRec.rsvp === 'accepted' && Number(myRec.confirmed_version) === Number(pl.plan_version));
+        const accMems = mems.filter(m => m.rsvp === 'accepted' && Number(m.confirmed_version) === Number(pl.plan_version));
+        const peerAcceptedCur = mems.some(m => m.account_id !== pl.created_by && m.rsvp === 'accepted' && Number(m.confirmed_version) === Number(pl.plan_version));
+        const propRecs = mems.filter(m => m.rsvp === 'proposed' && m.proposal);
+        const declRecs = mems.filter(m => m.rsvp === 'declined');
+        const meta = [pl.plan_at ? ('时间：' + pl.plan_at) : '时间待定', (pl.place_json && pl.place_json.name) ? ('地点：' + pl.place_json.name) : (pl.is_trip ? '地点待定' : ''), '版本 v' + (pl.plan_version || 1), accMems.length ? (accMems.length + ' 人已接受') : '等待回应'].filter(Boolean).join(' · ');
+
+        const acts = [];
+        let hint = '';
+        if (pl.status === 'open' || pl.status === 'confirmed') {
+          if (!myAcceptedCur) {
+            acts.push('<button type="button" class="' + (pl.status === 'open' ? 'pri' : '') + '" data-pl-rsvp="accepted" data-pl-id="' + esc(pl.id) + '" data-pl-v="' + (pl.plan_version || 1) + '">接受</button>');
+          } else if (!isCreator) {
+            acts.push('<button type="button" data-pl-rsvp="pending" data-pl-id="' + esc(pl.id) + '" data-pl-v="' + (pl.plan_version || 1) + '">撤销接受</button>');
+          }
+          if (!isCreator || gp) {
+            acts.push('<button type="button" data-pl-rsvp="proposed" data-pl-id="' + esc(pl.id) + '" data-pl-v="' + (pl.plan_version || 1) + '">提修改</button>');
+          }
+          if (!isCreator && (!myRec || myRec.rsvp !== 'declined')) {
+            acts.push('<button type="button" data-pl-rsvp="declined" data-pl-id="' + esc(pl.id) + '" data-pl-v="' + (pl.plan_version || 1) + '">暂不参加</button>');
+          }
+          if (canManage) {
+            acts.push('<button type="button" data-pl-act="edit" data-pl-id="' + esc(pl.id) + '">编辑</button>');
+            if (propRecs.length) {
+              acts.push('<button type="button" class="pri" data-pl-act="adopt" data-pl-id="' + esc(pl.id) + '">采纳建议</button>');
+            }
+            if (pl.status === 'open') {
+              if (!isDm || peerAcceptedCur) {
+                acts.push('<button type="button" class="pri" data-pl-act="confirm" data-pl-id="' + esc(pl.id) + '">确认计划</button>');
+              } else {
+                hint = '等待对方接受当前版本（v' + (pl.plan_version || 1) + '）后可确认';
+              }
+            }
+            if (pl.status === 'confirmed' || selfChat) {
+              acts.push('<button type="button" class="pri" data-pl-act="done" data-pl-id="' + esc(pl.id) + '">标记完成</button>');
+            }
+            acts.push('<button type="button" class="danger" data-pl-act="cancel" data-pl-id="' + esc(pl.id) + '">取消</button>');
+          }
+          if (pl.is_trip) {
+            acts.push('<button type="button" data-pl-act="poll" data-pl-id="' + esc(pl.id) + '">地点投票</button>');
+            acts.push('<button type="button" data-pl-act="map" data-pl-id="' + esc(pl.id) + '">地图 / 导航</button>');
+          }
+          if (isP2Mock() && !selfChat) {
+            acts.push('<button type="button" class="sim" data-pl-act="simpeer" data-pl-id="' + esc(pl.id) + '">模拟对方回应</button>');
+          }
+        } else if (pl.status === 'cancelled' && canManage) {
+          acts.push('<button type="button" class="pri" data-pl-act="reopen" data-pl-id="' + esc(pl.id) + '">重新开启</button>');
+        }
+
+        const statusLines = [];
+        if (propRecs.length) statusLines.push('<div class="sp-card-sub">修改建议：' + propRecs.map(x => esc(p2MemberLabel(x.account_id, x._sim) + '：' + x.proposal)).join('；') + '</div>');
+        if (declRecs.length) statusLines.push('<div class="sp-card-sub">暂不参加：' + declRecs.map(x => esc(p2MemberLabel(x.account_id, x._sim))).join('、') + '</div>');
+        if (hint) statusLines.push('<div class="sp-hint">' + esc(hint) + '</div>');
+
+        return '<div class="sp-card"' + (focusPlanId === pl.id ? ' style="border-color:var(--accent)"' : '') + '><div class="sp-card-top"><div><div class="sp-card-title">' + esc(pl.title) + '</div><div class="sp-card-sub">' + esc(meta) + '</div></div><span class="sp-card-tag ' + (pl.status === 'confirmed' ? 'ok' : 'pri') + '">' + esc(stMap[pl.status] || pl.status) + '</span></div>'
+          + (pl.note ? '<div class="sp-card-sub">' + esc(pl.note) + '</div>' : '')
+          + statusLines.join('')
+          + (pl.is_trip ? '<div class="sp-trip-note">出行提示：参加计划不会自动共享实时位置，需在出发时手动开启导航授权。</div>' : '')
+          + (acts.length ? '<div class="sp-card-acts">' + acts.join('') + '</div>' : '') + '</div>';
+      }).join('') + '</div>';
+    }
+
+    if (donePlans.length) {
+      html += '<button type="button" class="sp-done-toggle" data-sp-toggle-done="1"><span>已完成计划（' + donePlans.length + '）</span><span>' + (spaceState.showDone ? '收起' : '展开查看') + '</span></button>';
+      if (spaceState.showDone) {
+        html += '<div class="sp-list">' + donePlans.map(pl => {
+          const meta = [pl.plan_at ? ('时间：' + pl.plan_at) : '', (pl.place_json && pl.place_json.name) ? ('地点：' + pl.place_json.name) : '', '已完成'].filter(Boolean).join(' · ');
+          const hasFp = fpPlanIds.has(pl.id);
+          const acts = hasFp ? [] : ['<button type="button" data-pl-act="tofoot" data-pl-id="' + esc(pl.id) + '">补记入共同足迹</button>'];
+          return '<div class="sp-card"><div class="sp-card-top"><div><div class="sp-card-title">' + esc(pl.title) + '</div><div class="sp-card-sub">' + esc(meta) + '</div></div><span class="sp-card-tag ok">已完成</span></div>'
+            + (pl.note ? '<div class="sp-card-sub">' + esc(pl.note) + '</div>' : '')
+            + (acts.length ? '<div class="sp-card-acts">' + acts.join('') + '</div>' : '') + '</div>';
+        }).join('') + '</div>';
+      }
+    }
+
+    html += '<div class="sp-sec-h">共同足迹</div>';
+    if (!footprints.length) {
+      html += '<div class="sp-empty">完成一次共同计划后，可自愿选择记入共同足迹；系统绝不自动记录你的日常轨迹。</div>';
+    } else {
+      html += '<div class="sp-list">' + footprints.map(fp => {
+        const acts = (fp.created_by === me || isAdmin) ? '<div class="sp-card-acts"><button type="button" class="danger" data-sp-del="' + esc(fp.id) + '">移除</button></div>' : '';
+        return '<div class="sp-card"><div class="sp-card-top"><div><div class="sp-card-title">' + esc((fp.payload && fp.payload.name) || fp.title || '共同足迹') + '</div>' + (fp.payload && fp.payload.note ? '<div class="sp-card-sub">' + esc(fp.payload.note) + '</div>' : '') + '</div><span class="sp-card-tag warm">足迹</span></div>' + acts + '</div>';
+      }).join('') + '</div>';
+    }
+  }
+  bd.innerHTML = html;
+}
+
+function addMsgToSharedSpace(m) {
+  if (!m || !S.conv) return;
+  if (!p2SpaceOn()) { toast('共同空间暂未开启'); return; }
+  const gen = accountGeneration, targetConv = S.conv;
+  const mu = parseMusicMsg(m.body), wb = parseWebMsg(m.body);
+  let item;
+  if (mu) {
+    item = {
+      kind: 'song', title: mu.t,
+      payload: { src: mu.src || 'au', t: mu.t, a: mu.a || '', id: mu.id || '', bv: mu.bv || '', art: mu.art || '', d: mu.d || 0, mir: mu.mir || [], p: mu.p || '' },
+      source_msg_id: m.id
+    };
+  } else if (wb) {
+    item = { kind: 'fav', title: wb.t, payload: { url: wb.u, title: wb.t, snippet: wb.s || '' }, source_msg_id: m.id };
+  } else if (m.type === 'image') {
+    if (isP2Mock()) {
+      item = { kind: 'album', title: '聊天照片（模拟）', payload: { mock_media_ref: 'mock:' + uuid(), preview: m.body, _mock: true }, source_msg_id: m.id };
+    } else {
+      const realMediaId = m._media_id || P2Media.parsePrivPath(m.body);
+      if (!realMediaId) {
+        toast('私有媒体入库尚未接入真实数据库，正式模式暂不支持将聊天图片直接写入共同相册');
+        return;
+      }
+      item = { kind: 'album', title: '聊天照片', payload: { media_id: realMediaId, preview: m.body }, source_msg_id: m.id };
+    }
+  } else {
+    const tx = parseQ(m.body).text.trim();
+    if (!tx) return;
+    item = { kind: 'memory', title: tx.slice(0, 24), payload: { text: tx.slice(0, 2000) }, source_msg_id: m.id };
+  }
+  const scopeTip = isGroupKey(targetConv) ? '加入后仅本群成员可见，不会发到朋友圈' : '加入后仅你和对方可见，不会发到朋友圈';
+  openActs('加入共同空间？\n' + scopeTip, [
+    {
+      label: '确认加入', fn: async () => {
+        if (gen !== accountGeneration) return;
+        try {
+          await P2Api.addSpaceItem(targetConv, item);
+          if (gen !== accountGeneration) return;
+          toast('已加入共同空间');
+          if (spaceState.open && spaceState.conv === targetConv) openSharedSpace(spaceState.tab);
+        } catch (e) {
+          if (gen === accountGeneration) toast('加入失败：' + ((e && e.message) || '请重试'));
+        }
+      }
+    },
+    { label: '取消', fn: null }
+  ]);
+}
+
+function openPlanComposerFromMsg(m, presetTitle, presetPlace) {
+  const targetConv = spaceState.open ? spaceState.conv : S.conv;
+  if (!targetConv) return;
+  const gen = accountGeneration;
+  const initTitle = presetTitle || (m ? parseQ(m.body).text.trim().slice(0, 60) : '');
+  const initPlace = presetPlace ? String(presetPlace).trim().slice(0, 80) : '';
+  openForm('新建轻量共同计划', [
+    { ph: '计划名称（必填，如：周末看电影 / 海边散步）', val: initTitle, max: 100 },
+    { ph: '时间（选填，可先空着，如：周六下午 3 点）', val: '', max: 40 },
+    { ph: '地点（选填，填了将自动开启出行/导航联动）', val: initPlace, max: 80 },
+    { ph: '补充说明（选填）', val: '', max: 300 }
+  ], async (vals) => {
+    if (gen !== accountGeneration) return '账号已切换，请重试';
+    const title = String(vals[0] || '').trim();
+    if (!title) return '请填写计划名称';
+    const planAt = String(vals[1] || '').trim();
+    const placeName = String(vals[2] || '').trim();
+    const note = String(vals[3] || '').trim();
+    const pl = await P2Api.createPlan(targetConv, {
+      title, plan_at: planAt, note,
+      is_trip: !!placeName,
+      place_json: placeName ? { name: placeName } : null,
+      source_msg_id: m ? m.id : null
+    });
+    if (gen !== accountGeneration) return '';
+    if (!isP2Mock() && S.conv === targetConv && canSendHere()) {
+      const cardBody = encPlanMsg(pl);
+      if (cardBody) addLocal(newMsg('text', cardBody));
+      toast('已创建共同计划并发送邀请卡片');
+    } else {
+      toast(isP2Mock() ? '已在本地模拟共同空间创建计划（未发送真实消息）' : '已创建共同计划');
+    }
+    if (spaceState.open && spaceState.conv === targetConv) openSharedSpace('plans', pl.id);
+    return '';
+  });
+}
+
+function openPlanEditor(convKey, pl, adoptedProposal) {
+  if (!convKey || !pl) return;
+  const gen = accountGeneration;
+  const initNote = adoptedProposal
+    ? ((pl.note ? pl.note + '；' : '') + '采纳建议：' + adoptedProposal).slice(0, 300)
+    : (pl.note || '');
+  openForm(adoptedProposal ? '采纳建议并修改计划' : '编辑共同计划', [
+    { ph: '计划名称（必填）', val: pl.title || '', max: 100 },
+    { ph: '时间（选填，留空即待定）', val: pl.plan_at || '', max: 40 },
+    { ph: '地点（选填，留空即非出行/待定）', val: (pl.place_json && pl.place_json.name) || '', max: 80 },
+    { ph: '补充说明（选填）', val: initNote, max: 300 }
+  ], async (vals) => {
+    if (gen !== accountGeneration) return '账号已切换，请重试';
+    const title = String(vals[0] || '').trim();
+    if (!title) return '计划名称不能为空';
+    const planAt = String(vals[1] || '').trim();
+    const placeName = String(vals[2] || '').trim();
+    const note = String(vals[3] || '').trim();
+    await P2Api.updatePlan(convKey, pl.id, {
+      title, plan_at: planAt, note,
+      is_trip: !!placeName,
+      place_json: placeName ? { name: placeName } : null
+    });
+    if (gen !== accountGeneration) return '';
+    toast('已更新计划（版本号已升至新版本，需重新确认）');
+    if (spaceState.open && spaceState.conv === convKey) openSharedSpace('plans', pl.id);
+    return '';
+  });
+}
+
+async function openPlanRsvpSheet(planId) {
+  if (!S.conv) return;
+  const gen = accountGeneration, targetConv = S.conv;
+  const list = await P2Api.listPlans(targetConv);
+  if (gen !== accountGeneration || S.conv !== targetConv) return;
+  const pl = list.find(x => x.id === planId);
+  if (!pl) { openSharedSpace('plans'); return; }
+  const me = ME() || 'me';
+  const myRec = (pl.members || []).find(m => m.account_id === me);
+  const myAcc = !!(myRec && myRec.rsvp === 'accepted' && Number(myRec.confirmed_version) === Number(pl.plan_version));
+  const items = [];
+  if (pl.status === 'open' || pl.status === 'confirmed') {
+    if (!myAcc) {
+      items.push({ label: '接受此计划', fn: async () => { if (gen !== accountGeneration) return; try { await P2Api.respondPlan(targetConv, pl.id, 'accepted', pl.plan_version, ''); if (gen === accountGeneration) { toast('已接受'); if (spaceState.open && spaceState.conv === targetConv) openSharedSpace('plans', pl.id); } } catch (e) { if (gen === accountGeneration) toast(e.message || '操作失败'); } } });
+    } else if (pl.created_by !== me) {
+      items.push({ label: '撤销接受', fn: async () => { if (gen !== accountGeneration) return; try { await P2Api.respondPlan(targetConv, pl.id, 'pending', pl.plan_version, ''); if (gen === accountGeneration) { toast('已撤销接受'); if (spaceState.open && spaceState.conv === targetConv) openSharedSpace('plans', pl.id); } } catch (e) { if (gen === accountGeneration) toast(e.message || '操作失败'); } } });
+    }
+    items.push({ label: '提出修改建议', fn: () => openForm('提出修改建议', [{ ph: '例如：改到周日下午或换个地方', val: '', max: 200 }], async (v) => { if (gen !== accountGeneration) return '账号已切换'; const tx = String(v[0] || '').trim(); if (!tx) return '请填写建议'; await P2Api.respondPlan(targetConv, pl.id, 'proposed', pl.plan_version, tx); if (gen === accountGeneration) { toast('已提交修改建议'); if (spaceState.open && spaceState.conv === targetConv) openSharedSpace('plans', pl.id); } return ''; }) });
+    if (pl.created_by !== me) {
+      items.push({ label: '暂不参加', fn: async () => { if (gen !== accountGeneration) return; try { await P2Api.respondPlan(targetConv, pl.id, 'declined', pl.plan_version, ''); if (gen === accountGeneration) { toast('已标记暂不参加'); if (spaceState.open && spaceState.conv === targetConv) openSharedSpace('plans', pl.id); } } catch (e) { if (gen === accountGeneration) toast(e.message || '操作失败'); } } });
+    }
+  }
+  items.push({ label: '打开共同空间查看详情', fn: () => openSharedSpace('plans', pl.id) });
+  items.push({ label: '取消', fn: null });
+  openActs('回应计划：' + pl.title + '（v' + (pl.plan_version || 1) + '）', items);
+}
+
+function bindSharedSpaceUI() {
+  const paintMockBtn = () => {
+    const b = $('btn-p2-mock');
+    if (b) b.textContent = '体验共同空间（本地模拟）：' + (isP2Mock() ? '开' : '关');
+  };
+  paintMockBtn();
+  if ($('btn-p2-mock')) $('btn-p2-mock').onclick = () => {
+    const next = !isP2Mock();
+    LS.set('ch2p2Mock', next);
+    paintMockBtn();
+    toast(next ? '已开启共同空间本地模拟体验（仅存本机，不影响正式数据）' : '已关闭共同空间本地模拟');
+    if (!next && spaceState.open) closeSharedSpace();
+    if (!next && window.ChatterListen && window.ChatterListen.onMockDisabled) window.ChatterListen.onMockDisabled();
+  };
+  if ($('sp-back')) $('sp-back').onclick = () => closeSharedSpace();
+  if ($('sp-mock-off')) $('sp-mock-off').onclick = () => { LS.set('ch2p2Mock', false); paintMockBtn(); closeSharedSpace(); if (window.ChatterListen && window.ChatterListen.onMockDisabled) window.ChatterListen.onMockDisabled(); toast('已关闭本地模拟模式'); };
+
+  // 左侧边缘右滑关闭共同空间，不误关底层聊天
+  const spView = $('space-view');
+  if (spView) {
+    let spSwipe = null;
+    spView.addEventListener('touchstart', e => {
+      const t = e.touches && e.touches[0];
+      spSwipe = spaceState.open && e.touches.length === 1 && t && t.clientX <= 18
+        ? { x: t.clientX, y: t.clientY, taken: false } : null;
+    }, { passive: true });
+    spView.addEventListener('touchmove', e => {
+      if (!spSwipe) return;
+      if (e.touches.length !== 1 || !e.cancelable) { spSwipe = null; return; }
+      const t = e.touches[0], dx = t.clientX - spSwipe.x, dy = Math.abs(t.clientY - spSwipe.y);
+      if (!spSwipe.taken && dy > 10 && dy >= dx) { spSwipe = null; return; }
+      if (dx > 14 && dx > dy * 2) spSwipe.taken = true;
+      if (spSwipe.taken) e.preventDefault();
+    }, { passive: false });
+    spView.addEventListener('touchend', e => {
+      const sw = spSwipe, t = e.changedTouches && e.changedTouches[0]; spSwipe = null;
+      if (!sw || !sw.taken || !t || !spaceState.open) return;
+      if (t.clientX - sw.x >= 64 && t.clientX - sw.x > Math.abs(t.clientY - sw.y) * 2) closeSharedSpace();
+    }, { passive: true });
+    spView.addEventListener('touchcancel', () => { spSwipe = null; }, { passive: true });
+  }
+
+  if ($('sp-add')) $('sp-add').onclick = () => {
+    const gen = accountGeneration, targetConv = spaceState.conv;
+    if (!targetConv) return;
+    openActs('添加到共同空间', [
+      { label: '新建共同计划', fn: () => openPlanComposerFromMsg(null, '') },
+      {
+        label: '记一条共同回忆', fn: () => openForm('记一条共同回忆', [{ ph: '标题（选填）', val: '', max: 60 }, { ph: '写下想一起留住的话', val: '', max: 1000 }], async (v) => {
+          if (gen !== accountGeneration) return '账号已切换';
+          const tx = String(v[1] || '').trim(); if (!tx) return '内容不能为空';
+          await P2Api.addSpaceItem(targetConv, { kind: 'memory', title: String(v[0] || '').trim() || tx.slice(0, 20), payload: { text: tx } });
+          if (gen === accountGeneration && spaceState.open && spaceState.conv === targetConv) openSharedSpace('memories');
+          return '';
+        })
+      },
+      {
+        label: '添加共同网页收藏', fn: () => openForm('添加网页收藏', [{ ph: '网页标题', val: '', max: 100 }, { ph: 'https:// 网址', val: '', max: 500 }], async (v) => {
+          if (gen !== accountGeneration) return '账号已切换';
+          const safe = parseSafeHttpUrl(v[1]); if (!safe) return '请输入有效的 http/https 网址';
+          await P2Api.addSpaceItem(targetConv, { kind: 'fav', title: String(v[0] || '').trim() || safe.host, payload: { url: safe.href, title: String(v[0] || '').trim() || safe.host } });
+          if (gen === accountGeneration && spaceState.open && spaceState.conv === targetConv) openSharedSpace('memories');
+          return '';
+        })
+      },
+      {
+        label: '把当前正在听的歌加入共同歌单', fn: async () => {
+          if (gen !== accountGeneration) return;
+          const cur = window.ChatterMusic && window.ChatterMusic.now && window.ChatterMusic.now();
+          if (!cur || !cur.t) { toast('当前没有正在播放的歌曲'); return; }
+          await P2Api.addSpaceItem(targetConv, {
+            kind: 'song', title: cur.t,
+            payload: {
+              src: cur.bili ? 'bili' : (cur.local ? 'local' : 'au'),
+              t: cur.t, a: cur.rawA || cur.a || '', art: cur.art || '',
+              id: cur.id || '', bv: cur.bv || '', d: cur.d || 0,
+              mir: cur.mir || [], p: cur.p || '', local: !!cur.local
+            }
+          });
+          if (gen !== accountGeneration) return;
+          toast('已加入共同歌单');
+          if (spaceState.open && spaceState.conv === targetConv) openSharedSpace('songs');
+        }
+      },
+      { label: '取消', fn: null }
+    ]);
+  };
+
+  if ($('sp-body')) $('sp-body').addEventListener('click', async e => {
+    const gen = accountGeneration, targetConv = spaceState.conv;
+    if (!targetConv) return;
+
+    const tabBtn = e.target.closest('[data-sp-tab]');
+    if (tabBtn) { spaceState.tab = tabBtn.dataset.spTab; renderSharedSpace(); return; }
+    const fBtn = e.target.closest('[data-sp-f]');
+    if (fBtn) { spaceState.filter = fBtn.dataset.spF; renderSharedSpace(); return; }
+    const doneBtn = e.target.closest('[data-sp-toggle-done]');
+    if (doneBtn) { spaceState.showDone = !spaceState.showDone; renderSharedSpace(); return; }
+
+    const delBtn = e.target.closest('[data-sp-del]');
+    if (delBtn) {
+      try {
+        await P2Api.softDeleteSpaceItem(targetConv, delBtn.dataset.spDel);
+        if (gen !== accountGeneration) return;
+        toast('已移除');
+        if (spaceState.open && spaceState.conv === targetConv) openSharedSpace(spaceState.tab);
+      } catch (err) { if (gen === accountGeneration) toast(err.message || '移除失败'); }
+      return;
+    }
+
+    const urlBtn = e.target.closest('[data-sp-open-url]');
+    if (urlBtn) { openWS(() => { if (gen === accountGeneration && window.ChatterSearch && window.ChatterSearch._read) window.ChatterSearch._read(urlBtn.dataset.spOpenUrl, urlBtn.dataset.spOpenT || ''); }); return; }
+
+    const listenBtn = e.target.closest('[data-sp-listen]');
+    if (listenBtn) {
+      try { const d = JSON.parse(listenBtn.dataset.spListen || '{}'); closeSharedSpace(); P3Listen.startFromSong(targetConv, d); } catch (err) {}
+      return;
+    }
+    const playBtn = e.target.closest('[data-sp-play]');
+    if (playBtn) {
+      try {
+        const d = JSON.parse(playBtn.dataset.spPlay || '{}');
+        if (d.src === 'bili' && d.bv) {
+          openMusic(() => {
+            if (gen !== accountGeneration || !window.ChatterMusic) return;
+            if (window.ChatterMusic._bili) window.ChatterMusic._bili([Object.assign({ pic: d.art || '' }, d)], 0);
+            if (window.ChatterMusic.open) window.ChatterMusic.open('bili');
+          });
+        } else if (d.src === 'local' || d.local) {
+          toast('该歌曲为本机离线音频，仅可在原设备本地音乐中播放');
+        } else if (d.id) {
+          openMusic(() => {
+            if (gen !== accountGeneration || !window.ChatterMusic) return;
+            const track = Object.assign({ s: d.art || '', m: d.art || '', l: d.art || '' }, d);
+            if (window.ChatterMusic._play) {
+              window.ChatterMusic._play([track], 0);
+              if (window.ChatterMusic.open) window.ChatterMusic.open('now');
+            } else {
+              toast('当前音乐播放接口暂不可用');
+            }
+          });
+        } else {
+          toast('该歌曲缺少可播音源标识（示例条目或暂不支持的外链音源），无法直接播放');
+        }
+      } catch (err) {}
+      return;
+    }
+
+    const rsvpBtn = e.target.closest('[data-pl-rsvp]');
+    if (rsvpBtn) {
+      const pid = rsvpBtn.dataset.plId, rsvp = rsvpBtn.dataset.plRsvp, ver = Number(rsvpBtn.dataset.plV || 1);
+      if (rsvp === 'proposed') {
+        openForm('提出修改建议', [{ ph: '写下你的时间/地点建议', val: '', max: 200 }], async (v) => {
+          if (gen !== accountGeneration) return '账号已切换';
+          const tx = String(v[0] || '').trim(); if (!tx) return '请填写建议';
+          await P2Api.respondPlan(targetConv, pid, 'proposed', ver, tx);
+          if (gen === accountGeneration) {
+            toast('已提交修改建议');
+            if (spaceState.open && spaceState.conv === targetConv) openSharedSpace('plans', pid);
+          }
+          return '';
+        });
+      } else {
+        try {
+          await P2Api.respondPlan(targetConv, pid, rsvp, ver, '');
+          if (gen !== accountGeneration) return;
+          toast(rsvp === 'accepted' ? '已接受计划' : rsvp === 'pending' ? '已撤销接受' : '已标记暂不参加');
+          if (spaceState.open && spaceState.conv === targetConv) openSharedSpace('plans', pid);
+        } catch (err) { if (gen === accountGeneration) toast(err.message || '操作失败'); }
+      }
+      return;
+    }
+
+    const actBtn = e.target.closest('[data-pl-act]');
+    if (actBtn) {
+      const pid = actBtn.dataset.plId, act = actBtn.dataset.plAct;
+      const pl = (spaceState.plans || []).find(x => x.id === pid);
+      if (!pl) return;
+      try {
+        if (act === 'edit') {
+          openPlanEditor(targetConv, pl, '');
+        } else if (act === 'adopt') {
+          const propRecs = (pl.members || []).filter(m => m.rsvp === 'proposed' && m.proposal);
+          const merged = propRecs.map(x => x.proposal).join('；');
+          openPlanEditor(targetConv, pl, merged);
+        } else if (act === 'confirm') {
+          await P2Api.updatePlan(targetConv, pid, { status: 'confirmed' });
+          if (gen !== accountGeneration) return;
+          toast('计划已确认');
+          if (spaceState.open && spaceState.conv === targetConv) openSharedSpace('plans', pid);
+        } else if (act === 'cancel') {
+          await P2Api.updatePlan(targetConv, pid, { status: 'cancelled' });
+          if (gen !== accountGeneration) return;
+          toast('计划已取消');
+          if (spaceState.open && spaceState.conv === targetConv) openSharedSpace('plans', pid);
+        } else if (act === 'reopen') {
+          await P2Api.updatePlan(targetConv, pid, { status: 'open' });
+          if (gen !== accountGeneration) return;
+          toast('计划已重新开启（版本号已更新，需重新确认）');
+          if (spaceState.open && spaceState.conv === targetConv) openSharedSpace('plans', pid);
+        } else if (act === 'done') {
+          await P2Api.updatePlan(targetConv, pid, { status: 'done' });
+          if (gen !== accountGeneration) return;
+          openActs('计划已完成！要留下这次经历吗？（均由你主动选择，绝不自动公开）', [
+            {
+              label: '记入共同足迹', fn: async () => {
+                if (gen !== accountGeneration) return;
+                await P2Api.addSpaceItem(targetConv, { kind: 'footprint', title: pl.title, payload: { plan_id: pl.id, name: pl.title, note: (pl.place_json && pl.place_json.name) ? ('地点：' + pl.place_json.name) : '一次愉快的共同经历' } });
+                if (gen === accountGeneration) {
+                  toast('已记入共同足迹');
+                  if (spaceState.open && spaceState.conv === targetConv) openSharedSpace('plans');
+                }
+              }
+            },
+            {
+              label: '生成朋友圈草稿（仅预填，不自动发）', fn: () => {
+                if (gen !== accountGeneration) return;
+                closeSharedSpace();
+                const loc = (pl.place_json && pl.place_json.name) ? (' · ' + pl.place_json.name) : '';
+                openMomentCompose('完成了共同计划：' + pl.title + loc + (pl.note ? ('\n' + pl.note) : ''));
+              }
+            },
+            { label: '暂不记录', fn: () => { if (gen === accountGeneration && spaceState.open && spaceState.conv === targetConv) openSharedSpace('plans'); } }
+          ]);
+        } else if (act === 'tofoot') {
+          await P2Api.addSpaceItem(targetConv, { kind: 'footprint', title: pl.title, payload: { plan_id: pl.id, name: pl.title, note: (pl.place_json && pl.place_json.name) ? ('地点：' + pl.place_json.name) : '一次愉快的共同经历' } });
+          if (gen !== accountGeneration) return;
+          toast('已补记入共同足迹');
+          if (spaceState.open && spaceState.conv === targetConv) openSharedSpace('plans');
+        } else if (act === 'simpeer') {
+          if (!isP2Mock()) return;
+          openActs('模拟对方回应（仅本地模拟数据，不影响账号隔离）', [
+            { label: '模拟对方接受当前版本（v' + (pl.plan_version || 1) + '）', fn: async () => { if (gen !== accountGeneration) return; try { await P2Api.simulatePeerRespond(targetConv, pid, 'accepted', pl.plan_version, ''); if (gen === accountGeneration) { toast('已模拟对方接受当前版本'); if (spaceState.open && spaceState.conv === targetConv) openSharedSpace('plans', pid); } } catch (err) { if (gen === accountGeneration) toast(err.message || '模拟失败'); } } },
+            { label: '模拟对方提出修改建议', fn: () => openForm('模拟对方修改建议（仅本地演示）', [{ ph: '例如：改到周日下午 4 点', val: '改到周日下午 4 点怎么样？', max: 200 }], async (v) => { if (gen !== accountGeneration) return '账号已切换'; const tx = String(v[0] || '').trim(); if (!tx) return '请填写建议'; await P2Api.simulatePeerRespond(targetConv, pid, 'proposed', pl.plan_version, tx); if (gen === accountGeneration) { toast('已模拟对方提出修改建议'); if (spaceState.open && spaceState.conv === targetConv) openSharedSpace('plans', pid); } return ''; }) },
+            { label: '模拟对方撤销接受', fn: async () => { if (gen !== accountGeneration) return; try { await P2Api.simulatePeerRespond(targetConv, pid, 'pending', pl.plan_version, ''); if (gen === accountGeneration) { toast('已模拟对方撤销接受'); if (spaceState.open && spaceState.conv === targetConv) openSharedSpace('plans', pid); } } catch (err) { if (gen === accountGeneration) toast(err.message || '模拟失败'); } } },
+            { label: '模拟对方暂不参加', fn: async () => { if (gen !== accountGeneration) return; try { await P2Api.simulatePeerRespond(targetConv, pid, 'declined', pl.plan_version, ''); if (gen === accountGeneration) { toast('已模拟对方暂不参加'); if (spaceState.open && spaceState.conv === targetConv) openSharedSpace('plans', pid); } } catch (err) { if (gen === accountGeneration) toast(err.message || '模拟失败'); } } },
+            { label: '取消', fn: null }
+          ]);
+        } else if (act === 'poll') {
+          if (isP2Mock()) {
+            openActs('当前处于本地模拟模式\n发起地点投票会向当前真实聊天发送正式投票消息，是否转为真实操作？', [
+              { label: '转为真实投票（发到当前聊天）', fn: () => { if (gen !== accountGeneration) return; closeSharedSpace(); openPollComposer(); } },
+              { label: '仅留模拟模式（不发真实消息）', fn: () => toast('已留在本地模拟模式，未发送真实投票消息') },
+              { label: '取消', fn: null }
+            ]);
+          } else {
+            closeSharedSpace();
+            openPollComposer();
+          }
+        } else if (act === 'map') {
+          const gp = isGroupKey(targetConv), peer = p2PeerAccForConv(targetConv);
+          if (isP2Mock()) {
+            openActs('当前处于本地模拟模式\n打开地图 / 导航将进入真实导航模块（位置共享仍需你手动授权），是否转为真实操作？', [
+              { label: '转为真实地图 / 导航', fn: () => { if (gen !== accountGeneration) return; closeSharedSpace(); gp ? openNavigation(null, null, false, '', true) : openNavigation(peer); } },
+              { label: '仅留模拟模式（不启动导航）', fn: () => toast('已留在本地模拟模式，未启动真实导航或位置共享') },
+              { label: '取消', fn: null }
+            ]);
+          } else {
+            closeSharedSpace();
+            gp ? openNavigation(null, null, false, '', true) : openNavigation(peer);
+          }
+        }
+      } catch (err) { if (gen === accountGeneration) toast(err.message || '操作失败'); }
+    }
+  });
+}
+try { bindSharedSpaceUI(); } catch (e) {}
+window.ChatterSpace = { open: openSharedSpace, close: closeSharedSpace, flags: P2_FLAGS, media: P2Media, api: P2Api };
+
+
+/* ==================== Phase 3（8.3）：实时共同体验（一起听歌 + 统一轻量共同活动栏 + 共鸣标记） ==================== */
+const P3_FLAGS = { listen_together_enabled: false, live_activity_bar_enabled: false };
+function p3ListenOn() { return isP2Mock() || !!P3_FLAGS.listen_together_enabled; }
+function p3ActivityOn() { return isP2Mock() || !!P3_FLAGS.live_activity_bar_enabled || p2SpaceOn() || p3ListenOn(); }
+
+// 扩展 loadP2Flags 同步拉取阶段三开关（不破坏现有逻辑）
+const _origLoadP2Flags = loadP2Flags;
+loadP2Flags = async function () {
+  await _origLoadP2Flags();
+  if (!sb) return;
+  try {
+    const { data, error } = await sb.from('app_config').select('value').eq('key', 'phase3_flags').maybeSingle();
+    if (!error && data && data.value && typeof data.value === 'object') Object.assign(P3_FLAGS, data.value);
+  } catch (e) {}
+};
+
+// 一起听歌模块（8.3.1）：严格复用全局唯一 ChatterMusic、统一播放器事件协同、固定模拟模式生命周期、即时共鸣标记
+const P3Listen = (() => {
+  const mockKey = () => 'ch2p3mock:' + (S.uid || 'guest') + ':listen';
+  let roomGen = 0;
+  let state = {
+    open: false,
+    room: null,
+    tickT: 0,
+    ownedTrackKey: '', // 记录当前由一起听歌房间驱动播放的曲目标识，避免退出时误停无关个人音乐
+    drivingPlayer: false
+  };
+
+  function trackKeyOf(song) {
+    if (!song) return '';
+    if (song.src === 'bili' && song.bv) return 'bili:' + song.bv;
+    if (song.src === 'au' && song.id) return 'au:' + song.id;
+    return '';
+  }
+
+  function isPlayerPlayingRoomTrack(room) {
+    const r = room || state.room;
+    const t = curTrack(r);
+    const rk = trackKeyOf(t);
+    if (!rk || !state.ownedTrackKey || rk !== state.ownedTrackKey) return false;
+    const pb = window.ChatterMusic && window.ChatterMusic.getPlayback && window.ChatterMusic.getPlayback();
+    if (!pb) return false;
+    const pk = pb.src === 'bili' ? ('bili:' + (pb.bv || '')) : (pb.id ? ('au:' + pb.id) : '');
+    return pk === rk;
+  }
+
+  function pauseRoomPlayerIfOwned(room) {
+    if (isPlayerPlayingRoomTrack(room)) {
+      if (window.ChatterMusic && window.ChatterMusic.pause) window.ChatterMusic.pause();
+    }
+    state.ownedTrackKey = '';
+  }
+
+  function persistMock() {
+    const r = state.room;
+    if (r && !r.isMock) return;
+    if (!r && !isP2Mock()) return;
+    try { LS.set(mockKey(), r ? Object.assign({}, r) : null); } catch (e) {}
+  }
+
+  function isActive() { return !!(state.room && state.room.status === 'active'); }
+  function isOpen() { return !!state.open; }
+  function getRoom() { return state.room; }
+
+  function canControl(room) {
+    const r = room || state.room;
+    if (!r) return false;
+    const me = ME() || 'me';
+    return r.host === me || r.controlMode === 'collaborative';
+  }
+
+  function curTrack(room) {
+    const r = room || state.room;
+    if (!r || !Array.isArray(r.queue) || !r.queue.length) return null;
+    const i = Math.max(0, Math.min(r.idx || 0, r.queue.length - 1));
+    return r.queue[i] || null;
+  }
+
+  function estimatedPos(room) {
+    const r = room || state.room;
+    if (!r) return 0;
+    const t = curTrack(r);
+    if (!t || t.src !== 'au') return 0;
+    const pb = window.ChatterMusic && window.ChatterMusic.getPlayback && window.ChatterMusic.getPlayback();
+    if (pb && pb.id && pb.id === t.id && Number.isFinite(pb.currentTime)) return pb.currentTime;
+    const base = Number(r.anchorPos) || 0;
+    if (!r.playing || !r.anchorAt) return base;
+    const elapsed = Math.max(0, (Date.now() - r.anchorAt) / 1000);
+    const dur = Number(t.d) || 0;
+    return dur > 0 ? Math.min(dur, base + elapsed) : (base + elapsed);
+  }
+
+  function fmtSec(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(s / 60), r = s % 60;
+    return m + ':' + (r < 10 ? '0' : '') + r;
+  }
+
+  function normalizeSong(raw) {
+    if (!raw || !raw.t) return null;
+    if (raw.src === 'local' || raw.local) return { src: 'local', local: true, t: String(raw.t), a: String(raw.a || ''), id: String(raw.id || '') };
+    if (raw.src === 'bili' && raw.bv) return { src: 'bili', bv: String(raw.bv), t: String(raw.t), a: String(raw.rawA || raw.a || ''), art: String(raw.art || '') };
+    if (raw.id) return { src: 'au', id: String(raw.id), t: String(raw.t), a: String(raw.a || ''), art: String(raw.art || ''), d: Number(raw.d) || 0, mir: Array.isArray(raw.mir) ? raw.mir : [], p: String(raw.p || '') };
+    return { src: 'demo', t: String(raw.t), a: String(raw.a || ''), art: String(raw.art || '') };
+  }
+
+  function recordHistory(song) {
+    if (!state.room || !song || !song.t) return;
+    const key = (song.src || '') + ':' + (song.id || song.bv || song.t);
+    if (!state.room.history.some(x => ((x.src || '') + ':' + (x.id || x.bv || x.t)) === key)) {
+      state.room.history.push(song);
+    }
+  }
+
+  // 严格复用全局唯一 ChatterMusic：通过 seekTo(sec, id) 等待媒体 loadedmetadata 就绪后恢复进度，不依赖固定 600ms 延迟
+  function drivePlayer(song, seekSec, shouldPlay) {
+    if (!song || !state.room) return false;
+    const myRoomGen = roomGen, myAccGen = accountGeneration;
+    if (song.src === 'local' || song.local) {
+      toast('本地音乐仅可在原设备播放，系统不会上传你的私人音频');
+      return false;
+    }
+    if (song.src === 'bili' && song.bv) {
+      if (shouldPlay) {
+        state.ownedTrackKey = 'bili:' + song.bv;
+        state.room.detachedNote = '';
+        state.room.playError = '';
+        openMusic(() => {
+          if (myRoomGen !== roomGen || myAccGen !== accountGeneration || !window.ChatterMusic) return;
+          state.drivingPlayer = true;
+          try { if (window.ChatterMusic._bili) window.ChatterMusic._bili([Object.assign({ pic: song.art || '' }, song)], 0); }
+          finally { state.drivingPlayer = false; }
+        });
+      }
+      return true;
+    }
+    if (song.src === 'au' && song.id) {
+      if (shouldPlay) {
+        state.ownedTrackKey = 'au:' + song.id;
+        state.room.detachedNote = '';
+        state.room.playError = '';
+        openMusic(() => {
+          if (myRoomGen !== roomGen || myAccGen !== accountGeneration || !window.ChatterMusic) return;
+          const track = Object.assign({ s: song.art || '', m: song.art || '', l: song.art || '' }, song);
+          state.drivingPlayer = true;
+          try {
+            if (window.ChatterMusic._play) window.ChatterMusic._play([track], 0);
+            if (seekSec > 0.5 && window.ChatterMusic.seekTo) window.ChatterMusic.seekTo(seekSec, song.id);
+          } finally { state.drivingPlayer = false; }
+        });
+      } else {
+        pauseRoomPlayerIfOwned();
+      }
+      return true;
+    }
+    state.ownedTrackKey = '';
+    toast('当前条目缺少可播音源标识（示例条目），仅展示同步状态演示');
+    return false;
+  }
+
+  function startTick() {
+    clearInterval(state.tickT);
+    state.tickT = setInterval(() => {
+      if (!state.room) { clearInterval(state.tickT); state.tickT = 0; return; }
+      if (state.open) paintProgress();
+    }, 1000);
+  }
+
+  function paintProgress() {
+    const el = $('lt-prog');
+    if (!el || !state.room) return;
+    const r = state.room;
+    const t = curTrack(r);
+    if (!t) { el.textContent = '队列为空'; return; }
+    if (r.playError) { el.textContent = r.playError; return; }
+    if (r.detachedNote) { el.textContent = r.detachedNote; return; }
+    if (t.src === 'bili') { el.textContent = 'B 站音源 · 受内嵌播放限制，仅同步换集与起点（不支持精准时间戳同步）'; return; }
+    if (t.src === 'local') { el.textContent = '本地音频 · 仅本机可播放'; return; }
+    const pos = estimatedPos(r);
+    const dur = Number(t.d) || 0;
+    const prefix = r.buffering ? '正在缓冲… · ' : (r.playing ? '播放中 · ' : '已暂停 · ');
+    el.textContent = prefix + fmtSec(pos) + (dur > 0 ? (' / ' + fmtSec(dur)) : '') + (r.isMock ? '（本地模拟进度）' : '');
+  }
+
+  function createRoom(convKey, initialSong) {
+    const me = ME() || 'me';
+    const gp = isGroupKey(convKey);
+    const peerAcc = gp ? 'mock_peer_member' : (p2PeerAccForConv(convKey) || 'mock_peer');
+    const peerLabel = gp ? '群友' : (peerAcc === 'mock_peer' ? '模拟对方' : peerName(peerAcc));
+    const queue = [];
+    const norm = normalizeSong(initialSong);
+    if (norm && norm.src === 'local') {
+      toast('本地音乐仅本机可播放，不能用于跨设备一起听歌');
+      return null;
+    }
+    if (norm) queue.push(norm);
+    else {
+      const cur = window.ChatterMusic && window.ChatterMusic.now && window.ChatterMusic.now();
+      const curNorm = normalizeSong(cur);
+      if (curNorm && curNorm.src !== 'local') queue.push(curNorm);
+    }
+    roomGen++;
+    const fixedMock = !!isP2Mock();
+    state.room = {
+      id: uuid(),
+      gen: roomGen,
+      accountGen: accountGeneration,
+      isMock: fixedMock,
+      conv: convKey,
+      convTitle: gp ? grpName(convKey) : peerName(p2PeerAccForConv(convKey)),
+      host: me,
+      controlMode: 'collaborative',
+      status: 'active',
+      members: [
+        { acc: me, name: nickOf(me) || '我', state: 'joined', _sim: false },
+        { acc: peerAcc, name: peerLabel, state: 'invited', _sim: fixedMock }
+      ],
+      queue,
+      idx: 0,
+      playing: queue.length > 0,
+      buffering: false,
+      playError: '',
+      detachedNote: '',
+      anchorAt: Date.now(),
+      anchorPos: 0,
+      offline: typeof navigator !== 'undefined' && navigator.onLine === false,
+      history: [],
+      resonances: [],
+      _mock: fixedMock
+    };
+    if (queue[0]) {
+      recordHistory(queue[0]);
+      drivePlayer(queue[0], 0, true);
+    }
+    persistMock();
+    startTick();
+    P3Activity.refresh();
+    return state.room;
+  }
+
+  // 统一所有入口的房间打开与跨会话切换确认机制
+  function open(convKey, initialSong) {
+    if (!p3ListenOn()) { toast('可在「我 -> 隐私与安全」开启本地模拟体验一起听歌'); return; }
+    const targetConv = convKey || S.conv;
+    if (!targetConv || targetConv === SELF_KEY()) { toast('请先打开一个私聊或群聊再发起一起听歌'); return; }
+    const norm = initialSong ? normalizeSong(initialSong) : null;
+    if (norm && norm.src === 'local') {
+      toast('本地音乐仅本机可播放，不能用于一起听歌');
+      return;
+    }
+    if (state.room && state.room.status === 'active' && state.room.conv !== targetConv) {
+      const myRoomGen = roomGen, myAccGen = accountGeneration;
+      openActs('当前正在「' + (state.room.convTitle || '另一会话') + '」一起听歌，要切换到当前会话吗？', [
+        { label: '切换到当前会话一起听', fn: () => { if (myRoomGen !== roomGen || myAccGen !== accountGeneration) return; stopRoomInternal(true); open(targetConv, norm); } },
+        { label: '回到原听歌房间', fn: () => { if (myRoomGen !== roomGen || myAccGen !== accountGeneration) return; open(state.room.conv); } },
+        { label: '取消', fn: null }
+      ]);
+      return;
+    }
+    if (!state.room) {
+      if (isP2Mock()) {
+        const saved = LS.get(mockKey(), null);
+        if (saved && saved.conv === targetConv && saved.status === 'active' && saved.isMock !== false) {
+          roomGen++;
+          state.room = Object.assign({}, saved, { gen: roomGen, accountGen: accountGeneration, isMock: true });
+        }
+      }
+      if (!state.room) {
+        const created = createRoom(targetConv, norm);
+        if (!created) return;
+      } else if (norm) {
+        addSong(norm, true);
+      }
+    } else if (norm) {
+      addSong(norm, true);
+    }
+    state.open = true;
+    const v = $('listen-view');
+    if (v) { v.classList.add('active'); v.setAttribute('aria-hidden', 'false'); }
+    startTick();
+    render();
+    P3Activity.refresh();
+  }
+
+  function startFromSong(convKey, song) {
+    open(convKey, song);
+  }
+
+  function minimize() {
+    state.open = false;
+    const v = $('listen-view');
+    if (v) { v.classList.remove('active'); v.setAttribute('aria-hidden', 'true'); }
+    P3Activity.refresh();
+  }
+
+  function addSong(rawSong, playNow) {
+    if (!state.room) return false;
+    const norm = normalizeSong(rawSong);
+    if (!norm) { toast('未识别到有效歌曲信息'); return false; }
+    if (norm.src === 'local') { toast('本地音频仅限本机播放，不会加入共同听歌队列'); return false; }
+    state.room.queue.push(norm);
+    if (playNow || state.room.queue.length === 1) {
+      state.room.idx = state.room.queue.length - 1;
+      state.room.playing = true;
+      state.room.buffering = false;
+      state.room.playError = '';
+      state.room.detachedNote = '';
+      state.room.anchorAt = Date.now();
+      state.room.anchorPos = 0;
+      recordHistory(norm);
+      drivePlayer(norm, 0, true);
+    }
+    persistMock();
+    render();
+    P3Activity.refresh();
+    return true;
+  }
+
+  function togglePlay() {
+    if (!state.room) return;
+    if (!canControl()) { toast('当前房间为「仅房主控播」，你可以继续推荐加歌'); return; }
+    const t = curTrack();
+    if (!t) { toast('播放队列还是空的，先添加一首歌吧'); return; }
+    if (state.room.playing && !state.room.detachedNote) {
+      state.room.anchorPos = estimatedPos();
+      state.room.playing = false;
+      state.room.buffering = false;
+      state.room.anchorAt = Date.now();
+      pauseRoomPlayerIfOwned();
+    } else {
+      state.room.playing = true;
+      state.room.playError = '';
+      state.room.detachedNote = '';
+      state.room.anchorAt = Date.now();
+      drivePlayer(t, state.room.anchorPos, true);
+    }
+    persistMock();
+    render();
+    P3Activity.refresh();
+  }
+
+  function skip(delta) {
+    if (!state.room || !state.room.queue.length) return;
+    if (!canControl()) { toast('当前房间为「仅房主控播」'); return; }
+    const len = state.room.queue.length;
+    state.room.idx = ((state.room.idx || 0) + delta + len) % len;
+    state.room.playing = true;
+    state.room.buffering = false;
+    state.room.playError = '';
+    state.room.detachedNote = '';
+    state.room.anchorAt = Date.now();
+    state.room.anchorPos = 0;
+    const t = curTrack();
+    recordHistory(t);
+    drivePlayer(t, 0, true);
+    persistMock();
+    render();
+    P3Activity.refresh();
+  }
+
+  // 严格协调队列移除与当前播放曲目：移除前面条目修正 idx 不漂移；移除当前条目同步切换或停止真实播放器
+  function removeQueueAt(i) {
+    if (!state.room || i < 0 || i >= state.room.queue.length) return;
+    if (!canControl()) { toast('当前房间为「仅房主控播」'); return; }
+    const r = state.room;
+    const wasCurrent = i === r.idx;
+    const wasPlaying = r.playing;
+    const wasOwned = isPlayerPlayingRoomTrack(r);
+    r.queue.splice(i, 1);
+    if (!r.queue.length) {
+      r.idx = 0;
+      r.playing = false;
+      r.buffering = false;
+      r.anchorPos = 0;
+      if (wasOwned && window.ChatterMusic && window.ChatterMusic.pause) window.ChatterMusic.pause();
+      state.ownedTrackKey = '';
+    } else if (i < r.idx) {
+      r.idx = Math.max(0, r.idx - 1);
+    } else if (wasCurrent) {
+      r.idx = Math.min(i, r.queue.length - 1);
+      r.anchorAt = Date.now();
+      r.anchorPos = 0;
+      r.playError = '';
+      r.detachedNote = '';
+      const nextTrack = curTrack(r);
+      if (wasPlaying && nextTrack) {
+        recordHistory(nextTrack);
+        drivePlayer(nextTrack, 0, true);
+      } else {
+        pauseRoomPlayerIfOwned(r);
+      }
+    }
+    persistMock();
+    render();
+    P3Activity.refresh();
+  }
+
+  // 升级共鸣标记：点击立即记录歌曲与真实时间戳（不先弹输入框打断），B 站诚实降级不虚构时间戳
+  function addResonance(note) {
+    if (!state.room) return null;
+    const t = curTrack();
+    if (!t) { toast('当前没有正在听的歌曲'); return null; }
+    const hasExactTime = t.src === 'au';
+    const sec = hasExactTime ? Math.floor(estimatedPos()) : null;
+    const rec = {
+      id: uuid(),
+      song: t.t,
+      src: t.src || 'demo',
+      trackId: t.id || '',
+      bv: t.bv || '',
+      sec,
+      note: String(note || '').trim().slice(0, 120),
+      by: nickOf(ME()) || '我',
+      at: new Date().toISOString()
+    };
+    state.room.resonances.push(rec);
+    persistMock();
+    toast(hasExactTime ? ('已记下这一刻共鸣 · ' + t.t + '（' + fmtSec(sec) + '）') : ('已记下此刻共鸣 · ' + t.t + '（B 站/示例音源不记录精准秒数）'));
+    render();
+    return rec;
+  }
+
+  function updateResonanceNote(resoId, note) {
+    if (!state.room) return false;
+    const rec = (state.room.resonances || []).find(x => x.id === resoId);
+    if (!rec) return false;
+    rec.note = String(note || '').trim().slice(0, 120);
+    persistMock();
+    render();
+    return true;
+  }
+
+  function jumpToResonance(resoId) {
+    if (!state.room) return false;
+    const rec = (state.room.resonances || []).find(x => x.id === resoId);
+    if (!rec) return false;
+    if (rec.src !== 'au' || rec.sec == null || !rec.trackId) {
+      toast('该音源不支持精准时间戳跳转（B 站或示例条目）');
+      return false;
+    }
+    if (!canControl()) { toast('当前房间为「仅房主控播」，暂不可跳转共同进度'); return false; }
+    const r = state.room;
+    const cur = curTrack(r);
+    if (cur && cur.id === rec.trackId) {
+      r.anchorPos = rec.sec;
+      r.anchorAt = Date.now();
+      r.playing = true;
+      r.detachedNote = '';
+      if (isPlayerPlayingRoomTrack(r) && window.ChatterMusic && window.ChatterMusic.seekTo) {
+        window.ChatterMusic.seekTo(rec.sec, rec.trackId);
+      } else {
+        drivePlayer(cur, rec.sec, true);
+      }
+      persistMock();
+      toast('已回到共鸣时刻 ' + fmtSec(rec.sec));
+      render();
+      return true;
+    }
+    const qi = r.queue.findIndex(x => x.id === rec.trackId);
+    if (qi >= 0) {
+      r.idx = qi;
+      r.anchorPos = rec.sec;
+      r.anchorAt = Date.now();
+      r.playing = true;
+      r.detachedNote = '';
+      drivePlayer(r.queue[qi], rec.sec, true);
+      persistMock();
+      toast('已切回《' + rec.song + '》并定位到 ' + fmtSec(rec.sec));
+      render();
+      return true;
+    }
+    toast('该歌曲已不在当前播放队列中');
+    return false;
+  }
+
+  function toggleControlMode() {
+    if (!state.room) return;
+    if (state.room.host !== (ME() || 'me')) { toast('仅房主可切换控播权限'); return; }
+    state.room.controlMode = state.room.controlMode === 'collaborative' ? 'host_only' : 'collaborative';
+    persistMock();
+    toast(state.room.controlMode === 'collaborative' ? '已切换为「共同控播」' : '已切换为「仅房主控播」');
+    render();
+  }
+
+  function simulatePeerAction(kind) {
+    if (!state.room || !state.room.isMock || !isP2Mock()) return;
+    const r = state.room;
+    const peer = r.members.find(m => m.acc !== (ME() || 'me'));
+    if (kind === 'accept' && peer) { peer.state = 'joined'; toast('模拟对方已接受邀请并加入房间'); }
+    else if (kind === 'decline' && peer) { peer.state = 'declined'; toast('模拟对方暂不加入'); }
+    else if (kind === 'leave' && peer) { peer.state = 'left'; toast('模拟对方已退出房间'); }
+    else if (kind === 'rejoin' && peer) { peer.state = 'joined'; toast('模拟对方已重新加入并校准进度'); }
+    else if (kind === 'add') {
+      r.queue.push({ src: 'demo', t: '夜空中最亮的星（对方模拟点歌）', a: '模拟加歌示例（无真实播源）' });
+      toast('模拟对方往队列里加了一首歌');
+    } else if (kind === 'offline') {
+      r.offline = !r.offline;
+      toast(r.offline ? '已模拟网络断开（点「重新连接」可校准恢复）' : '已模拟网络恢复并重新校准');
+    }
+    persistMock();
+    render();
+    P3Activity.refresh();
+  }
+
+  function stopRoomInternal(silent) {
+    roomGen++;
+    clearInterval(state.tickT); state.tickT = 0;
+    const prevRoom = state.room;
+    if (prevRoom && prevRoom.playing) pauseRoomPlayerIfOwned(prevRoom);
+    else state.ownedTrackKey = '';
+    state.room = null;
+    state.open = false;
+    const v = $('listen-view');
+    if (v) { v.classList.remove('active'); v.setAttribute('aria-hidden', 'true'); }
+    if (prevRoom && prevRoom.isMock) {
+      try { LS.set(mockKey(), null); } catch (e) {}
+    }
+    P3Activity.refresh();
+    if (!silent) toast('已退出一起听歌');
+  }
+
+  // 关闭本地模拟开关时明确结束正在进行的模拟房间，防止模拟数据继续运行或串入正式通道
+  function onMockDisabled() {
+    if (state.room && state.room.isMock) {
+      stopRoomInternal(true);
+      toast('已关闭本地模拟，正在进行的模拟听歌房间已同步结束');
+    }
+  }
+
+  function requestLeave() {
+    if (!state.room) return;
+    const r = state.room;
+    const me = ME() || 'me';
+    const others = (r.members || []).filter(m => m.acc !== me && m.state === 'joined');
+    const roomSnap = {
+      isMock: !!r.isMock,
+      conv: r.conv,
+      hist: (r.history || []).slice(),
+      resos: (r.resonances || []).slice()
+    };
+    const myRoomGen = roomGen, myAccGen = accountGeneration;
+
+    const assertWriteModeSafe = () => {
+      if (myAccGen !== accountGeneration) return false;
+      if (roomSnap.isMock && !isP2Mock()) {
+        toast('模拟模式已关闭，模拟房间的记录不会写入正式共同空间');
+        return false;
+      }
+      return true;
+    };
+
+    const finishWithRecap = () => {
+      if (myAccGen !== accountGeneration || myRoomGen !== roomGen) return;
+      stopRoomInternal(true);
+      if (!roomSnap.hist.length && !roomSnap.resos.length) { toast('已结束一起听歌'); return; }
+      const acts = [];
+      if (roomSnap.hist.length && p2SpaceOn() && (!roomSnap.isMock || isP2Mock())) {
+        acts.push({
+          label: '把本次听过的 ' + roomSnap.hist.length + ' 首歌加入共同歌单', fn: async () => {
+            if (!assertWriteModeSafe()) return;
+            for (const s of roomSnap.hist) {
+              try { await P2Api.addSpaceItem(roomSnap.conv, { kind: 'song', title: s.t, payload: s }); } catch (e) {}
+            }
+            if (myAccGen === accountGeneration) toast('已将听过的歌曲加入共同歌单');
+          }
+        });
+      }
+      if (roomSnap.resos.length && p2SpaceOn() && (!roomSnap.isMock || isP2Mock())) {
+        acts.push({
+          label: '把 ' + roomSnap.resos.length + ' 条共鸣瞬间存为共同回忆', fn: async () => {
+            if (!assertWriteModeSafe()) return;
+            const text = roomSnap.resos.map(x => '「' + x.song + '」' + (x.sec != null ? (' ' + fmtSec(x.sec)) : '') + (x.note ? ('：' + x.note) : '（心有灵犀的一刻）')).join('\n');
+            await P2Api.addSpaceItem(roomSnap.conv, { kind: 'memory', title: '一起听歌的共鸣瞬间', payload: { text } });
+            if (myAccGen === accountGeneration) toast('已存入共同空间的聊天回忆');
+          }
+        });
+      }
+      acts.push({
+        label: '生成朋友圈草稿（仅预填，不自动发）', fn: () => {
+          if (myAccGen !== accountGeneration) return;
+          const names = roomSnap.hist.slice(0, 4).map(x => '《' + x.t + '》').join('、');
+          const draft = '刚刚一起听歌' + (names ? ('：' + names) : '') + (roomSnap.resos.length ? ('\n记下了 ' + roomSnap.resos.length + ' 个动人瞬间。') : '');
+          openMomentCompose(draft);
+        }
+      });
+      acts.push({ label: '直接结束', fn: () => toast('已结束一起听歌') });
+      openActs('一起听歌已结束，要留存这次记录吗？（全部由你主动决定）', acts);
+    };
+
+    if (r.host === me && others.length) {
+      openActs('你是当前房主，要如何退出？', [
+        {
+          label: '移交房主给 ' + others[0].name + ' 并退出', fn: () => {
+            if (myAccGen !== accountGeneration || myRoomGen !== roomGen || !state.room) return;
+            state.room.host = others[0].acc;
+            const m = state.room.members.find(x => x.acc === me);
+            if (m) m.state = 'left';
+            finishWithRecap();
+          }
+        },
+        { label: '直接结束整个听歌房间', danger: true, fn: finishWithRecap },
+        { label: '继续一起听', fn: null }
+      ]);
+    } else {
+      finishWithRecap();
+    }
+  }
+
+  // 处理来自全局唯一 ChatterMusic 的真实播放状态事件（结束、失败、缓冲、系统暂停、打断、个人切歌）
+  function handleMusicEv(detail) {
+    if (!detail || !state.room || state.room.status !== 'active') return;
+    const r = state.room;
+    const t = curTrack(r);
+    const rk = trackKeyOf(t);
+    const ek = detail.src === 'bili' ? ('bili:' + (detail.bv || '')) : (detail.id ? ('au:' + detail.id) : '');
+
+    if (detail.type === 'trackchange') {
+      if (!state.drivingPlayer && rk && ek && ek !== rk) {
+        state.ownedTrackKey = '';
+        r.playing = false;
+        r.buffering = false;
+        r.detachedNote = '播放器已切到个人音乐，点「播放」可回到共同房间';
+        persistMock();
+        if (state.open) render();
+        P3Activity.refresh();
+      }
+      return;
+    }
+
+    if (!rk || !ek || rk !== ek) return;
+    if (detail.type === 'waiting') {
+      r.buffering = true;
+      if (state.open) paintProgress();
+    } else if (detail.type === 'play' || detail.type === 'playing') {
+      r.buffering = false;
+      r.playError = '';
+      r.detachedNote = '';
+      r.playing = true;
+      r.anchorAt = Date.now();
+      if (Number.isFinite(detail.currentTime)) r.anchorPos = detail.currentTime;
+      if (state.open) render();
+      P3Activity.refresh();
+    } else if (detail.type === 'pause') {
+      r.buffering = false;
+      r.playing = false;
+      r.anchorAt = Date.now();
+      if (Number.isFinite(detail.currentTime)) r.anchorPos = detail.currentTime;
+      persistMock();
+      if (state.open) render();
+      P3Activity.refresh();
+    } else if (detail.type === 'error') {
+      r.buffering = false;
+      r.playing = false;
+      r.playError = '当前歌曲播放失败，可尝试切下一首';
+      persistMock();
+      if (state.open) render();
+      P3Activity.refresh();
+    } else if (detail.type === 'ended') {
+      r.buffering = false;
+      if (canControl(r) && r.queue.length > 1) {
+        skip(1);
+      } else {
+        r.playing = false;
+        r.anchorPos = 0;
+        r.anchorAt = Date.now();
+        persistMock();
+        if (state.open) render();
+        P3Activity.refresh();
+      }
+    }
+  }
+
+  function teardown() {
+    stopRoomInternal(true);
+  }
+
+  function render() {
+    const bd = $('lt-body');
+    if (!bd || !state.open || !state.room) return;
+    const r = state.room;
+    const t = curTrack(r);
+    const me = ME() || 'me';
+    const isHost = r.host === me;
+    const memMap = { joined: '在线共听', invited: '已邀请', declined: '暂未加入', left: '已退出' };
+    const memHtml = (r.members || []).map(m => '<span class="lt-mem' + (m.state === 'joined' ? ' on' : '') + '">' + esc(m.name) + (m.acc === r.host ? '（房主）' : '') + ' · ' + esc(memMap[m.state] || m.state) + '</span>').join('');
+    const srcNote = !t ? '添加歌曲开始一起听' : t.src === 'bili' ? 'B 站音源 · 受内嵌 iframe 限制，仅同步选集与起点，不虚构精准时间戳同步' : t.src === 'au' ? ('在线音源' + (r.isMock ? ' · 本地模拟房间（非跨设备真实同步）' : ' · 实时状态与进度同步')) : '示例条目 · 无真实播源，仅演示队列与状态流转';
+
+    let html = '';
+    if (r.isMock) html += '<div class="sp-mock-bar on" style="border-radius:12px"><span>本地模拟一起听歌 · 模式已锁定，不向真实好友发消息，不写入正式库</span></div>';
+    if (r.offline) html += '<div class="sp-trip-note" style="color:var(--danger)">当前网络已断开 · <button type="button" style="color:var(--accent);font-weight:700" data-lt-act="reconnect">重新连接并校准</button></div>';
+
+    html += '<div class="sp-card lt-hero">'
+      + '<div class="sp-card-top"><div><div class="sp-card-title" style="font-size:16px">' + esc(t ? t.t : '还没有播放歌曲') + '</div><div class="sp-card-sub">' + esc(t ? (t.a || '') : '点下方「加歌」或从聊天音乐卡片发起') + '</div></div><span class="sp-card-tag pri">' + esc(r.controlMode === 'collaborative' ? '共同控播' : '仅房主控播') + '</span></div>'
+      + '<div class="sp-card-sub" id="lt-prog"></div>'
+      + '<div class="sp-trip-note">' + esc(srcNote) + '</div>'
+      + '<div class="lt-mems">' + memHtml + '</div>'
+      + '<div class="sp-card-acts">'
+      + '<button type="button" class="pri" data-lt-act="toggle">' + (r.playing && !r.detachedNote ? '暂停' : '播放') + '</button>'
+      + '<button type="button" data-lt-act="next">切下一首</button>'
+      + '<button type="button" class="warm" data-lt-act="resonance">记下这一刻共鸣</button>'
+      + '<button type="button" data-lt-act="add">加歌</button>'
+      + (isHost ? '<button type="button" data-lt-act="mode">切换控播权</button>' : '')
+      + (r.isMock ? '<button type="button" class="sim" data-lt-act="simpeer">模拟对方回应</button>' : '')
+      + '</div></div>';
+
+    if (r.resonances && r.resonances.length) {
+      html += '<div class="sp-sec-h">本次共鸣瞬间（' + r.resonances.length + ' · 点击可补短评或回到对应位置）</div><div class="sp-list">'
+        + r.resonances.slice(-8).reverse().map(x => {
+          const canJump = x.src === 'au' && x.sec != null && x.trackId;
+          return '<div class="sp-card lt-reso-card"><div class="sp-card-top"><div class="sp-card-title">' + esc(x.song) + (x.sec != null ? (' · ' + fmtSec(x.sec)) : ' · 时刻标记') + '</div><span class="sp-card-tag warm">' + (canJump ? '共鸣 · 可回跳' : '共鸣标记') + '</span></div>'
+            + '<div class="sp-card-sub">' + esc(x.note ? (x.by + '：' + x.note) : (x.by + ' 记下了这一刻（可随时补充短评）')) + '</div>'
+            + '<div class="sp-card-acts">'
+            + (canJump ? '<button type="button" class="pri" data-lt-reso-jump="' + esc(x.id) + '">回到 ' + fmtSec(x.sec) + '</button>' : '')
+            + '<button type="button" data-lt-reso-note="' + esc(x.id) + '">' + (x.note ? '改短评' : '补一句短评') + '</button>'
+            + '</div></div>';
+        }).join('')
+        + '</div>';
+    }
+
+    html += '<div class="sp-sec-h">共同播放队列（' + r.queue.length + '）</div>';
+    if (!r.queue.length) {
+      html += '<div class="sp-empty">队列还是空的。<br>可加入当前正在听的歌，或从共同歌单、聊天音乐卡片一键加入。</div>';
+    } else {
+      html += '<div class="sp-list">' + r.queue.map((q, i) => '<div class="sp-card"' + (i === r.idx ? ' style="border-color:var(--accent)"' : '') + '><div class="sp-card-top"><div><div class="sp-card-title">' + esc(q.t) + '</div><div class="sp-card-sub">' + esc((q.a ? q.a + ' · ' : '') + p2SongSrcLabel(q)) + '</div></div><span class="sp-card-tag ' + (i === r.idx ? 'ok' : '') + '">' + (i === r.idx ? '当前' : ('#' + (i + 1))) + '</span></div><div class="sp-card-acts"><button type="button" data-lt-pick="' + i + '">播这首</button>' + (p2SpaceOn() && (!r.isMock || isP2Mock()) ? '<button type="button" data-lt-save="' + i + '">加入共同歌单</button>' : '') + (canControl() ? '<button type="button" class="danger" data-lt-rm="' + i + '">移出</button>' : '') + '</div></div>').join('') + '</div>';
+    }
+
+    bd.innerHTML = html;
+    paintProgress();
+  }
+
+  function bindUI() {
+    if ($('lt-min')) $('lt-min').onclick = minimize;
+    if ($('lt-leave')) $('lt-leave').onclick = requestLeave;
+    const lv = $('listen-view');
+    if (lv) {
+      let sw = null;
+      lv.addEventListener('touchstart', e => { const t = e.touches && e.touches[0]; sw = state.open && e.touches.length === 1 && t && t.clientX <= 18 ? { x: t.clientX, y: t.clientY } : null; }, { passive: true });
+      lv.addEventListener('touchend', e => { const t = e.changedTouches && e.changedTouches[0]; if (sw && t && t.clientX - sw.x >= 64 && Math.abs(t.clientY - sw.y) < 40) minimize(); sw = null; }, { passive: true });
+    }
+    if ($('lt-body')) $('lt-body').addEventListener('click', async e => {
+      const gen = accountGeneration, myRoomGen = roomGen;
+      const jumpBtn = e.target.closest('[data-lt-reso-jump]');
+      if (jumpBtn) { jumpToResonance(jumpBtn.dataset.ltResoJump); return; }
+      const noteBtn = e.target.closest('[data-lt-reso-note]');
+      if (noteBtn && state.room) {
+        const rid = noteBtn.dataset.ltResoNote;
+        const curRec = (state.room.resonances || []).find(x => x.id === rid);
+        if (!curRec) return;
+        openForm('补充共鸣短评', [{ ph: '写一句当时的感受', val: curRec.note || '', max: 120 }], v => {
+          if (gen !== accountGeneration || myRoomGen !== roomGen) return '房间已变化';
+          updateResonanceNote(rid, v[0]);
+          toast('已更新短评');
+          return '';
+        });
+        return;
+      }
+      const pick = e.target.closest('[data-lt-pick]');
+      if (pick && state.room) {
+        if (!canControl()) { toast('当前房间为「仅房主控播」'); return; }
+        state.room.idx = +pick.dataset.ltPick;
+        state.room.playing = true; state.room.buffering = false; state.room.playError = ''; state.room.detachedNote = '';
+        state.room.anchorAt = Date.now(); state.room.anchorPos = 0;
+        const t = curTrack(); recordHistory(t); drivePlayer(t, 0, true); persistMock(); render(); P3Activity.refresh(); return;
+      }
+      const rm = e.target.closest('[data-lt-rm]');
+      if (rm) { removeQueueAt(+rm.dataset.ltRm); return; }
+      const sv = e.target.closest('[data-lt-save]');
+      if (sv && state.room) {
+        if (state.room.isMock && !isP2Mock()) { toast('模拟模式已关闭，模拟房间曲目不会写入正式歌单'); return; }
+        const s = state.room.queue[+sv.dataset.ltSave];
+        if (!s) return;
+        try { await P2Api.addSpaceItem(state.room.conv, { kind: 'song', title: s.t, payload: s }); if (gen === accountGeneration) toast('已加入共同歌单'); }
+        catch (err) { if (gen === accountGeneration) toast(err.message || '加入失败'); }
+        return;
+      }
+      const act = e.target.closest('[data-lt-act]');
+      if (!act) return;
+      const k = act.dataset.ltAct;
+      if (k === 'toggle') togglePlay();
+      else if (k === 'next') skip(1);
+      else if (k === 'mode') toggleControlMode();
+      else if (k === 'reconnect' && state.room) { state.room.offline = false; persistMock(); toast('已重新连接并校准播放状态'); render(); }
+      else if (k === 'resonance') {
+        // 立即记录当前歌曲与时间戳，不先弹输入框打断听歌
+        addResonance('');
+      } else if (k === 'add') {
+        const addActs = [
+          {
+            label: '加入当前正在播放的歌', fn: () => {
+              if (gen !== accountGeneration || myRoomGen !== roomGen) return;
+              const cur = window.ChatterMusic && window.ChatterMusic.now && window.ChatterMusic.now();
+              if (!cur || !cur.t) { toast('当前没有正在播放的歌曲'); return; }
+              addSong(cur, false);
+            }
+          },
+          { label: '去音乐模块选一首歌', fn: () => { minimize(); openMusic(); } }
+        ];
+        if (state.room && state.room.isMock) {
+          addActs.push({ label: '添加模拟演示歌曲（仅本地测试）', fn: () => { if (gen === accountGeneration && myRoomGen === roomGen) addSong({ src: 'demo', t: '晴天（模拟队列曲目）', a: '本地模拟演示' }, false); } });
+        }
+        addActs.push({ label: '取消', fn: null });
+        openActs('添加歌曲到一起听歌队列', addActs);
+      } else if (k === 'simpeer') {
+        openActs('模拟对方回应（仅本地模拟房间）', [
+          { label: '模拟对方接受并加入', fn: () => simulatePeerAction('accept') },
+          { label: '模拟对方往队列加歌', fn: () => simulatePeerAction('add') },
+          { label: '模拟对方拒绝邀请', fn: () => simulatePeerAction('decline') },
+          { label: '模拟对方退出后重新加入', fn: () => simulatePeerAction('rejoin') },
+          { label: '切换模拟断网 / 恢复', fn: () => simulatePeerAction('offline') },
+          { label: '取消', fn: null }
+        ]);
+      }
+    });
+    window.addEventListener('chatter-music-ev', e => handleMusicEv(e && e.detail));
+    window.addEventListener('offline', () => { if (state.room) { state.room.offline = true; if (state.open) render(); } });
+    window.addEventListener('online', () => { if (state.room) { state.room.offline = false; if (state.open) render(); } });
+  }
+
+  return { open, startFromSong, minimize, isActive, isOpen, getRoom, canControl, curTrack, addSong, togglePlay, skip, removeQueueAt, addResonance, updateResonanceNote, jumpToResonance, toggleControlMode, simulatePeerAction, requestLeave, teardown, onMockDisabled, handleMusicEv, bindUI, normalizeSong, estimatedPos };
+})();
+
+// 统一轻量共同活动栏：无活动时完全隐藏（0 空间占用），有活动时自然浮现并可进入详情/最小化/退出
+const P3Activity = (() => {
+  function hide() {
+    const bar = $('chat-act-bar');
+    if (bar) { bar.classList.remove('on'); bar.innerHTML = ''; }
+  }
+
+  function collect() {
+    if (!S.conv || !p3ActivityOn()) return [];
+    const list = [];
+    // 1. 正在一起听歌（即使切到其他聊天也保留提示，不中断播放）
+    const lr = P3Listen.getRoom();
+    if (lr && lr.status === 'active') {
+      const t = P3Listen.curTrack(lr);
+      const same = lr.conv === S.conv;
+      list.push({
+        type: 'listen',
+        badge: '一起听歌',
+        text: (t ? t.t : '等待点歌') + (same ? '' : (' · ' + (lr.convTitle || '另一会话'))),
+        primaryLabel: '展开',
+        secondaryLabel: lr.playing ? '暂停' : '播放',
+        onPrimary: () => P3Listen.open(lr.conv),
+        onSecondary: () => P3Listen.togglePlay(),
+        onExit: () => P3Listen.requestLeave()
+      });
+    }
+    // 2. 正在共同导航
+    if (typeof navPanel !== 'undefined' && navPanel && !navPanel.closing) {
+      list.push({
+        type: 'nav',
+        badge: '共同导航',
+        text: '实时出行导航进行中',
+        primaryLabel: '返回导航',
+        onPrimary: () => { if (navPanel && navPanel.dialog) navPanel.dialog.style.display = ''; },
+        onExit: () => closeNavigation(false)
+      });
+    }
+    // 3. 即将开始 / 待确认的共同计划（仅读取当前会话缓存，不额外发网络请求）
+    if (p2PlansOn()) {
+      let cachedPlans = (spaceState.conv === S.conv && spaceState.plans) ? spaceState.plans : [];
+      if (!cachedPlans.length && isP2Mock()) {
+        try { cachedPlans = (LS.get('ch2p2mock:' + (S.uid || 'guest') + ':plans', {})[S.conv]) || []; } catch (e) {}
+      }
+      const up = cachedPlans.find(p => p.status === 'confirmed' || p.status === 'open');
+      if (up) {
+        list.push({
+          type: 'plan',
+          badge: up.status === 'confirmed' ? '即将开始' : '共同计划',
+          text: up.title + (up.plan_at ? (' · ' + up.plan_at) : ''),
+          primaryLabel: '查看',
+          onPrimary: () => openSharedSpace('plans', up.id)
+        });
+      }
+    }
+    // 4. 当前聊天进行中的投票
+    const recentPoll = (S.msgs || []).slice().reverse().find(m => m && !isHidden(m) && m.type === 'text' && parsePollMsg(m.body));
+    if (recentPoll) {
+      const pd = parsePollMsg(recentPoll.body);
+      if (pd) {
+        list.push({
+          type: 'poll',
+          badge: '进行中投票',
+          text: pd.q,
+          primaryLabel: '定位',
+          onPrimary: () => jumpTo(recentPoll.id)
+        });
+      }
+    }
+    return list;
+  }
+
+  let currentList = [];
+  function refresh() {
+    const bar = $('chat-act-bar');
+    if (!bar) return;
+    currentList = collect();
+    if (!currentList.length) { hide(); return; }
+    const top = currentList[0];
+    bar.innerHTML = '<span class="act-badge">' + esc(top.badge) + '</span>'
+      + '<span class="act-tx" data-act-pri="0">' + esc(top.text) + '</span>'
+      + (top.secondaryLabel ? '<button type="button" class="act-btn" data-act-sec="0">' + esc(top.secondaryLabel) + '</button>' : '')
+      + '<button type="button" class="act-btn pri" data-act-pri="0">' + esc(top.primaryLabel) + '</button>'
+      + (currentList.length > 1 ? '<button type="button" class="act-btn" data-act-more="1">+' + (currentList.length - 1) + '</button>' : '')
+      + (top.onExit ? '<button type="button" class="act-x" data-act-exit="0" aria-label="退出活动">×</button>' : '');
+    bar.classList.add('on');
+  }
+
+  function bindUI() {
+    const bar = $('chat-act-bar');
+    if (!bar) return;
+    bar.addEventListener('click', e => {
+      if (e.target.closest('[data-act-more]')) {
+        openActs('当前共同活动（' + currentList.length + '）', currentList.map(a => ({ label: a.badge + ' · ' + a.text, fn: a.onPrimary })).concat([{ label: '关闭', fn: null }]));
+        return;
+      }
+      if (e.target.closest('[data-act-exit]')) { if (currentList[0] && currentList[0].onExit) currentList[0].onExit(); return; }
+      if (e.target.closest('[data-act-sec]')) { if (currentList[0] && currentList[0].onSecondary) currentList[0].onSecondary(); return; }
+      if (e.target.closest('[data-act-pri]')) { if (currentList[0] && currentList[0].onPrimary) currentList[0].onPrimary(); return; }
+    });
+  }
+
+  return { collect, refresh, hide, bindUI };
+})();
+
+try { P3Listen.bindUI(); P3Activity.bindUI(); } catch (e) {}
+window.ChatterListen = P3Listen;
+window.ChatterActivity = P3Activity;
+
+boot();
+})();

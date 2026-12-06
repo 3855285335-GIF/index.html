@@ -3,7 +3,7 @@
    2) 加速打开：带版本号的程序文件（app.js?v=…）和依赖库存在手机里，第二次打开不用再下载；
       页面本身先联网取，2.5 秒取不到才用手机里存的（所以新版本照样第一次打开就生效，网不好时也能秒开）；
    3) 聊天和朋友圈的图片存在手机里（最多 300 张），看过的图再打开不用重新下载。 */
-const SW_BUILD = '8.0';
+const SW_BUILD = '8.6';
 const SHELL = 'chatter-shell-v1', IMG_MAX = 300;
 const IMG_PREFIX = 'https://uaoiqbxptnbrvkzjwguc.supabase.co/storage/v1/object/public/chat-media/';
 
@@ -34,6 +34,8 @@ self.addEventListener('fetch', e => {
     e.respondWith(launchManifest(req));
     return;
   }
+  // 私有媒体签名链接严禁写入任何公共 Service Worker 缓存
+  if (url.indexOf('/storage/v1/object/sign/') >= 0 || url.indexOf('/chat-media-private/') >= 0 || (url.indexOf('/storage/v1/') >= 0 && url.indexOf('token=') >= 0)) return;
   if (url.indexOf(IMG_PREFIX) === 0) {   // 图片（不碰视频/语音：它们要分段加载）
     if (req.destination === 'image' && !req.headers.get('range')) e.respondWith(imgFirst(req, e.clientId, e.clientId ? performance.timeOrigin + e.timeStamp : 0, e));
     return;
@@ -124,7 +126,7 @@ async function launchManifest(req) {
     const theme = await pref.text();
     if (theme !== 'light' && theme !== 'dark') return response;
     const manifest = await response.clone().json();
-    manifest.background_color = theme === 'dark' ? '#12101c' : '#f6f3ee';
+    manifest.background_color = theme === 'dark' ? '#13121a' : '#f7f4ef';
     manifest.theme_color = manifest.background_color;
     return new Response(JSON.stringify(manifest), {
       headers: { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'no-store' }
@@ -226,7 +228,7 @@ function requiredAssetsForHtml(html, baseHref) {
 }
 function navMismatchResponse(reqV, gotV) {
   const html = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>导航版本已更新</title>' +
-    '<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#12101c;color:#f5f3ff;font:15px/1.6 -apple-system,BlinkMacSystemFont,sans-serif;padding:24px;box-sizing:border-box;text-align:center}.box{max-width:320px}.btn{margin-top:16px;padding:10px 20px;border:0;border-radius:12px;background:#6c4df0;color:#fff;font-size:15px;font-weight:600;cursor:pointer}</style></head>' +
+    '<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#13121a;color:#f2effa;font:15px/1.6 -apple-system,BlinkMacSystemFont,sans-serif;padding:24px;box-sizing:border-box;text-align:center}.box{max-width:320px}.btn{margin-top:16px;padding:10px 20px;border:0;border-radius:12px;background:#5c53cc;color:#fff;font-size:15px;font-weight:600;cursor:pointer}</style></head>' +
     '<body><div class="box"><p>检测到应用已发布新版本，当前旧版导航资源已更新。</p><button class="btn" type="button" onclick="try{window.top.location.reload()}catch(e){location.reload()}">刷新更新到最新版本</button></div></body></html>';
   return new Response(html, { status: 409, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
 }

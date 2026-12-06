@@ -1,10 +1,10 @@
 /* 导航：全屏地图 + 顶部搜索 + 底部卡片。颜色从 Chatter 的主题来（navigation.js 里用 bridge.theme 覆盖这几个变量） */
 :root {
   color-scheme: light;
-  --paper: #f6f3ee; --surface: #fffdfa; --ink: #1d1b2e; --muted: #6e6a80; --line: rgba(29,27,46,.1); --accent: #6c5ce7; --accent-soft: rgba(108,92,231,.12);
+  --paper: #f7f4ef; --surface: #ffffff; --ink: #1d1b28; --muted: #5d586e; --line: rgba(29,27,40,.09); --accent: #5248c2; --btn-pri-bg: #5248c2; --btn-pri-ink: #ffffff; --accent-soft: rgba(82,72,194,.11);
   --shadow: 0 6px 24px rgba(0,0,0,.14); --route: #1a73e8; --route-edge: #0b4fae; --me: #1a73e8; --peer: #e8710a;
 }
-:root[data-dark] { color-scheme: dark; --paper: #12101c; --surface: #1c1a2b; --ink: #f1eefb; --muted: #9c97b3; --line: rgba(255,255,255,.12); --accent: #8b7cf6; --accent-soft: rgba(139,124,246,.18); --shadow: 0 6px 24px rgba(0,0,0,.5); --route: #5b9cff; --route-edge: #2c66c7; }   /* 深色：和 Chatter 的深色一样（在 Chatter 里打开时用 Chatter 传来的颜色） */
+:root[data-dark] { color-scheme: dark; --paper: #13121a; --surface: #1c1a26; --ink: #f2effa; --muted: #a8a3bd; --line: rgba(255,255,255,.1); --accent: #9b94ff; --btn-pri-bg: #5c53cc; --btn-pri-ink: #ffffff; --accent-soft: rgba(155,148,255,.16); --shadow: 0 6px 22px rgba(0,0,0,.44); --route: #5b9cff; --route-edge: #2c66c7; }   /* 深色：和 Chatter 的深色一样（在 Chatter 里打开时用 Chatter 传来的颜色） */
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; overflow: hidden; background: var(--paper); color: var(--ink); font: 16px/1.45 ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; -webkit-text-size-adjust: 100%; }
@@ -13,7 +13,7 @@ button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; c
 button:active { filter: brightness(.94); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #search:focus-within { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent), var(--shadow); }
-button.solid { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.solid { background: var(--btn-pri-bg, var(--accent)); border-color: var(--btn-pri-bg, var(--accent)); color: var(--btn-pri-ink, #fff); }
 button.danger { color: #e5484d; background: rgba(229,72,77,.1); border-color: transparent; }
 button.bare { border: 0; background: none; min-height: 32px; padding: 4px 6px; color: var(--muted); font-weight: 500; }
 button:disabled { opacity: .55; }
@@ -148,3 +148,5 @@ ol#n-list li.cur { font-weight: 700; }
   #map.amap .amap-copyright { left: 504px !important; bottom: 8px !important; }
   #map.amap .amap-logo { left: 424px !important; bottom: 8px !important; }
 }
+/* Phase 4（8.4）：适配系统减少动态效果 */
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
