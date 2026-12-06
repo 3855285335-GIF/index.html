@@ -58,5 +58,23 @@ jobs:
             echo "::group::$file"
             docker exec -i "$PG_CONTAINER" psql -X -U postgres -d chatter_staging -v ON_ERROR_STOP=1 < "$root/$file"
             echo "::endgroup::"
+            if [ "$file" = "00_base_chatter_staging_schema.sql" ]; then
+              echo "::group::Correct synthetic fixture conversation key contract (production uses double colon)"
+              docker exec -i "$PG_CONTAINER" psql -X -U postgres -d chatter_staging -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE OR REPLACE FUNCTION public.conv_key_of(a text, b text)
+          RETURNS text LANGUAGE sql IMMUTABLE SET search_path TO ''
+          AS $func$
+            SELECT CASE WHEN (a COLLATE "C") < (b COLLATE "C") THEN a || '::' || b ELSE b || '::' || a END
+          $func$;
+          DO $assert$
+          BEGIN
+            IF public.conv_key_of('bob_test','alice_test') <> 'alice_test::bob_test' THEN
+              RAISE EXCEPTION 'fixture conversation key mismatch';
+            END IF;
+          END
+          $assert$;
+          SQL
+              echo "::endgroup::"
+            fi
           done
           echo "All eight original SQL files executed successfully on PG$PG_MAJOR (simulated Supabase base; not official Auth/Storage/Edge acceptance)."
