@@ -1,0 +1,53 @@
+name: Chatter isolated PG runtime readiness
+on:
+  push:
+    branches: [staging/private-media-ci]
+    paths: ['.github/workflows/chatter-isolated-pg-readiness.yml']
+permissions:
+  contents: read
+jobs:
+  pg-runtime:
+    if: github.ref == 'refs/heads/staging/private-media-ci'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: [15, 17]
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ephemeral_ci_only
+          POSTGRES_DB: chatter_ci_probe
+        options: >-
+          --health-cmd "pg_isready -U postgres -d chatter_ci_probe"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Verify isolated PostgreSQL runtime (not business acceptance)
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          EXPECTED_MAJOR: ${{ matrix.pg }}
+        run: |
+          set -euo pipefail
+          test -n "$PG_CONTAINER"
+          actual="$(docker exec "$PG_CONTAINER" psql -X -U postgres -d chatter_ci_probe -Atqc "SELECT current_setting('server_version_num')::int / 10000")"
+          test "$actual" = "$EXPECTED_MAJOR"
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -d chatter_ci_probe -v ON_ERROR_STOP=1 <<'SQL'
+          SELECT current_database(), current_setting('server_version');
+          BEGIN;
+          CREATE SCHEMA extensions;
+          CREATE EXTENSION pgcrypto WITH SCHEMA extensions;
+          DO $probe$
+          BEGIN
+            IF current_database() <> 'chatter_ci_probe' OR octet_length(extensions.gen_random_bytes(16)) <> 16 OR octet_length(extensions.digest('ci', 'sha256')) <> 32 THEN
+              RAISE EXCEPTION 'isolated runtime probe failed';
+            END IF;
+          END
+          $probe$;
+          ROLLBACK;
+          SQL
+          echo "Runtime readiness passed for PostgreSQL $actual. No Chatter migration or production connection."
