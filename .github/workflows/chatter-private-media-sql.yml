@@ -1,0 +1,62 @@
+name: Chatter private media SQL and RLS (isolated PG15 PG17)
+on:
+  push:
+    branches: [staging/private-media-ci]
+    paths:
+      - '.github/workflows/chatter-private-media-sql.yml'
+      - 'ci-isolated/private-media-pg/**'
+permissions:
+  contents: read
+jobs:
+  private-media-sql:
+    if: github.ref == 'refs/heads/staging/private-media-ci'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: [15, 17]
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: staging_ephemeral_only
+          POSTGRES_DB: chatter_staging
+        options: >-
+          --health-cmd "pg_isready -U postgres -d chatter_staging"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify and unpack original SQL test chain
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd ci-isolated/private-media-pg
+          cat part-{00,01,02,03,04,05,06,07}.b64 | base64 --decode > "$RUNNER_TEMP/private-media-pg.tar.xz"
+          echo "f53959c2437e722b49a3c90e90841f6b1cf41c742c749e4c5961404ee4fde425  $RUNNER_TEMP/private-media-pg.tar.xz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/private-media-pg"
+          tar -xJf "$RUNNER_TEMP/private-media-pg.tar.xz" -C "$RUNNER_TEMP/private-media-pg"
+          test "$(find "$RUNNER_TEMP/private-media-pg" -type f | wc -l)" = 8
+      - name: Run original SQL migration, permissions, E2E assertions and rollback
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          PG_MAJOR: ${{ matrix.pg }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$PG_CONTAINER"
+          actual="$(docker exec "$PG_CONTAINER" psql -X -U postgres -d chatter_staging -Atqc "SELECT current_database() || ':' || (current_setting('server_version_num')::int / 10000)::text")"
+          test "$actual" = "chatter_staging:$PG_MAJOR"
+          root="$RUNNER_TEMP/private-media-pg/staging_ci"
+          for file in 00_base_chatter_staging_schema.sql 00_preflight_schema_check.sql 01_migration_phase2_schema_and_rls.sql 06_live_pg_rls_tests.sql 07_e2e_private_media_pg_tests.sql 07b_seed_pre_rollback_state.sql 02_rollback_and_resume_phase2.sql 08_post_rollback_assertions.sql; do
+            test -s "$root/$file"
+            echo "::group::$file"
+            docker exec -i "$PG_CONTAINER" psql -X -U postgres -d chatter_staging -v ON_ERROR_STOP=1 < "$root/$file"
+            echo "::endgroup::"
+          done
+          echo "All eight original SQL files executed successfully on PG$PG_MAJOR (simulated Supabase base; not official Auth/Storage/Edge acceptance)."
