@@ -72,6 +72,25 @@ jobs:
           fi
           "$ANDROID_HOME/emulator/emulator" -accel-check
           "$ANDROID_HOME/platform-tools/adb" version
+      - name: Prepare single-process emulator test driver
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/chatter-android-instrumented.sh" <<'SH'
+          #!/usr/bin/env bash
+          set -uo pipefail
+          out="$RUNNER_TEMP/android-evidence"
+          adb logcat -c || true
+          set +e
+          (cd "$RUNNER_TEMP/chatter-android-r2/ci-isolated/mobile-android" && gradle --no-daemon -Pandroid.useAndroidX=true connectedDebugAndroidTest) > "$out/instrumented.log" 2>&1
+          code=$?
+          cat "$out/instrumented.log"
+          adb pull /sdcard/Android/data/io.github.chatter.shell/cache/screenshots "$out/screenshots" || true
+          adb exec-out screencap -p > "$out/final.png" || true
+          adb logcat -d -v time > "$out/logcat.txt" || true
+          exit "$code"
+          SH
+          bash -n "$RUNNER_TEMP/chatter-android-instrumented.sh"
       - name: Run original instrumented tests with real Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -81,17 +100,7 @@ jobs:
           profile: pixel_6
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
-          script: |
-            out="$RUNNER_TEMP/android-evidence"
-            adb logcat -c || true
-            set +e
-            (cd "$RUNNER_TEMP/chatter-android-r2/ci-isolated/mobile-android" && gradle --no-daemon -Pandroid.useAndroidX=true connectedDebugAndroidTest) > "$out/instrumented.log" 2>&1
-            code=$?
-            cat "$out/instrumented.log"
-            adb pull /sdcard/Android/data/io.github.chatter.shell/cache/screenshots "$out/screenshots" || true
-            adb exec-out screencap -p > "$out/final.png" || true
-            adb logcat -d -v time > "$out/logcat.txt" || true
-            exit "$code"
+          script: bash "${{ runner.temp }}/chatter-android-instrumented.sh"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
