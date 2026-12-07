@@ -34,3 +34,8 @@
 - MOB-H08/H09: single script corrected, original old assertion stale; find|head selects first, not unique, sha file contains absolute path. Original APK archive E09 remains valid, new workflow not yet executed.
 - PRIV-03: two Edge candidate fixes now official local fullstack validated E15. Other limits remain.
 - PERF-02: E16 candidate removes repeated outbox traversal preserving rendered row output, full browser and device benchmarks pending.
+
+## 2026-12-08 用户线上截图反馈
+- LIVE-UI-01（UI-13）：消息通知行点击后详情远离入口，用户需继续向下滑动才可见。main 1541aba / 20261206g 源码 index.html btn-notify 位于1634附近设置组内，notify-box在整个组后1644；app.js约11503仅切换display。r3候选仍把详情放在整个通知组后。已确认结构性原因；局部候选需完整合流验证。
+- LIVE-UI-02（UI-12）：动态左滑后白屏（用户真机截图）；源码 activateTab只切class、不为普通页面写入导航历史；旧popstate主要处理弹层、聊天、工具及lastChat，动态按钮硬编码返回convs，不记真实来源。确认导航覆盖不足，但白屏精确触发链尚未在真实iOS复现。禁止标记根治。用户要求所有页面记住上一层，滑动真实返回而不是全面禁用手势。
+- LIVE-NOTIFY-01（AND-03/IOS-02）：截图显示已开启及关APP后仍可收到提醒的文案；用户明确原生APP应申请权限。main仍只用网页Notification/PushManager判断；原生权限、订阅与远程能力必须独立校验。截图本身不证明推送实际到达或失败。
