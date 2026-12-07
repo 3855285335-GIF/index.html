@@ -1,0 +1,177 @@
+name: Chatter safe invite r4 exact-source PG15 PG17
+on:
+  push:
+    branches: [staging/safe-invite-pg-ci]
+    paths: ['.github/workflows/chatter-safe-invite-f-isolated.yml','ci-isolated/safe-invite-r4/**','ci-isolated/invite-review-f/**']
+permissions:
+  contents: read
+jobs:
+  pg:
+    if: github.ref == 'refs/heads/staging/safe-invite-pg-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: [15,17]
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: isolated_test_password
+          POSTGRES_DB: chatter_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d chatter_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Reconstruct exact original r4 SQL and tests
+        id: reconstruct
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/chatter-invite-f"
+          mkdir -p "$root" "$RUNNER_TEMP/invite-f-evidence"
+          cat ci-isolated/safe-invite-original/part-{00,01,02,03,04,05}.b64 | base64 --decode > "$RUNNER_TEMP/invite-c.tar.xz"
+          echo "9089da9d43b275a6dbffb552d9cc360bda3ed7cd8ededd6571004bf834bf3fa4  $RUNNER_TEMP/invite-c.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/invite-c.tar.xz" -C "$root"
+          export DELTA="$GITHUB_WORKSPACE/ci-isolated/safe-invite-r2/delta.json.gz.b64"
+          cd "$root/ci-isolated/safe-invite/sql"
+          python3 - <<'PY'
+          import base64,gzip,json,os
+          from pathlib import Path
+          delta=json.loads(gzip.decompress(base64.b64decode(Path(os.environ['DELTA']).read_text(),validate=True)))
+          for delta_path in (Path(os.environ['DELTA']),Path(os.environ['DELTA']).parent.parent/'safe-invite-r3/delta.json.gz.b64',Path(os.environ['DELTA']).parent.parent/'safe-invite-r4/delta.json.gz.b64'):
+              delta=json.loads(gzip.decompress(base64.b64decode(delta_path.read_text(),validate=True)))
+              for name,ops in delta.items():
+                  p=Path(name)
+                  assert p.parent==Path('.') and p.is_file()
+                  lines=p.read_text().splitlines(True)
+                  for i,j,replacement in reversed(ops):
+                      lines[i:j]=[replacement]
+                  p.write_text(''.join(lines))
+          PY
+          sha256sum -c <<'HASHES'
+          aa4e5ab07237d6262ac994ecc5fdfda3762e783a67add56dea9a0bb53aebd484  00_invite_preflight_inventory.sql
+          b451b47f64d61d852b06df134fed69e47b0d8da2ab25b6e894043127813b64ba  00b_isolated_prod_like_baseline.sql
+          ed77ec6f31cf8b5b8fb7d35477896ffef0af0981667508254f3e1d32715952fa  01_migration_safe_invite.sql
+          7eba50c0856798c2ff08d472a3bbdc3546b0ab57fa42996c37a178b2714297b3  02_rollback_safe_invite.sql
+          be9ea71d32497683582c3dfd9cd44761d4a311e2fb3fbb493e16b2e3d413be60  03_live_pg_invite_tests.sql
+          d915b740d1df08d00d3b23b1ab94ccabfc249448330182b11ce0e78d1a152a29  03b_pg_concurrency_tests.mjs
+          b0365e5aa6b02b7342567b1ac093e557bbb94038ef9aa9fb804a2dfa42fe9f23  04_rpc_permission_matrix.md
+          cfa17571891ca1cfc5823325e4341542a4ae59f8a8ee08f7bcbddcbbb897a7bc  package.json
+          HASHES
+          node --check 03b_pg_concurrency_tests.mjs
+          npm install --no-audit --no-fund
+      - name: Run exact r4 lifecycle and retain failure evidence
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          PG_MAJOR: ${{ matrix.pg }}
+          TEST_DB_URL: postgres://postgres:isolated_test_password@127.0.0.1:5432/chatter_test
+          CHATTER_TEST_DB_CONFIRMED: local_isolated
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/chatter-invite-f/ci-isolated/safe-invite/sql"
+          unset PGSERVICE PGSERVICEFILE PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGOPTIONS PGPASSWORD
+          test -n "$PG_CONTAINER"
+          test "$TEST_DB_URL" = 'postgres://postgres:isolated_test_password@127.0.0.1:5432/chatter_test'
+          actual="$(docker exec "$PG_CONTAINER" psql -X -U postgres -d chatter_test -Atqc "SELECT current_database() || ':' || (current_setting('server_version_num')::int / 10000)::text")"
+          test "$actual" = "chatter_test:$PG_MAJOR"
+          test "$(docker port "$PG_CONTAINER" 5432/tcp | head -n1)" = "0.0.0.0:5432"
+          run_sql() {
+            echo "=== $1 ==="
+            docker exec -i "$PG_CONTAINER" psql -X -U postgres -d chatter_test -v ON_ERROR_STOP=1 < "$1"
+          }
+          exec > >(tee "$RUNNER_TEMP/invite-f-evidence/pg$PG_MAJOR.log") 2>&1
+          run_sql 00b_isolated_prod_like_baseline.sql
+          run_sql 01_migration_safe_invite.sql
+          failed=0
+          if run_sql 03_live_pg_invite_tests.sql; then echo "03 PASS"; else echo "03 FAIL"; failed=1; fi
+          if node 03b_pg_concurrency_tests.mjs; then echo "03b PASS"; else echo "03b FAIL"; failed=1; fi
+          business_snapshot() {
+            docker exec "$PG_CONTAINER" psql -X -U postgres -d chatter_test -Atqc "SELECT jsonb_build_object('friendships',COALESCE((SELECT jsonb_agg(to_jsonb(f) ORDER BY owner_acc,friend_acc) FROM public.friendships f),'[]'::jsonb),'conversations',COALESCE((SELECT jsonb_agg(to_jsonb(c) ORDER BY owner_acc,conv_key) FROM public.conversations c),'[]'::jsonb),'members',COALESCE((SELECT jsonb_agg(to_jsonb(g) ORDER BY group_id,account_id) FROM public.chat_group_members g),'[]'::jsonb))"
+          }
+          before="$(business_snapshot)"
+          if run_sql 02_rollback_safe_invite.sql; then echo "02 PASS"; else echo "02 FAIL"; exit 1; fi
+          test "$(business_snapshot)" = "$before"
+          sentinel="$(docker exec "$PG_CONTAINER" psql -X -U postgres -d chatter_test -Atqc 'SELECT chatter_internal.private_media_health()')"
+          test "$sentinel" = 'private_media_871_intact'
+          test "$(docker exec "$PG_CONTAINER" psql -X -U postgres -d chatter_test -Atqc "SELECT to_regnamespace('chatter_invite_internal') IS NULL")" = t
+          run_sql 01_migration_safe_invite.sql
+          # Keep committed friendships and conversations intact. Repeat all original assertions
+          # with fresh synthetic accounts in the same remigrated database.
+          python3 - <<'PY'
+          from pathlib import Path
+          names=['alice','bob','carol','dave','eve']
+          s=Path('03_live_pg_invite_tests.sql').read_text()
+          seed=[]
+          for i,name in enumerate(names,1):
+              uid=str(i)*8+'-'+str(i)*4+'-'+str(i)*4+'-'+str(i)*4+'-'+str(i)*12
+              sid='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa'+str(i)
+              newuid='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb'+str(i)
+              newsid='cccccccc-cccc-4ccc-8ccc-ccccccccccc'+str(i)
+              s=s.replace(uid,newuid).replace(sid,newsid).replace('acc_'+name,'new_'+name)
+              seed.append(f"INSERT INTO public.profiles(id,account_id,nickname) VALUES ('{newuid}','new_{name}','{name}');")
+              seed.append(f"INSERT INTO auth.sessions(id,user_id) VALUES ('{newsid}','{newuid}');")
+          Path('review_fresh_seed.sql').write_text('\n'.join(seed)+'\n')
+          Path('review_03_fresh.sql').write_text(s)
+          PY
+          run_sql review_fresh_seed.sql
+          if run_sql review_03_fresh.sql; then echo "03 fresh accounts after remigration PASS"; else echo "03 fresh accounts after remigration FAIL"; failed=1; fi
+          test "$(business_snapshot)" = "$before"
+          echo "=== lifecycle completed; failures=$failed ==="
+          exit "$failed"
+      - name: Independent adversarial regressions in separate disposable database
+        if: always() && steps.reconstruct.outcome == 'success'
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          TEST_DB_URL: postgres://postgres:isolated_test_password@127.0.0.1:5432/chatter_review
+          CHATTER_TEST_DB_CONFIRMED: local_isolated
+        run: |
+          set -euo pipefail
+          unset PGSERVICE PGSERVICEFILE PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGOPTIONS PGPASSWORD
+          test -n "$PG_CONTAINER"
+          test "$TEST_DB_URL" = 'postgres://postgres:isolated_test_password@127.0.0.1:5432/chatter_review'
+          cd "$RUNNER_TEMP/chatter-invite-f/ci-isolated/safe-invite/sql"
+          docker exec "$PG_CONTAINER" psql -X -U postgres -d chatter_test -v ON_ERROR_STOP=1 -c 'CREATE DATABASE chatter_review'
+          for f in 00b_isolated_prod_like_baseline.sql 01_migration_safe_invite.sql; do
+            docker exec -i "$PG_CONTAINER" psql -X -U postgres -d chatter_review -v ON_ERROR_STOP=1 < "$f"
+          done
+          cp "$GITHUB_WORKSPACE/ci-isolated/invite-review-d/review.mjs" review.mjs
+          node review.mjs 2>&1 | tee "$RUNNER_TEMP/invite-f-evidence/adversarial.log"
+      - name: Deterministic new group and locked-row regressions
+        if: always() && steps.reconstruct.outcome == 'success'
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          TEST_DB_URL: postgres://postgres:isolated_test_password@127.0.0.1:5432/chatter_review_e
+          CHATTER_TEST_DB_CONFIRMED: local_isolated
+        run: |
+          set -euo pipefail
+          unset PGSERVICE PGSERVICEFILE PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGOPTIONS PGPASSWORD
+          test -n "$PG_CONTAINER"
+          test "$TEST_DB_URL" = 'postgres://postgres:isolated_test_password@127.0.0.1:5432/chatter_review_e'
+          cd "$RUNNER_TEMP/chatter-invite-f/ci-isolated/safe-invite/sql"
+          docker exec "$PG_CONTAINER" psql -X -U postgres -d chatter_test -v ON_ERROR_STOP=1 -c 'CREATE DATABASE chatter_review_e'
+          for f in 00b_isolated_prod_like_baseline.sql 01_migration_safe_invite.sql; do
+            docker exec -i "$PG_CONTAINER" psql -X -U postgres -d chatter_review_e -v ON_ERROR_STOP=1 < "$f"
+          done
+          cp "$GITHUB_WORKSPACE/ci-isolated/invite-review-f/review.mjs" review-e.mjs
+          node review-e.mjs 2>&1 | tee "$RUNNER_TEMP/invite-f-evidence/adversarial-e.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: safe-invite-f-pg${{ matrix.pg }}-evidence
+          path: ${{ runner.temp }}/invite-f-evidence
+          retention-days: 7
