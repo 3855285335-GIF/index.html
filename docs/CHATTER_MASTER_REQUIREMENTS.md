@@ -613,3 +613,5 @@
 - PERF-02/07: first measured candidate and test E16 added; no final integration, no claim of overall speedup. Other PERF-01..07 remain tracked.
 - MERGE-01: r6 rerun E17, first fixture failure corrected, check final status.
 - SEC-01..12, all historical UI/CHAT/MEDIA/CALL/MOM/TOOL/UPD and production release gates remain open unless evidence and user acceptance recorded. No production write.
+
+MERGE-01 E17 final update: r6 + original private media actual SQL both migration orders PG15/17 4/4 passed. Latest combined Edge fullstack and all final gates remain open.
