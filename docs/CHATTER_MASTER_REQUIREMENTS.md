@@ -636,3 +636,11 @@ MERGE-01 E17 final update: r6 + original private media actual SQL both migration
 - UI-13: 四种宽度实际HTML/CSS及普通点击，通知详情紧邻、展开收起均通过；附件详情紧邻但aria与实际状态不同步，其他同类设置、全业务及主题仍待验。
 - PERF-02: r4 已合入Set候选；实际r3/r4函数输出一致，遍历5000→50及500000→500；本次中位数0.56→0.42ms和13.55→4.36ms（E20），仅局部算法。PERF其余项与SEC-01..12、历史功能、安装及统一版均保留。
 - UPD-03/04: 随包7个manifest资源哈希一致，3个vendor依赖未随包；bridge仍无版本查询参数且SW仅拦截带v或vendor资源，完整版本防混用未验证。原附件实际哈希不符交付声明，须确认唯一交付基线。
+
+## 2026-12-08 r5b review (E21, no historical deletion)
+- AND-03: r5b supplied 11/11, previous independent notification 8/8; two new async tests fail, GPT separate patch 10/10. Channel permission query, account-bound native send/ACK, iOS native permission, offline remote push and full device integration open.
+- UI-12: actual Chromium history.back restores me/500px, forward fails after armGuard; privacy and locked form guard pass fresh fixture; account reset hook now in common teardown. All child routes, forward, mixed native/browser navigation, actual iPhone gesture still open.
+- UI-13: notification and attachment panel normal clicks 4 widths pass including aria; attachment backend mock only. Corrected test harness auto-invocation of returned handler.
+- UPD-03/04 and UI-11: full 10-file hash manifest against original baseline vendor passes, 6 JS parse. Frozen RC2 raw 143/146; version-only adjusted test copy 146/146. Full SW/browser device regression remains.
+- AND-05/IOS-01: newest actual isolated native CI triggered, API30/31 6/6 instrumented and debug artifacts; API33/35 and iOS running at last check. No production signing, full web integration, iPhone installation or release. See E21.
+- Retain all PERF/SEC/CHAT/MEDIA/CALL/MOM/TOOL/UPD and private media/combined fullstack open items; no new performance or security audit in this turn.
