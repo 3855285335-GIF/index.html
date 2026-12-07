@@ -35,6 +35,7 @@ jobs:
         with:
           node-version: '20'
       - name: Reconstruct exact original r2 SQL and tests
+        id: reconstruct
         shell: bash
         run: |
           set -euo pipefail
@@ -95,14 +96,58 @@ jobs:
           failed=0
           if run_sql 03_live_pg_invite_tests.sql; then echo "03 PASS"; else echo "03 FAIL"; failed=1; fi
           if node 03b_pg_concurrency_tests.mjs; then echo "03b PASS"; else echo "03b FAIL"; failed=1; fi
+          business_snapshot() {
+            docker exec "$PG_CONTAINER" psql -X -U postgres -d chatter_test -Atqc "SELECT jsonb_build_object('friendships',COALESCE((SELECT jsonb_agg(to_jsonb(f) ORDER BY owner_acc,friend_acc) FROM public.friendships f),'[]'::jsonb),'conversations',COALESCE((SELECT jsonb_agg(to_jsonb(c) ORDER BY owner_acc,conv_key) FROM public.conversations c),'[]'::jsonb))"
+          }
+          before="$(business_snapshot)"
           if run_sql 02_rollback_safe_invite.sql; then echo "02 PASS"; else echo "02 FAIL"; exit 1; fi
+          test "$(business_snapshot)" = "$before"
           sentinel="$(docker exec "$PG_CONTAINER" psql -X -U postgres -d chatter_test -Atqc 'SELECT chatter_internal.private_media_health()')"
           test "$sentinel" = 'private_media_871_intact'
           test "$(docker exec "$PG_CONTAINER" psql -X -U postgres -d chatter_test -Atqc "SELECT to_regnamespace('chatter_invite_internal') IS NULL")" = t
           run_sql 01_migration_safe_invite.sql
-          if run_sql 03_live_pg_invite_tests.sql; then echo "03 after remigration PASS"; else echo "03 after remigration FAIL"; failed=1; fi
+          # Keep committed friendships and conversations intact. Repeat all original assertions
+          # with fresh synthetic accounts in the same remigrated database.
+          python3 - <<'PY'
+          from pathlib import Path
+          names=['alice','bob','carol','dave','eve']
+          s=Path('03_live_pg_invite_tests.sql').read_text()
+          seed=[]
+          for i,name in enumerate(names,1):
+              uid=str(i)*8+'-'+str(i)*4+'-'+str(i)*4+'-'+str(i)*4+'-'+str(i)*12
+              sid='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa'+str(i)
+              newuid='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb'+str(i)
+              newsid='cccccccc-cccc-4ccc-8ccc-ccccccccccc'+str(i)
+              s=s.replace(uid,newuid).replace(sid,newsid).replace('acc_'+name,'new_'+name)
+              seed.append(f"INSERT INTO public.profiles(id,account_id,nickname) VALUES ('{newuid}','new_{name}','{name}');")
+              seed.append(f"INSERT INTO auth.sessions(id,user_id) VALUES ('{newsid}','{newuid}');")
+          Path('review_fresh_seed.sql').write_text('\n'.join(seed)+'\n')
+          Path('review_03_fresh.sql').write_text(s)
+          PY
+          run_sql review_fresh_seed.sql
+          if run_sql review_03_fresh.sql; then echo "03 fresh accounts after remigration PASS"; else echo "03 fresh accounts after remigration FAIL"; failed=1; fi
+          test "$(business_snapshot)" = "$before"
           echo "=== lifecycle completed; failures=$failed ==="
           exit "$failed"
+      - name: Independent adversarial regressions in separate disposable database
+        if: always() && steps.reconstruct.outcome == 'success'
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          TEST_DB_URL: postgres://postgres:isolated_test_password@127.0.0.1:5432/chatter_review
+          CHATTER_TEST_DB_CONFIRMED: local_isolated
+        run: |
+          set -euo pipefail
+          unset PGSERVICE PGSERVICEFILE PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGOPTIONS PGPASSWORD
+          test -n "$PG_CONTAINER"
+          test "$TEST_DB_URL" = 'postgres://postgres:isolated_test_password@127.0.0.1:5432/chatter_review'
+          cd "$RUNNER_TEMP/chatter-invite-d/ci-isolated/safe-invite/sql"
+          docker exec "$PG_CONTAINER" psql -X -U postgres -d chatter_test -v ON_ERROR_STOP=1 -c 'CREATE DATABASE chatter_review'
+          for f in 00b_isolated_prod_like_baseline.sql 01_migration_safe_invite.sql; do
+            docker exec -i "$PG_CONTAINER" psql -X -U postgres -d chatter_review -v ON_ERROR_STOP=1 < "$f"
+          done
+          cp "$GITHUB_WORKSPACE/ci-isolated/invite-review-d/review.mjs" review.mjs
+          node review.mjs 2>&1 | tee "$RUNNER_TEMP/invite-d-evidence/adversarial.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
