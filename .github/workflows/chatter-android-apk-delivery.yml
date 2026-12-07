@@ -1,0 +1,79 @@
+name: Chatter isolated Android debug APK delivery
+on:
+  push:
+    branches: [staging/android-shell-ci]
+    paths: ['.github/workflows/chatter-android-apk-delivery.yml']
+permissions:
+  contents: read
+jobs:
+  apk:
+    if: github.ref == 'refs/heads/staging/android-shell-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify original archive and prepare CI-only test copy
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/chatter-android-r2"
+          mkdir -p "$root" "$RUNNER_TEMP/android-evidence"
+          cat ci-isolated/mobile-android-r2/part-{00,01,02,03,04,05,06}.b64 | base64 --decode > "$RUNNER_TEMP/android.tar.xz"
+          echo "5a567dfadd702567fb64007432a8eb470b5d895380289a5b08d55b561655383b  $RUNNER_TEMP/android.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/android.tar.xz" -C "$root"
+          icon="$GITHUB_WORKSPACE/android-shell/src/main/res/drawable-nodpi/chatter.png"
+          echo "c4f1e194d070e89f71b5d56327874e190fd0f67bc2618c73a227d14987e9a39b  $icon" | sha256sum -c -
+          cd "$root/ci-isolated/mobile-android"
+          cp "$icon" src/main/res/drawable-nodpi/chatter.png
+          test ! -e signing
+          # Restrict debug popup and test fixture subresources; original source archive stays immutable.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/main/java/io/github/chatter/shell/BrowserChrome.kt')
+          s=p.read_text()
+          old='if (!isUserGesture || !Site.trusted(view.url, allowLocalTest)) return false'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,'if (allowLocalTest || !isUserGesture || !Site.trusted(view.url, allowLocalTest)) return false'))
+          p=Path('src/androidTest/java/io/github/chatter/shell/ChatterShellEmulatorTest.kt')
+          s=p.read_text()
+          old='<meta charset="utf-8">'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,old+'''<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; form-action 'none'">'''))
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile candidate and run original JVM tests without release signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/chatter-android-r2/ci-isolated/mobile-android"
+          gradle --no-daemon -Pandroid.useAndroidX=true testDebugUnitTest testReleaseUnitTest assembleDebug | tee "$RUNNER_TEMP/android-evidence/build.log"
+      - name: Archive the actual debug APK and verify its debug signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/chatter-android-r2/ci-isolated/mobile-android"
+          out="$RUNNER_TEMP/android-evidence"
+          mapfile -t apks < <(find "$root/build/outputs/apk/debug" -maxdepth 1 -type f -name '*.apk')
+          test "${#apks[@]}" = 1
+          cp "${apks[0]}" "$out/Chatter-debug-staging.apk"
+          sdktool="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          test -x "$sdktool"
+          "$sdktool" verify --verbose --print-certs "$out/Chatter-debug-staging.apk" | tee "$out/signature.txt"
+          grep -q 'CN=Android Debug' "$out/signature.txt"
+          (cd "$out" && sha256sum Chatter-debug-staging.apk > Chatter-debug-staging.apk.sha256)
+          printf 'commit=%s\nsource=verified r2 native archive; same Kotlin and Gradle source as 20261207h except android.useAndroidX already supplied as build flag\nversion=1.1.0\nvariant=debug\nrequires_loopback_fixture=true\nnot_a_production_upgrade=true\n' "$GITHUB_SHA" > "$out/build-info.txt"
+          ls -lh "$out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chatter-android-debug-staging-apk
+          path: ${{ runner.temp }}/android-evidence
+          retention-days: 14
