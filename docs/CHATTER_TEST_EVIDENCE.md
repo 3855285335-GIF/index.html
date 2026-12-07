@@ -1,0 +1,16 @@
+# Chatter 测试证据索引（独立分支）
+每条证据必须注明对应版本和验证层级；禁止用低层测试冒充完整业务或真机。日期2026-12-07。
+| ID | 对象/结果 | 证据与限制 |
+|---|---|---|
+| E01 | main基线1541aba92bb9035075efd08a6c629ac3d24be86c | 本轮通过GitHub只读核对；生产Pages来源和可恢复备份仍待最终核验。 |
+| E02 | 8.6.8 RC2 20261206r，146项自动化及12项Chromium设置通过 | 历史候选结果，冻结原包；非最新合流或真机。 |
+| E03 | 2026-11-19历史全项目审计与旧候选 | 历史问题保留，准确生产仓库随后更正为index.html；必须重新核实，不把旧告警当当前事故。 |
+| E04 | Android r2 API30/31/33/35 12/12 | https://github.com/3855285335-GIF/index.html/actions/runs/47829424772 ，原生/fixture非完整业务。 |
+| E05 | iOS r2 XCTest5/5及unsigned IPA | https://github.com/3855285335-GIF/index.html/actions/runs/47818657226 ，归档16059808416，未签名未真机。 |
+| E06 | 私有媒体原始PG15/17与官方PG15全栈 | https://github.com/3855285335-GIF/index.html/actions/runs/47802733700 及 https://github.com/3855285335-GIF/index.html/actions/runs/47802601197 ，尚未验证最新Edge补丁及PG17官方全栈。 |
+| E07 | GPT Edge候选原10/10、新回归2/2 | https://github.com/3855285335-GIF/index.html/tree/staging/private-media-ci/ci-isolated/self-review ，本地测试；容量饱和、请求体期限、分布式限流未结。 |
+| E08 | r4默认六组强化竞争12/12；RR旧缺陷 | https://github.com/3855285335-GIF/index.html/actions/runs/47838941552 ，整体失败保留；前端仍待真实合流。 |
+| E09 | Debug APK实际构建、v2签名验证及归档成功 | https://github.com/3855285335-GIF/index.html/actions/runs/47844204156/artifacts/16070713711 ，1.1.0，约1.3MB；同r2原生源码、CI加固，回环fixture专用，非生产可联网升级版。 |
+| E10 | 20261207h本地8/8及JS语法通过 | 原包509432字节，SHA-256 152f2ecba6e87d26059603408b19979c53ed9fb9949e742de453b3c73fba2c47；真实源码账号字段、握手时机、原生权限、会话跳转、ACK、manifest及CI归档路径仍有问题。下载页原型未合流。 |
+| E11 | r5 20261207g原始生命周期及独立D01/D02/E01/RR测试通过 | https://github.com/3855285335-GIF/index.html/actions/runs/47845013579 ，PG15/17原始03/03b/02/重迁均通过；独立成员键UPDATE不变量失败，真实普通客户端越权未证实，整个CI失败。 |
+| E12 | r3与r5双迁移顺序及独立回滚 | r3 https://github.com/3855285335-GIF/index.html/actions/runs/47835138023 ；r5 https://github.com/3855285335-GIF/index.html/actions/runs/47845367006 ，PG15/17各两顺序通过，原始SQL与合成基线，不含最新Edge全栈。 |
