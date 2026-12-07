@@ -1,0 +1,87 @@
+name: Chatter safe invite original PG15 PG17 isolated lifecycle
+on:
+  push:
+    branches: [staging/safe-invite-pg-ci]
+    paths: ['.github/workflows/chatter-safe-invite-c-isolated.yml','ci-isolated/safe-invite-original/**']
+permissions:
+  contents: read
+jobs:
+  pg:
+    if: github.ref == 'refs/heads/staging/safe-invite-pg-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: [15, 17]
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: isolated_test_password
+          POSTGRES_DB: chatter_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d chatter_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Verify original SQL source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/chatter-invite-c"
+          mkdir -p "$root" "$RUNNER_TEMP/invite-evidence"
+          cat ci-isolated/safe-invite-original/part-{00,01,02,03,04,05}.b64 | base64 --decode > "$RUNNER_TEMP/invite.tar.xz"
+          echo "9089da9d43b275a6dbffb552d9cc360bda3ed7cd8ededd6571004bf834bf3fa4  $RUNNER_TEMP/invite.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/invite.tar.xz" -C "$root"
+          test "$(find "$root" -type f | wc -l)" = 8
+          cd "$root/ci-isolated/safe-invite/sql"
+          node --check 03b_pg_concurrency_tests.mjs
+          npm install --no-audit --no-fund
+      - name: Execute original unmodified SQL lifecycle with fail-fast exit
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          PG_MAJOR: ${{ matrix.pg }}
+          TEST_DB_URL: postgres://postgres:isolated_test_password@127.0.0.1:5432/chatter_test
+          CHATTER_TEST_DB_CONFIRMED: local_isolated
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/chatter-invite-c/ci-isolated/safe-invite/sql"
+          unset PGSERVICE PGSERVICEFILE PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGOPTIONS PGPASSWORD
+          test -n "$PG_CONTAINER"
+          test "$TEST_DB_URL" = 'postgres://postgres:isolated_test_password@127.0.0.1:5432/chatter_test'
+          actual="$(docker exec "$PG_CONTAINER" psql -X -U postgres -d chatter_test -Atqc "SELECT current_database() || ':' || (current_setting('server_version_num')::int / 10000)::text")"
+          test "$actual" = "chatter_test:$PG_MAJOR"
+          test "$(docker port "$PG_CONTAINER" 5432/tcp | head -n1)" = "0.0.0.0:5432"
+          run_sql() {
+            echo "=== $1 ==="
+            docker exec -i "$PG_CONTAINER" psql -X -U postgres -d chatter_test -v ON_ERROR_STOP=1 < "$1"
+          }
+          exec > >(tee "$RUNNER_TEMP/invite-evidence/pg$PG_MAJOR.log") 2>&1
+          run_sql 00b_isolated_prod_like_baseline.sql
+          run_sql 01_migration_safe_invite.sql
+          run_sql 03_live_pg_invite_tests.sql
+          echo "=== 03b concurrent tests ==="
+          node 03b_pg_concurrency_tests.mjs
+          run_sql 02_rollback_safe_invite.sql
+          echo "=== sentinel assertion after rollback ==="
+          sentinel="$(docker exec "$PG_CONTAINER" psql -X -U postgres -d chatter_test -Atqc 'SELECT marker FROM chatter_internal.private_media_sentinel WHERE id=1')"
+          test "$sentinel" = 'private_media_871_intact'
+          run_sql 01_migration_safe_invite.sql
+          echo "=== original lifecycle completed ==="
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: safe-invite-c-pg${{ matrix.pg }}-evidence
+          path: ${{ runner.temp }}/invite-evidence
+          retention-days: 7
