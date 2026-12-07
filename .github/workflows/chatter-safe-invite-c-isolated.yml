@@ -45,9 +45,47 @@ jobs:
           tar -xJf "$RUNNER_TEMP/invite.tar.xz" -C "$root"
           test "$(find "$root" -type f | wc -l)" = 8
           cd "$root/ci-isolated/safe-invite/sql"
+          # CI-only fixture corrections; original migration and rollback remain untouched.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('00b_isolated_prod_like_baseline.sql')
+          s=p.read_text()
+          old='id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,'
+          assert s.count(old)==1
+          s=s.replace(old,'id UUID PRIMARY KEY DEFAULT gen_random_uuid(),')
+          old='WHERE id = p_req_id FOR UPDATE;'
+          assert s.count(old)==1
+          s=s.replace(old,'WHERE id = p_req_id::uuid FOR UPDATE;')
+          anchor='GRANT USAGE ON SCHEMA public, auth, extensions TO anon, authenticated, service_role;'
+          assert s.count(anchor)==1
+          s=s.replace(anchor,anchor+'''
+          CREATE OR REPLACE FUNCTION auth.jwt() RETURNS JSONB LANGUAGE sql STABLE AS $
+            SELECT COALESCE(NULLIF(current_setting('request.jwt.claims',true), '')::jsonb,
+              jsonb_build_object('sub',current_setting('request.jwt.claim.sub',true),
+                                 'role',current_setting('role',true),'is_anonymous',false));
+          $;
+          ''')
+          p.write_text(s)
+          p=Path('03_live_pg_invite_tests.sql')
+          s=p.read_text()
+          old="'dual pending test', 1, 24)"
+          assert s.count(old)==1
+          s=s.replace(old,"'dual pending test', 24, 1)")
+          anchor="  v_tok := v_inv->>'token';"
+          assert s.count(anchor)==1
+          s=s.replace(anchor,"  IF (v_inv->>'max_uses')::int IS DISTINCT FROM 1 THEN RAISE EXCEPTION 'FAIL: fixture max_uses'; END IF;\n"+anchor)
+          s=s.replace("v_acc_carol->>'status' <> 'pending_approval'","v_acc_carol->>'status' IS DISTINCT FROM 'pending_approval'").replace("v_acc_dave->>'status' <> 'pending_approval'","v_acc_dave->>'status' IS DISTINCT FROM 'pending_approval'").replace("v_dave_req_status <> 'pending'","v_dave_req_status IS DISTINCT FROM 'pending'").replace("v_marker <> 'private_media_871_intact'","v_marker IS DISTINCT FROM 'private_media_871_intact'")
+          p.write_text(s)
+          p=Path('03b_pg_concurrency_tests.mjs')
+          s=p.read_text()
+          for a,b in [("'race1', 1, 24)","'race1', 24, 1)"),("'race2', 3, 24)","'race2', 24, 3)")]:
+              assert s.count(a)==1
+              s=s.replace(a,b)
+          p.write_text(s)
+          PY
           node --check 03b_pg_concurrency_tests.mjs
           npm install --no-audit --no-fund
-      - name: Execute original unmodified SQL lifecycle with fail-fast exit
+      - name: Execute original migration on corrected UUID and auth fixture
         shell: bash
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
@@ -70,15 +108,18 @@ jobs:
           exec > >(tee "$RUNNER_TEMP/invite-evidence/pg$PG_MAJOR.log") 2>&1
           run_sql 00b_isolated_prod_like_baseline.sql
           run_sql 01_migration_safe_invite.sql
-          run_sql 03_live_pg_invite_tests.sql
+          failed=0
+          if run_sql 03_live_pg_invite_tests.sql; then echo "03 PASS"; else echo "03 FAIL"; failed=1; fi
           echo "=== 03b concurrent tests ==="
-          node 03b_pg_concurrency_tests.mjs
-          run_sql 02_rollback_safe_invite.sql
+          if node 03b_pg_concurrency_tests.mjs; then echo "03b PASS"; else echo "03b FAIL"; failed=1; fi
+          echo "=== rollback diagnostic even if a prior test failed ==="
+          if run_sql 02_rollback_safe_invite.sql; then echo "02 PASS"; else echo "02 FAIL"; exit 1; fi
           echo "=== sentinel assertion after rollback ==="
           sentinel="$(docker exec "$PG_CONTAINER" psql -X -U postgres -d chatter_test -Atqc 'SELECT marker FROM chatter_internal.private_media_sentinel WHERE id=1')"
           test "$sentinel" = 'private_media_871_intact'
           run_sql 01_migration_safe_invite.sql
-          echo "=== original lifecycle completed ==="
+          echo "=== diagnostic lifecycle completed; prior failures=$failed ==="
+          exit "$failed"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
