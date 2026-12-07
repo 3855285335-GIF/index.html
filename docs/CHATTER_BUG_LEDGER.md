@@ -21,3 +21,16 @@
 | CHAT/MEDIA/CALL/MOM/TOOL/UPD | 历史修复与完整回归 | 主总账逐子项追踪，不能因这里为索引而删除 |
 | SEC-01..12 | 早期全站安全待最新只读核查 | E03 |
 | PERF-01..07 | 性能基准和优化未完整实施 | 独立专项；不以删功能换性能 |
+
+## 2026-12-08 append
+- INV-G01: E13 original independent membership key update rejection passes both PG versions; keep regression, no final production close. INV-G02 initialization concurrency and INV-G03 real old RPC/frontend contracts remain open.
+- MOB-R3-01: native permission enabled but pushOn() reads web Notification permission, reports false. E14 failure.
+- MOB-R3-02: pushSync() clears native on state when browser permission absent. E14 failure.
+- MOB-R3-03: pushDisable() sets on=0 but localNote() still posts through native bridge; ordinary message notifications need explicit local preference gate and system state handling. E14 failure; distinguish forced calls/requests and documented browser legacy semantics.
+- MOB-R3-04: special r:/i: hook calls nonexistent switchTab instead of existing goRequests/goTab. E14 failure.
+- MOB-R3-05: empty expected account binding accepted by web hook; native dispatch/ACK also lack strict matching/nonce. E14 direct web hook failure; no demonstrated external exploit.
+- MOB-R3-06: native settings rendering/test/preview still depend on web push APIs, group conv_key vs actual convKey, readiness before friends/conversations hydration, four-second permission callback deadline and missing account binding in onShowLocalNotification require review. Source observations; no complete device reproduction.
+- MOB-H07: app.js and other 5 supplied manifest assets hashes now match; bridge not included in manifest, other 3 vendor files not in overlay; final full candidate cache integrity still open.
+- MOB-H08/H09: single script corrected, original old assertion stale; find|head selects first, not unique, sha file contains absolute path. Original APK archive E09 remains valid, new workflow not yet executed.
+- PRIV-03: two Edge candidate fixes now official local fullstack validated E15. Other limits remain.
+- PERF-02: E16 candidate removes repeated outbox traversal preserving rendered row output, full browser and device benchmarks pending.
