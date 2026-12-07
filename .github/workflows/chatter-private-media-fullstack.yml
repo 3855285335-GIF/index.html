@@ -78,6 +78,8 @@ jobs:
           s=s.replace("[DB_URL, '-v'","['-X', DB_URL, '-v'")
           p.write_text(s)
           PY
+          python3 "$GITHUB_WORKSPACE/ci-isolated/production-contract/adapt_fixture.py" "$root" fullstack
+          cp "$GITHUB_WORKSPACE/ci-isolated/production-contract/09_contract_assertions.sql" staging_ci/
           node --check supabase_e2e/e2e_fullstack_private_media.mjs
       - name: Start official local Supabase services only
         shell: bash
@@ -130,7 +132,7 @@ jobs:
           test "$CHATTER_ISOLATED_CI" = 1
           actual="$(psql -X "$SUPABASE_DB_URL" -Atqc "SELECT current_database() || ':' || (current_setting('server_version_num')::int / 10000)::text")"
           test "$actual" = postgres:15
-          for file in supabase_e2e/00_chatter_business_base_for_supabase.sql staging_ci/00_preflight_schema_check.sql staging_ci/01_migration_phase2_schema_and_rls.sql staging_ci/06_live_pg_rls_tests.sql staging_ci/07_e2e_private_media_pg_tests.sql; do
+          for file in supabase_e2e/00_chatter_business_base_for_supabase.sql staging_ci/00_preflight_schema_check.sql staging_ci/01_migration_phase2_schema_and_rls.sql staging_ci/06_live_pg_rls_tests.sql staging_ci/07_e2e_private_media_pg_tests.sql staging_ci/09_contract_assertions.sql; do
             echo "::group::$file"
             psql -X "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f "$file"
             echo "::endgroup::"
