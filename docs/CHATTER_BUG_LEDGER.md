@@ -52,3 +52,11 @@
 - UI-R4-01: notify-box实际普通点击四宽度通过；store-box实际紧邻但aria-expanded始终false；附件管理完整实际业务未测。不能用mock loadStore代替生产数据验证。
 - UPD-R4-01: bridge已入manifest但脚本src无?v，SW fetch不覆盖该未版本化资源；防混用尚未完成。
 - PERF-02: E20实际r3/r4局部对照通过，仍待混合业务DOM及设备性能基准。
+
+## 2026-12-08 r5b append (E21)
+- MOB-R4-01: supplied fingerprint now matches and 11/11 raw tests pass.
+- MOB-R4-02/03/04: original independent eight notification tests pass. New MOB-R5B-01: close preference immediately but native clearing ACK not awaited; toast implies completed without ACK. MOB-R5B-02: delayed pushSync overwrites changed preview preference. Both actual function/mocked bridge regressions fail before GPT separate patch, pass afterward (10/10 overall). Patch not integrated, additional same-account operation ordering still open.
+- MOB-R5B-03: MainActivity channel IMPORTANCE_NONE checked in onShowLocalNotification only; getNotificationStateJson still reports application-level systemEnabled. State UI can be enabled while channel blocks sending; source-confirmed, no actual channel-disabled emulator reproduction. Native ACK identity and sender account checks remain open.
+- NAV-R5B-01: actual Chromium browser history.forward fails after history.back because armGuard pushes new entry; native back and explicit buttons pop memory stack without synchronizing browser entry. Actual iPhone gesture and all child routes not validated. 500px restored, privacy/locked form pass; common account teardown clears stack but does not rebase browser history. iOS WKWebView gestures disabled.
+- UI-13: notification/attachment inline 4-width normal-click pass with corrected isolated harness; resetStore from other paths still needs aria sync review; actual storage not tested.
+- UPD-03: all ten manifest entries match, bridge URL versioned; navigation.html retains old nested resource version because unchanged. Old RC2 143/146 raw; adjusted version expectations 146/146; keep raw logs. Full SW mixed-version/real app remains.
