@@ -602,3 +602,14 @@
 - [ ] LEDGER-01.04 逐次更新实际证据，未知不关闭
 - [ ] LEDGER-01.05 与完整历史逐项补漏，不让用户反复提醒或当测试/传话工具
 
+
+## 2026-12-08 status update (all original 87 parent IDs and 339 sub-items retained)
+- INV-05: INV-G01 and INV-F01 pass deterministic PG15/17 r6 (E13); migration initialization/concurrency, counter lifecycle, production compatibility still open.
+- INV-06/07: real old RPC error contract, frontend retry/40001 and unified browser integration still open.
+- AND-03/IOS-02/CHAT-01: new actual notification regressions 0/5 (E14). Native local settings lifecycle/permissions/special actions/account binding require fixes. No new native source changes from h to r3; previous emulator evidence not whole r3 business validation.
+- UPD-03/04: candidate app/5 other supplied assets match manifest; full overlay dependencies, native bridge manifest versioning and complete SW validation remain.
+- AND-05/DL-01: prior debug artifact E09 remains isolated fixture build; no signed production upgrade or signed IPA.
+- PRIV-03: candidate capacity and upstream response timeout official local E2E E15 passes. Slow client body, saturation and global limits remain.
+- PERF-02/07: first measured candidate and test E16 added; no final integration, no claim of overall speedup. Other PERF-01..07 remain tracked.
+- MERGE-01: r6 rerun E17, first fixture failure corrected, check final status.
+- SEC-01..12, all historical UI/CHAT/MEDIA/CALL/MOM/TOOL/UPD and production release gates remain open unless evidence and user acceptance recorded. No production write.
