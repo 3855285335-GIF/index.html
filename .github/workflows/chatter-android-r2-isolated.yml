@@ -59,7 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/chatter-android-r2/ci-isolated/mobile-android"
-          gradle --no-daemon testDebugUnitTest testReleaseUnitTest assembleDebug | tee "$RUNNER_TEMP/android-evidence/build.log"
+          gradle --no-daemon -Pandroid.useAndroidX=true testDebugUnitTest testReleaseUnitTest assembleDebug | tee "$RUNNER_TEMP/android-evidence/build.log"
       - name: Verify KVM
         run: |
           set -euo pipefail
@@ -80,7 +80,7 @@ jobs:
             out="$RUNNER_TEMP/android-evidence"
             adb logcat -c || true
             set +e
-            (cd "$RUNNER_TEMP/chatter-android-r2/ci-isolated/mobile-android" && gradle --no-daemon connectedDebugAndroidTest) > "$out/instrumented.log" 2>&1
+            (cd "$RUNNER_TEMP/chatter-android-r2/ci-isolated/mobile-android" && gradle --no-daemon -Pandroid.useAndroidX=true connectedDebugAndroidTest) > "$out/instrumented.log" 2>&1
             code=$?
             cat "$out/instrumented.log"
             adb pull /sdcard/Android/data/io.github.chatter.shell/cache/screenshots "$out/screenshots" || true
