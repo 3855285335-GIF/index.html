@@ -100,7 +100,12 @@ jobs:
           s=p.read_text()
           old="INSERT INTO public.chat_groups (name, join_approval) VALUES ('Cap100Group', false)"
           assert s.count(old)==1
-          (root/'03_combined.sql').write_text(s.replace(old,"INSERT INTO public.chat_groups (name, owner_acc, join_approval) VALUES ('Cap100Group', 'acc_alice', false)"))
+          s=s.replace(old,"INSERT INTO public.chat_groups (name, owner_acc, join_approval) VALUES ('Cap100Group', 'acc_alice', false)")
+          for name in ('G01_A','G01_B'):
+              old=f"INSERT INTO public.chat_groups (name, join_approval) VALUES ('{name}', false)"
+              assert s.count(old)==1
+              s=s.replace(old,f"INSERT INTO public.chat_groups (name, owner_acc, join_approval) VALUES ('{name}', 'acc_alice', false)")
+          (root/'03_combined.sql').write_text(s)
           PY
       - name: Execute both migration orders and independent rollbacks
         shell: bash
