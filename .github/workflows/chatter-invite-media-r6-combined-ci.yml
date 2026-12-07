@@ -1,0 +1,170 @@
+name: Chatter r6 and private media dual migration isolation
+on:
+  push:
+    branches: [staging/safe-invite-pg-ci]
+    paths: ['.github/workflows/chatter-invite-media-r6-combined-ci.yml']
+permissions:
+  contents: read
+jobs:
+  pg:
+    if: github.ref == 'refs/heads/staging/safe-invite-pg-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: [15,17]
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: isolated_test_password
+          POSTGRES_DB: chatter_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d chatter_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Reconstruct exact original r6 SQL and tests
+        id: reconstruct
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/chatter-invite-a6"
+          mkdir -p "$root" "$RUNNER_TEMP/invite-a6-evidence"
+          cat ci-isolated/safe-invite-original/part-{00,01,02,03,04,05}.b64 | base64 --decode > "$RUNNER_TEMP/invite-c.tar.xz"
+          echo "9089da9d43b275a6dbffb552d9cc360bda3ed7cd8ededd6571004bf834bf3fa4  $RUNNER_TEMP/invite-c.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/invite-c.tar.xz" -C "$root"
+          export DELTA="$GITHUB_WORKSPACE/ci-isolated/safe-invite-r2/delta.json.gz.b64"
+          cd "$root/ci-isolated/safe-invite/sql"
+          python3 - <<'PY'
+          import base64,gzip,json,os
+          from pathlib import Path
+          delta=json.loads(gzip.decompress(base64.b64decode(Path(os.environ['DELTA']).read_text(),validate=True)))
+          for delta_path in (Path(os.environ['DELTA']),Path(os.environ['DELTA']).parent.parent/'safe-invite-r3/delta.json.gz.b64',Path(os.environ['DELTA']).parent.parent/'safe-invite-r4/delta.json.gz.b64',Path(os.environ['DELTA']).parent.parent/'safe-invite-r5/delta.json.gz.b64',Path(os.environ['DELTA']).parent.parent/'safe-invite-r6/delta.json.gz.b64'):
+              delta=json.loads(gzip.decompress(base64.b64decode(delta_path.read_text(),validate=True)))
+              for name,ops in delta.items():
+                  p=Path(name)
+                  assert p.parent==Path('.') and p.is_file()
+                  lines=p.read_text().splitlines(True)
+                  for i,j,replacement in reversed(ops):
+                      lines[i:j]=[replacement]
+                  p.write_text(''.join(lines))
+          PY
+          sha256sum -c <<'HASHES'
+          aa4e5ab07237d6262ac994ecc5fdfda3762e783a67add56dea9a0bb53aebd484  00_invite_preflight_inventory.sql
+          ea87856396f9c879254ff20c3d7d132a5971c03821d4adbc61b5e279be0da04d  00b_isolated_prod_like_baseline.sql
+          b3c9a32e6e6e5807f055992d11e7c21d9b683d6f1b0e3c09c1adbba4fe4e31fa  01_migration_safe_invite.sql
+          00a2bd27e41863d74ca106ae174c6520d2dd1b4e404206452a54e0f70c14a674  02_rollback_safe_invite.sql
+          5bed46cb4ea83b53607be7755aede3c06546eac88d044c0e0d1da539dfece59d  03_live_pg_invite_tests.sql
+          89f51a5554105082c7392059e3d7638fd7fdf69c5b435492a9d99d490697573d  03b_pg_concurrency_tests.mjs
+          b0365e5aa6b02b7342567b1ac093e557bbb94038ef9aa9fb804a2dfa42fe9f23  04_rpc_permission_matrix.md
+          cfa17571891ca1cfc5823325e4341542a4ae59f8a8ee08f7bcbddcbbb897a7bc  package.json
+          HASHES
+          node --check 03b_pg_concurrency_tests.mjs
+          npm install --no-audit --no-fund
+      - name: Checkout pinned private media CI source
+        uses: actions/checkout@v4
+        with:
+          ref: f8bf5b3014c4d57dd81bcf36fe1917c2064f10ed
+          path: private-media-source
+          persist-credentials: false
+      - name: Verify media archive and build combined synthetic baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          media="$RUNNER_TEMP/chatter-combined-media"
+          invite="$RUNNER_TEMP/chatter-invite-a6/ci-isolated/safe-invite/sql"
+          mkdir -p "$media" "$RUNNER_TEMP/combined-r6-evidence"
+          cat private-media-source/ci-isolated/private-media-pg/part-{00,01,02,03,04,05,06,07}.b64 | base64 --decode > "$RUNNER_TEMP/combined-media.tar.xz"
+          echo "f53959c2437e722b49a3c90e90841f6b1cf41c742c749e4c5961404ee4fde425  $RUNNER_TEMP/combined-media.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/combined-media.tar.xz" -C "$media"
+          python3 private-media-source/ci-isolated/production-contract/adapt_fixture.py "$media" pg
+          cp private-media-source/ci-isolated/production-contract/09_contract_assertions.sql "$media/staging_ci/"
+          # Explicit CI-only additions to combine the two synthetic business fixtures.
+          # No modifications to either migration or rollback file.
+          python3 - "$invite" <<'PY'
+          import sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          p=root/'03_live_pg_invite_tests.sql'
+          s=p.read_text()
+          old="INSERT INTO public.chat_groups (name, join_approval) VALUES ('Cap100Group', false)"
+          assert s.count(old)==1
+          (root/'03_combined.sql').write_text(s.replace(old,"INSERT INTO public.chat_groups (name, owner_acc, join_approval) VALUES ('Cap100Group', 'acc_alice', false)"))
+          PY
+      - name: Execute both migration orders and independent rollbacks
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          PG_MAJOR: ${{ matrix.pg }}
+        run: |
+          set -euo pipefail
+          test -n "$PG_CONTAINER"
+          test "$(docker exec "$PG_CONTAINER" psql -X -U postgres -d chatter_test -Atqc "SELECT current_database() || ':' || (current_setting('server_version_num')::int / 10000)::text")" = "chatter_test:$PG_MAJOR"
+          media="$RUNNER_TEMP/chatter-combined-media/staging_ci"
+          invite="$RUNNER_TEMP/chatter-invite-a6/ci-isolated/safe-invite/sql"
+          exec > >(tee "$RUNNER_TEMP/combined-r6-evidence/pg$PG_MAJOR.log") 2>&1
+          run_sql() {
+            echo "=== $db: $1 ==="
+            docker exec -i "$PG_CONTAINER" psql -X -U postgres -d "$db" -v ON_ERROR_STOP=1 < "$1"
+          }
+          q() {
+            docker exec "$PG_CONTAINER" psql -X -U postgres -d "$db" -v ON_ERROR_STOP=1 -Atqc "$1"
+          }
+          media_tests() {
+            for f in 06_live_pg_rls_tests.sql 07_e2e_private_media_pg_tests.sql 09_contract_assertions.sql; do run_sql "$media/$f"; done
+          }
+          invite_tests() {
+            run_sql "$invite/03_combined.sql"
+          }
+          for db in combined_media_first combined_invite_first; do
+            docker exec "$PG_CONTAINER" psql -X -U postgres -d chatter_test -v ON_ERROR_STOP=1 -c "CREATE DATABASE $db"
+            q 'CREATE SCHEMA extensions; CREATE EXTENSION pgcrypto WITH SCHEMA extensions;'
+            run_sql "$media/00_base_chatter_staging_schema.sql"
+            q "ALTER TABLE public.chat_groups ADD COLUMN join_approval boolean NOT NULL DEFAULT false;
+               INSERT INTO auth.users(id,email) SELECT (repeat(i::text,8)||'-'||repeat(i::text,4)||'-'||repeat(i::text,4)||'-'||repeat(i::text,4)||'-'||repeat(i::text,12))::uuid, 'invite'||i||'@test.local' FROM generate_series(1,5) i;"
+            run_sql "$invite/00b_isolated_prod_like_baseline.sql"
+            run_sql "$media/00_preflight_schema_check.sql"
+            if [ "$db" = combined_media_first ]; then
+              run_sql "$media/01_migration_phase2_schema_and_rls.sql"
+              run_sql "$invite/01_migration_safe_invite.sql"
+            else
+              run_sql "$invite/01_migration_safe_invite.sql"
+              run_sql "$media/01_migration_phase2_schema_and_rls.sql"
+            fi
+            media_tests
+            invite_tests
+            test "$(q "SELECT NOT EXISTS (SELECT 1 FROM public.chat_groups g LEFT JOIN chatter_invite_internal.group_member_counters c ON c.group_id=g.id WHERE COALESCE(c.member_count,0) <> (SELECT count(*) FROM public.chat_group_members m WHERE m.group_id=g.id))")" = t
+            echo "PASS combined original business SQL tests: $db"
+            # Seed real private media state before invite rollback, compare data and access.
+            run_sql "$media/07b_seed_pre_rollback_state.sql"
+            before="$(q "SELECT jsonb_agg(to_jsonb(m) ORDER BY id) FROM public.media_objects m")"
+            test -n "$before"
+            test "$(q "SELECT has_function_privilege('authenticated','chatter_internal.can_access_conv(text)','EXECUTE') AND has_function_privilege('authenticated','public.register_media_upload(text,text,text,uuid,uuid,text,text,bigint)','EXECUTE')")" = t
+            run_sql "$invite/02_rollback_safe_invite.sql"
+            test "$(q "SELECT jsonb_agg(to_jsonb(m) ORDER BY id) FROM public.media_objects m")" = "$before"
+            test "$(q "SELECT to_regnamespace('chatter_invite_internal') IS NULL AND has_function_privilege('authenticated','chatter_internal.can_access_conv(text)','EXECUTE') AND has_function_privilege('authenticated','public.register_media_upload(text,text,text,uuid,uuid,text,text,bigint)','EXECUTE')")" = t
+            media_tests
+            echo "PASS invite rollback preserved real private media data and RLS: $db"
+            run_sql "$invite/01_migration_safe_invite.sql"
+            run_sql "$media/02_rollback_and_resume_phase2.sql"
+            run_sql "$media/08_post_rollback_assertions.sql"
+            invite_tests
+            echo "PASS private media data-preserving rollback and invitation functionality: $db"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: combined-r6-pg${{ matrix.pg }}-evidence
+          path: ${{ runner.temp }}/combined-r6-evidence
+          retention-days: 7
