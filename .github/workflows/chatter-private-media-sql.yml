@@ -42,6 +42,8 @@ jobs:
           mkdir "$RUNNER_TEMP/private-media-pg"
           tar -xJf "$RUNNER_TEMP/private-media-pg.tar.xz" -C "$RUNNER_TEMP/private-media-pg"
           test "$(find "$RUNNER_TEMP/private-media-pg" -type f | wc -l)" = 8
+          python3 ci-isolated/production-contract/adapt_fixture.py "$RUNNER_TEMP/private-media-pg" pg
+          cp ci-isolated/production-contract/09_contract_assertions.sql "$RUNNER_TEMP/private-media-pg/staging_ci/"
       - name: Run original SQL migration, permissions, E2E assertions and rollback
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
@@ -53,7 +55,7 @@ jobs:
           actual="$(docker exec "$PG_CONTAINER" psql -X -U postgres -d chatter_staging -Atqc "SELECT current_database() || ':' || (current_setting('server_version_num')::int / 10000)::text")"
           test "$actual" = "chatter_staging:$PG_MAJOR"
           root="$RUNNER_TEMP/private-media-pg/staging_ci"
-          for file in 00_base_chatter_staging_schema.sql 00_preflight_schema_check.sql 01_migration_phase2_schema_and_rls.sql 06_live_pg_rls_tests.sql 07_e2e_private_media_pg_tests.sql 07b_seed_pre_rollback_state.sql 02_rollback_and_resume_phase2.sql 08_post_rollback_assertions.sql; do
+          for file in 00_base_chatter_staging_schema.sql 00_preflight_schema_check.sql 01_migration_phase2_schema_and_rls.sql 06_live_pg_rls_tests.sql 07_e2e_private_media_pg_tests.sql 09_contract_assertions.sql 07b_seed_pre_rollback_state.sql 02_rollback_and_resume_phase2.sql 08_post_rollback_assertions.sql; do
             test -s "$root/$file"
             echo "::group::$file"
             docker exec -i "$PG_CONTAINER" psql -X -U postgres -d chatter_staging -v ON_ERROR_STOP=1 < "$root/$file"
@@ -77,4 +79,4 @@ jobs:
               echo "::endgroup::"
             fi
           done
-          echo "All eight original SQL files executed successfully on PG$PG_MAJOR (simulated Supabase base; not official Auth/Storage/Edge acceptance)."
+          echo "All eight original SQL files plus production-contract assertions executed successfully on PG$PG_MAJOR (simulated Supabase base; not official Auth/Storage/Edge acceptance)."
