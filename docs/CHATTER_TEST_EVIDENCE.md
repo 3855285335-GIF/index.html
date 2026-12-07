@@ -28,3 +28,5 @@ E17 final follow-up: rerun 47930728676 completed SUCCESS on PG15 and PG17; both 
 
 ## E18 用户线上实机反馈（2026-12-08 06:10–06:11）
 用户提交三张iPhone截图：消息通知行处于记录与存储组顶部；展开详情出现在组底部；动态滑动后内容区纯白。源代码只读核对 main 1541aba92bb9035075efd08a6c629ac3d24be86c，index.html引用20261206g。确认通知详情位置及toggle行为；确认普通tab未纳入history且动态返回硬编码消息页。用户截图与源码结合支持问题记录，但没有现场iOS日志，不能断言白屏精确根因或当前部署资源与main完全一致。截图不上传公开仓库。
+
+E19: notification layout candidate `ci-isolated/ui-feedback/notify-inline.py`, applied to local copy of mobile r3 (not original). Chromium actual HTML/CSS with scripts stripped, extracted click handler and mocked paintPush/checkSchema, widths 375/390/430/1280. Gap between trigger and detail 168px -> 0px, state visible, controls retained, aria-expanded=true; programmatic second click collapses. Initial full force-click collapse check failed in isolated fixture; real touch/ordinary click repeat, full app, theme/device testing and manifest regeneration remain open. Not merged or published.
