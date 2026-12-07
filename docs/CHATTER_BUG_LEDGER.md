@@ -39,3 +39,16 @@
 - LIVE-UI-01（UI-13）：消息通知行点击后详情远离入口，用户需继续向下滑动才可见。main 1541aba / 20261206g 源码 index.html btn-notify 位于1634附近设置组内，notify-box在整个组后1644；app.js约11503仅切换display。r3候选仍把详情放在整个通知组后。已确认结构性原因；局部候选需完整合流验证。
 - LIVE-UI-02（UI-12）：动态左滑后白屏（用户真机截图）；源码 activateTab只切class、不为普通页面写入导航历史；旧popstate主要处理弹层、聊天、工具及lastChat，动态按钮硬编码返回convs，不记真实来源。确认导航覆盖不足，但白屏精确触发链尚未在真实iOS复现。禁止标记根治。用户要求所有页面记住上一层，滑动真实返回而不是全面禁用手势。
 - LIVE-NOTIFY-01（AND-03/IOS-02）：截图显示已开启及关APP后仍可收到提醒的文案；用户明确原生APP应申请权限。main仍只用网页Notification/PushManager判断；原生权限、订阅与远程能力必须独立校验。截图本身不证明推送实际到达或失败。
+
+## 2026-12-08 r4 append
+- MOB-R4-01: 附件实际514579字节、SHA-256 ef2ff96f139ab3bd907697307f7ecb9b794db6b8540b3c4557b645749cf8d30c；与声明514596/60425f97…不一致，需核实唯一原件。原测试9/10，VM词法const调用缺陷，独立测试副本修正后2/2。
+- MOB-R4-02: pushDisable仍只处理网页订阅，不调用原生通知清理；函数体反例失败。
+- MOB-R4-03: nt-test仍调用firePush远程测试而非原生本地通知；函数体反例失败。
+- MOB-R4-04: 60秒权限请求返回null时写on=0/denied，超时非拒绝；函数体反例失败。
+- NAV-R4-01: 实际app.js popstate不接NAV_HIST；Chromium真实DOM加合成popstate事件后动态未返回。不是iPhone原生手势白屏复现。
+- NAV-R4-02: tab-panel不是滚动容器，main才是；390px实际DOM从我500px→动态→原生回调返回我，main=0。动态显式返回仍硬编码消息页。
+- NAV-R4-03: 原生back不检查隐私veil、通话、锁定form，部分弹层不在其列表；真实函数调用在veil存在时仍切Tab、锁定form仍调用关闭（关闭函数为mock）；需统一安全规则，不宣称隐私已泄露。
+- NAV-R4-04: 只在logout清栈，公共accountGeneration清理路径未接；目前只记Tab/错误scrollTop，无子页/前进/完整状态，未满足UI-12。
+- UI-R4-01: notify-box实际普通点击四宽度通过；store-box实际紧邻但aria-expanded始终false；附件管理完整实际业务未测。不能用mock loadStore代替生产数据验证。
+- UPD-R4-01: bridge已入manifest但脚本src无?v，SW fetch不覆盖该未版本化资源；防混用尚未完成。
+- PERF-02: E20实际r3/r4局部对照通过，仍待混合业务DOM及设备性能基准。
