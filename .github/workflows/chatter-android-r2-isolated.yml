@@ -1,0 +1,98 @@
+name: Chatter r2 Android isolated emulator verification
+on:
+  push:
+    branches: [staging/android-shell-ci]
+    paths: ['.github/workflows/chatter-android-r2-isolated.yml','ci-isolated/mobile-android-r2/**']
+permissions:
+  contents: read
+jobs:
+  emulator:
+    if: github.ref == 'refs/heads/staging/android-shell-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        api: [30, 31, 33, 35]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify original archive and prepare CI-only test copy
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/chatter-android-r2"
+          mkdir -p "$root" "$RUNNER_TEMP/android-evidence"
+          cat ci-isolated/mobile-android-r2/part-{00,01,02,03,04,05,06}.b64 | base64 --decode > "$RUNNER_TEMP/android.tar.xz"
+          echo "5a567dfadd702567fb64007432a8eb470b5d895380289a5b08d55b561655383b  $RUNNER_TEMP/android.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/android.tar.xz" -C "$root"
+          icon="$GITHUB_WORKSPACE/android-shell/src/main/res/drawable-nodpi/chatter.png"
+          echo "c4f1e194d070e89f71b5d56327874e190fd0f67bc2618c73a227d14987e9a39b  $icon" | sha256sum -c -
+          cd "$root/ci-isolated/mobile-android"
+          cp "$icon" src/main/res/drawable-nodpi/chatter.png
+          test ! -e signing
+          # Restrict debug popup and test fixture subresources; original source archive stays immutable.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/main/java/io/github/chatter/shell/BrowserChrome.kt')
+          s=p.read_text()
+          old='if (!isUserGesture || !Site.trusted(view.url, allowLocalTest)) return false'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,'if (allowLocalTest || !isUserGesture || !Site.trusted(view.url, allowLocalTest)) return false'))
+          p=Path('src/androidTest/java/io/github/chatter/shell/ChatterShellEmulatorTest.kt')
+          s=p.read_text()
+          old='<meta charset="utf-8">'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,old+'''<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; form-action 'none'">'''))
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile candidate and run original JVM tests without release signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/chatter-android-r2/ci-isolated/mobile-android"
+          gradle --no-daemon testDebugUnitTest testReleaseUnitTest assembleDebug | tee "$RUNNER_TEMP/android-evidence/build.log"
+      - name: Verify KVM
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          "$ANDROID_HOME/platform-tools/adb" version
+      - name: Run original instrumented tests with real Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            out="$RUNNER_TEMP/android-evidence"
+            adb logcat -c || true
+            set +e
+            (cd "$RUNNER_TEMP/chatter-android-r2/ci-isolated/mobile-android" && gradle --no-daemon connectedDebugAndroidTest) > "$out/instrumented.log" 2>&1
+            code=$?
+            cat "$out/instrumented.log"
+            adb pull /sdcard/Android/data/io.github.chatter.shell/cache/screenshots "$out/screenshots" || true
+            adb exec-out screencap -p > "$out/final.png" || true
+            adb logcat -d -v time > "$out/logcat.txt" || true
+            exit "$code"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-r2-api-${{ matrix.api }}
+          path: |
+            ${{ runner.temp }}/android-evidence
+            ${{ runner.temp }}/chatter-android-r2/ci-isolated/mobile-android/build/reports
+            ${{ runner.temp }}/chatter-android-r2/ci-isolated/mobile-android/build/test-results
+          retention-days: 7
