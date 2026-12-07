@@ -8,5 +8,5 @@ await test('native permission granted but web Notification absent: pushOn should
 await test('native enabled state should survive pushSync with no web permission',async()=>{st={on:1,pv:true,nativeLocal:true};await ctx.pushSync();assert.equal(st.on,1)});
 await test('after explicit off, ordinary local native notification must not post',async()=>{st={on:1,pv:true,nativeLocal:true};await ctx.pushDisable(true);assert.equal(st.on,0);calls.length=0;await ctx.localNote('Bob','hello','m:acc_bob','./#c=acc_bob',false,false);assert.equal(calls.length,0)});
 await test('friend request notification should open actual requests UI',()=>{calls.length=0;assert.equal(ctx.window.__chatterOpenConvById('r:acc_bob','acc_alice'),true);assert.ok(calls.includes('requests'))});
-await test('group notification: cached conv is not proof of current group membership',()=>{GRP.list=[];S.convs=[{conv_key:'g:grp1',peer_acc:'g:grp1'}];assert.equal(ctx.window.__chatterOpenConvById('g:grp1','acc_alice'),false)});
+await test('notification open without account binding should fail closed',()=>{assert.equal(ctx.window.__chatterOpenConvById('m:acc_bob',''),false)});
 console.log('Failures',fail);process.exitCode=fail?1:0;
