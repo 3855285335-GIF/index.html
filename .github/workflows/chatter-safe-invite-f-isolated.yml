@@ -169,6 +169,26 @@ jobs:
           done
           cp "$GITHUB_WORKSPACE/ci-isolated/invite-review-f/review.mjs" review-e.mjs
           node review-e.mjs 2>&1 | tee "$RUNNER_TEMP/invite-f-evidence/adversarial-e.log"
+      - name: Execute strengthened six group races in fresh isolated DB
+        if: always() && steps.reconstruct.outcome == 'success'
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          TEST_DB_URL: postgres://postgres:isolated_test_password@127.0.0.1:5432/chatter_group_review
+          CHATTER_TEST_DB_CONFIRMED: local_isolated
+        run: |
+          set -euo pipefail
+          unset PGSERVICE PGSERVICEFILE PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGOPTIONS PGPASSWORD
+          test -n "$PG_CONTAINER"
+          test "$TEST_DB_URL" = 'postgres://postgres:isolated_test_password@127.0.0.1:5432/chatter_group_review'
+          cd "$RUNNER_TEMP/chatter-invite-f/ci-isolated/safe-invite/sql"
+          docker exec "$PG_CONTAINER" psql -X -U postgres -d chatter_test -v ON_ERROR_STOP=1 -c 'CREATE DATABASE chatter_group_review'
+          for f in 00b_isolated_prod_like_baseline.sql 01_migration_safe_invite.sql; do
+            docker exec -i "$PG_CONTAINER" psql -X -U postgres -d chatter_group_review -v ON_ERROR_STOP=1 < "$f"
+          done
+          python3 "$GITHUB_WORKSPACE/ci-isolated/invite-review-f/strengthen_group_tests.py"
+          node --check 03b_review_group.mjs
+          node 03b_review_group.mjs 2>&1 | tee "$RUNNER_TEMP/invite-f-evidence/group-review.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
