@@ -1,0 +1,179 @@
+name: Chatter Edge hardening candidate official isolated full-stack
+on:
+  push:
+    branches: [staging/private-media-ci]
+    paths:
+      - '.github/workflows/chatter-private-media-edge-hardening.yml'
+permissions:
+  contents: read
+jobs:
+  official-fullstack:
+    if: github.ref == 'refs/heads/staging/private-media-ci'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: supabase/setup-cli@v1
+        with:
+          version: v2.20.1
+      - name: Verify original archives and unpack to separate workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/chatter-fullstack"
+          mkdir -p "$root"
+          cat ci-isolated/private-media-pg/part-{00,01,02,03,04,05,06,07}.b64 | base64 --decode > "$RUNNER_TEMP/sql.tar.xz"
+          cat ci-isolated/private-media-fullstack/part-{00,01,02,03}.b64 | base64 --decode > "$RUNNER_TEMP/runtime.tar.xz"
+          echo "f53959c2437e722b49a3c90e90841f6b1cf41c742c749e4c5961404ee4fde425  $RUNNER_TEMP/sql.tar.xz" | sha256sum -c -
+          echo "8c79b52886a6abd090a845f8d7815dddfceddc0727be525ed7e8b36c5d9e50d1  $RUNNER_TEMP/runtime.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/sql.tar.xz" -C "$root"
+          tar -xJf "$RUNNER_TEMP/runtime.tar.xz" -C "$root"
+          test "$(find "$root" -type f | wc -l)" = 12
+          test ! -e "$root/supabase/migrations"
+          test ! -e "$root/supabase/.temp"
+          grep -Fx 'project_id = "chatter-ephemeral-ci"' "$root/supabase/config.toml"
+          cd "$root"
+          # Correct only synthetic fixture mismatch, keep original archive and all assertions.
+          # Add hard connection guards before any SQL and any E2E HTTP requests.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('supabase_e2e/00_chatter_business_base_for_supabase.sql')
+          s=p.read_text()
+          old="select case when a <= b then a || '|' || b else b || '|' || a end;"
+          new="""select case when (a collate "C") < (b collate "C") then a || '::' || b else b || '::' || a end;"""
+          assert s.count(old)==1
+          p.write_text(s.replace(old,new))
+          p=Path('supabase_e2e/e2e_fullstack_private_media.mjs')
+          s=p.read_text()
+          for old,new in [('alice_e2e|bob_e2e','alice_e2e::bob_e2e'),('alice_e2e|carol_e2e','alice_e2e::carol_e2e')]:
+              assert s.count(old)==1
+              s=s.replace(old,new)
+          anchor="function psql(sql) {"
+          guard="""const db = new URL(DB_URL);
+          if (process.env.CHATTER_ISOLATED_CI !== '1' || !process.env.SUPABASE_DB_URL ||
+              db.protocol !== 'postgresql:' || !['127.0.0.1','localhost'].includes(db.hostname) ||
+              db.port !== '54322' || db.pathname !== '/postgres' || db.username !== 'postgres' ||
+              db.search || db.hash || SUPABASE_URL !== 'http://127.0.0.1:54321') {
+            throw new Error('SAFETY ABORT: unexpected local database or API target');
+          }
+          const localFetch = globalThis.fetch;
+          globalThis.fetch = (url, opts = {}) => {
+            const target = new URL(String(url));
+            if (target.origin !== SUPABASE_URL || target.username || target.password) {
+              throw new Error('SAFETY ABORT: nonlocal HTTP target');
+            }
+            return localFetch(target, {...opts, redirect:'error'});
+          };
+
+          """
+          assert s.count(anchor)==1
+          s=s.replace(anchor,guard+anchor)
+          assert s.count("[DB_URL, '-v'")==2
+          s=s.replace("[DB_URL, '-v'","['-X', DB_URL, '-v'")
+          p.write_text(s)
+          PY
+          python3 "$GITHUB_WORKSPACE/ci-isolated/production-contract/adapt_fixture.py" "$root" fullstack
+          cp "$GITHUB_WORKSPACE/ci-isolated/production-contract/09_contract_assertions.sql" staging_ci/
+          node --check supabase_e2e/e2e_fullstack_private_media.mjs
+      - name: Apply reviewed candidate only to isolated local Edge source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/chatter-fullstack"
+          python3 "$GITHUB_WORKSPACE/ci-isolated/self-review/apply-edge-hardening.py" supabase/functions/chatter-media-sign/index.ts
+          sha256sum supabase/functions/chatter-media-sign/index.ts
+          EDGE_SOURCE="$PWD/supabase/functions/chatter-media-sign/index.ts" node --test "$GITHUB_WORKSPACE/ci-isolated/self-review/edge-regression.mjs"
+      - name: Start official local Supabase services only
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/chatter-fullstack"
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD
+          supabase --version
+          command -v psql || (sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client)
+          supabase start --exclude studio,inbucket,imgproxy,logflare,vector,supavisor
+      - name: Validate ephemeral API and DB target before first psql
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/chatter-fullstack"
+          umask 077
+          supabase status -o env > "$RUNNER_TEMP/sb-ci.env"
+          python3 - <<'PY'
+          import os, shlex
+          from urllib.parse import urlsplit
+          from pathlib import Path
+          vals={}
+          for line in Path(os.environ['RUNNER_TEMP'],'sb-ci.env').read_text().splitlines():
+              if '=' not in line: continue
+              k,v=line.split('=',1)
+              if k in {'API_URL','DB_URL','ANON_KEY','SERVICE_ROLE_KEY'}:
+                  tokens=shlex.split(v)
+                  assert len(tokens)==1
+                  vals[k]=tokens[0]
+          a=urlsplit(vals['API_URL'])
+          d=urlsplit(vals['DB_URL'])
+          assert a.scheme=='http' and a.hostname in ('localhost','127.0.0.1') and a.port==54321 and a.path in ('','/') and not (a.username or a.password or a.query or a.fragment)
+          assert d.scheme=='postgresql' and d.hostname in ('localhost','127.0.0.1') and d.port==54322 and d.path=='/postgres' and d.username=='postgres' and not (d.query or d.fragment)
+          assert vals['ANON_KEY'] and vals['SERVICE_ROLE_KEY']
+          with open(os.environ['GITHUB_ENV'],'a') as f:
+              for k,v in {'SUPABASE_URL':'http://127.0.0.1:54321','SUPABASE_DB_URL':vals['DB_URL'],'SUPABASE_ANON_KEY':vals['ANON_KEY'],'SUPABASE_SERVICE_ROLE_KEY':vals['SERVICE_ROLE_KEY'],'CHATTER_ISOLATED_CI':'1'}.items():
+                  assert '\n' not in v and '\r' not in v
+                  if 'KEY' in k or k=='SUPABASE_DB_URL':
+                      print('::add-mask::'+v)
+                  f.write(k+'='+v+'\n')
+          print('Verified ephemeral local API and database ports; no production credentials used.')
+          PY
+          rm -f "$RUNNER_TEMP/sb-ci.env"
+      - name: Real Supabase database migration and original SQL assertions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/chatter-fullstack"
+          unset PGSERVICE PGSERVICEFILE PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGOPTIONS
+          test "$CHATTER_ISOLATED_CI" = 1
+          actual="$(psql -X "$SUPABASE_DB_URL" -Atqc "SELECT current_database() || ':' || (current_setting('server_version_num')::int / 10000)::text")"
+          test "$actual" = postgres:15
+          for file in supabase_e2e/00_chatter_business_base_for_supabase.sql staging_ci/00_preflight_schema_check.sql staging_ci/01_migration_phase2_schema_and_rls.sql staging_ci/06_live_pg_rls_tests.sql staging_ci/07_e2e_private_media_pg_tests.sql staging_ci/09_contract_assertions.sql; do
+            echo "::group::$file"
+            psql -X "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f "$file"
+            echo "::endgroup::"
+          done
+      - name: Start and verify real local Edge Runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/chatter-fullstack"
+          if [ "$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' -X OPTIONS "$SUPABASE_URL/functions/v1/chatter-media-sign")" != 204 ]; then
+            nohup supabase functions serve chatter-media-sign --no-verify-jwt > "$RUNNER_TEMP/chatter-edge.log" 2>&1 &
+          fi
+          for i in $(seq 1 60); do
+            if [ "$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' -X OPTIONS "$SUPABASE_URL/functions/v1/chatter-media-sign")" = 204 ]; then
+              echo "Local Edge Function ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
+      - name: Original full-stack Auth Storage PostgREST Edge and rollback E2E
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/chatter-fullstack"
+          unset PGSERVICE PGSERVICEFILE PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGOPTIONS
+          ROLLBACK_SQL_PATH=staging_ci/02_rollback_and_resume_phase2.sql node --test supabase_e2e/e2e_fullstack_private_media.mjs
+      - name: Always destroy local stack
+        if: always()
+        shell: bash
+        run: |
+          if [ -d "$RUNNER_TEMP/chatter-fullstack/supabase" ]; then
+            cd "$RUNNER_TEMP/chatter-fullstack"
+            unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD
+            supabase stop --no-backup
+          fi
+          rm -f "$RUNNER_TEMP/sb-ci.env"
