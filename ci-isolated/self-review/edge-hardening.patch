@@ -1,0 +1,55 @@
+--- a/edge.ts
++++ b/edge.ts
+@@ -42,13 +42,14 @@
+ const rateBucket = new Map();
+ export function resetRateLimitForTest() { rateBucket.clear(); }
+ export function checkRateLimit(actor, nowMs = Date.now()) {
+-  if (rateBucket.size > RATE_MAX_ENTRIES) {
+-    for (const [k, v] of rateBucket.entries()) {
+-      if (nowMs >= v.resetAt) rateBucket.delete(k);
+-    }
+-  }
+-  const rec = rateBucket.get(actor);
++  let rec = rateBucket.get(actor);
+   if (!rec || nowMs >= rec.resetAt) {
++    if (!rec && rateBucket.size >= RATE_MAX_ENTRIES) {
++      for (const [k, v] of rateBucket) {
++        if (nowMs >= v.resetAt) rateBucket.delete(k);
++      }
++      if (rateBucket.size >= RATE_MAX_ENTRIES) return false;
++    }
+     rateBucket.set(actor, { n: 1, resetAt: nowMs + RATE_WINDOW_MS });
+     return true;
+   }
+@@ -116,11 +117,28 @@
+ 
+ async function fetchWithTimeout(fetchImpl, url, init, timeoutMs = UPSTREAM_TIMEOUT_MS) {
+   const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+-  const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
++  let timer;
+   try {
+-    return await fetchImpl(url, ctl ? { ...init, signal: ctl.signal } : init);
++    const operation = async () => {
++      const res = await fetchImpl(url, ctl ? { ...init, signal: ctl.signal } : init);
++      if (!res.ok) {
++        if (res.body) void res.body.cancel().catch(() => {});
++        return { ok: false, status: res.status };
++      }
++      const data = await res.json();
++      return { ok: true, status: res.status, json: async () => data };
++    };
++    const deadline = new Promise((_, reject) => {
++      timer = setTimeout(() => {
++        const err = new Error('upstream timeout');
++        err.name = 'AbortError';
++        reject(err);
++        ctl?.abort();
++      }, timeoutMs);
++    });
++    return await Promise.race([operation(), deadline]);
+   } finally {
+-    if (timer) clearTimeout(timer);
++    clearTimeout(timer);
+   }
+ }
+ 
