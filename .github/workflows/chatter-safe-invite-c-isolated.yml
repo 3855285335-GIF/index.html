@@ -59,11 +59,11 @@ jobs:
           anchor='GRANT USAGE ON SCHEMA public, auth, extensions TO anon, authenticated, service_role;'
           assert s.count(anchor)==1
           s=s.replace(anchor,anchor+'''
-          CREATE OR REPLACE FUNCTION auth.jwt() RETURNS JSONB LANGUAGE sql STABLE AS $
+          CREATE OR REPLACE FUNCTION auth.jwt() RETURNS JSONB LANGUAGE sql STABLE AS $fixture_jwt$
             SELECT COALESCE(NULLIF(current_setting('request.jwt.claims',true), '')::jsonb,
               jsonb_build_object('sub',current_setting('request.jwt.claim.sub',true),
                                  'role',current_setting('role',true),'is_anonymous',false));
-          $;
+          $fixture_jwt$;
           ''')
           p.write_text(s)
           p=Path('03_live_pg_invite_tests.sql')
