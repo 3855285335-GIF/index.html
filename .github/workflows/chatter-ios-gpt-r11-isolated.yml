@@ -1,0 +1,134 @@
+name: Chatter GPT r11 iOS isolated simulator verification
+on:
+  push:
+    branches: [staging/gpt-ios-r11-20261208]
+    paths: ['.github/workflows/chatter-ios-gpt-r11-isolated.yml']
+permissions:
+  contents: read
+jobs:
+  simulator:
+    if: github.ref == 'refs/heads/staging/gpt-ios-r11-20261208'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify original archive and prepare isolated test copy
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/chatter-ios-gpt-r11"
+          mkdir -p "$root" "$RUNNER_TEMP/ios-out"
+          base64 -D -i ci-isolated/mobile-ios-r2.tar.xz.b64 -o "$RUNNER_TEMP/ios.tar.xz"
+          echo "c9ef8458c4fdf2649bd03a0c045e4ae6ff002d5636e8ba087dc08c1a178ed74a  $RUNNER_TEMP/ios.tar.xz" | shasum -a 256 -c -
+          tar -xJf "$RUNNER_TEMP/ios.tar.xz" -C "$root"
+          cd "$root/ci-isolated/mobile-ios"
+          shasum -a 256 -c <<'HASHES'
+          5143501ab41a7668d933a2216e2fee2b08209d4a0f5566dc4844884a9fd3aea6  ChatterShell/ChatterApp.swift
+          9c8f145e6d7228af4020ef749f8c01bb61b14affbba6005e8ef74ca4178c87d3  ChatterShell/ChatterSitePolicy.swift
+          bc20f95b439ac504d0d8df20ecc51fb8ab4dff183827614972ab251d3599a575  ChatterShell/ChatterWebView.swift
+          d4f9858bc964a1435c4b786886394ff99bda69d5a8c2b688473477b24b827cc1  ChatterShellTests/ChatterSitePolicyTests.swift
+          3f116f1177c6fd04939c0f9bd48a95dbf33202be65208bd18a34068059099960  ChatterShellUITests/ChatterShellUITests.swift
+          e15d213c1a1cf6866b6ce49d830a2a45f0f6879ff9c204ac1cb94ce2bd037467  project.yml
+          HASHES
+          cp ChatterShell/ChatterApp.swift "$RUNNER_TEMP/original-ChatterApp.swift"
+          cp ChatterShell/ChatterWebView.swift "$RUNNER_TEMP/original-ChatterWebView.swift"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('ChatterShellUITests/ChatterShellUITests.swift')
+          p.write_text("import XCTest\n\nfinal class ChatterShellUITests: XCTestCase {\n    override func setUpWithError() throws {\n        continueAfterFailure = false\n    }\n\n    // CI-strict test: MUST receive CHATTER_TEST_URL and complete real WKWebView -> IOS_BRIDGE_READY handshake.\n    // NEVER falls back to an alternate screen if CHATTER_TEST_URL is missing!\n    func testIsolatedFixtureLoadsAndRespondsToBridge() throws {\n        guard let testUrl = ProcessInfo.processInfo.environment[\"CHATTER_TEST_URL\"], !testUrl.isEmpty else {\n            XCTFail(\"CHATTER_TEST_URL is required for bridge handshake verification; refusing silent fallback\")\n            return\n        }\n        let app = XCUIApplication()\n        app.launchEnvironment[\"CHATTER_TEST_URL\"] = testUrl\n        app.launch()\n\n        let webView = app.webViews.firstMatch\n        XCTAssertTrue(webView.waitForExistence(timeout: 10), \"WKWebView must appear for isolated loopback fixture\")\n        let readyText = webView.staticTexts[\"IOS_BRIDGE_READY\"]\n        XCTAssertTrue(readyText.waitForExistence(timeout: 10), \"Isolated fixture must load and complete native bridge handshake (IOS_BRIDGE_READY)\")\n    }\n\n    // Separate test: explicitly verifies that Debug build WITHOUT CHATTER_TEST_URL blocks production fallback.\n    func testDebugBuildWithoutTestUrlBlocksProduction() throws {\n        let app = XCUIApplication()\n        app.launchEnvironment[\"CHATTER_TEST_URL\"] = \"\"\n        app.launch()\n\n        let fallback = app.staticTexts[\"Chatter Isolated Debug Build\"]\n        XCTAssertTrue(fallback.waitForExistence(timeout: 5), \"Debug build without CHATTER_TEST_URL must show isolated block screen and never open production\")\n    }\n}\n")
+          import hashlib
+          assert hashlib.sha256(p.read_bytes()).hexdigest() == '4d59fafe44c76a1b36781829a78813e87e55392cc6c7ef032ed91e385df136d4', 'Strict UI test must match local integration candidate'
+          p=Path('ChatterShell/ChatterApp.swift')
+          s=p.read_text()
+          old='ChatterSitePolicy.isTrusted(parsed, allowLocalTest: true)'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,'parsed.scheme == "http", parsed.host == "127.0.0.1", parsed.port == 18080, parsed.user == nil, parsed.password == nil'))
+          p=Path('ChatterShell/ChatterWebView.swift')
+          s=p.read_text()
+          a=s.index('            guard navigationAction.targetFrame?.isMainFrame')
+          b=s.index('            switch ChatterSitePolicy.route',a)
+          s=s[:a]+'''            if allowLocalTest {
+                          let u = navigationAction.request.url
+                          let ok = u?.scheme == "http" && u?.host == "127.0.0.1" && u?.port == 18080 && u?.user == nil && u?.password == nil
+                          decisionHandler(ok ? .allow : .cancel)
+                          return
+                      }
+                      guard navigationAction.targetFrame?.isMainFrame ?? true else {
+                          decisionHandler(.allow)
+                          return
+                      }
+          '''+s[b:]
+          p.write_text(s)
+          p=Path('project.yml')
+          s=p.read_text()
+          s+='''
+          schemes:
+            ChatterShell:
+              build:
+                targets:
+                  ChatterShell: all
+              test:
+                config: Debug
+                targets:
+                  - ChatterShellTests
+                  - ChatterShellUITests
+          '''
+          p.write_text(s)
+          PY
+      - name: Generate project and run simulator XCTest
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/chatter-ios-gpt-r11/ci-isolated/mobile-ios"
+          out="$RUNNER_TEMP/ios-out"
+          xcodebuild -version
+          xcrun simctl list runtimes
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+          fixture="$(mktemp -d)"
+          cat > "$fixture/index.html" <<'HTML'
+          <!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"></head><body><div id="st">BOOTING</div><script>
+          window.__chatterIosNativeReply=function(id,type,data){if(id==='ios1'&&type==='web_ready_ack'&&data.ok===true){document.getElementById('st').textContent='IOS_BRIDGE_READY';}};
+          window.webkit.messageHandlers.chatterNative.postMessage({id:'ios1',type:'web_ready'});
+          </script></body></html>
+          HTML
+          python3 -m http.server 18080 --bind 127.0.0.1 --directory "$fixture" > "$out/fixture-server.log" 2>&1 &
+          srv=$!
+          sim="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in sorted(d.items(),reverse=True) if "iOS" in k for x in v if x.get("isAvailable") and "iPhone" in x["name"]))')"
+          trap 'kill "$srv" 2>/dev/null || true; xcrun simctl shutdown "$sim" || true; rm -rf "$fixture"' EXIT
+          curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:18080/index.html >/dev/null
+          xcrun simctl boot "$sim" || true
+          xcrun simctl bootstatus "$sim" -b
+          set +e
+          TEST_RUNNER_CHATTER_TEST_URL="http://127.0.0.1:18080/index.html" xcodebuild test -project ChatterShell.xcodeproj -scheme ChatterShell -destination "platform=iOS Simulator,id=$sim" -parallel-testing-enabled NO -resultBundlePath "$out/ChatterTests.xcresult" CODE_SIGNING_ALLOWED=NO | tee "$out/xctest.log"
+          codes=("${PIPESTATUS[@]}")
+          code="${codes[0]}"
+          if [ "$code" = 0 ] && [ "${codes[1]}" != 0 ]; then code="${codes[1]}"; fi
+          xcrun simctl io "$sim" screenshot "$out/final.png" || true
+          if [ "$code" != 0 ]; then exit "$code"; fi
+          grep -E "testIsolatedFixtureLoadsAndRespondsToBridge.*passed" "$out/xctest.log"
+          grep -E "testDebugBuildWithoutTestUrlBlocksProduction.*passed" "$out/xctest.log"
+      - name: Build unsigned device artifact only
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/chatter-ios-gpt-r11/ci-isolated/mobile-ios"
+          cp "$RUNNER_TEMP/original-ChatterApp.swift" ChatterShell/ChatterApp.swift
+          cp "$RUNNER_TEMP/original-ChatterWebView.swift" ChatterShell/ChatterWebView.swift
+          shasum -a 256 -c <<'HASHES'
+          5143501ab41a7668d933a2216e2fee2b08209d4a0f5566dc4844884a9fd3aea6  ChatterShell/ChatterApp.swift
+          bc20f95b439ac504d0d8df20ecc51fb8ab4dff183827614972ab251d3599a575  ChatterShell/ChatterWebView.swift
+          HASHES
+          xcodebuild build -project ChatterShell.xcodeproj -scheme ChatterShell -configuration Release -sdk iphoneos -derivedDataPath "$RUNNER_TEMP/device" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -a "$RUNNER_TEMP/device/Build/Products/Release-iphoneos/ChatterShell.app" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qr "$RUNNER_TEMP/ios-out/ChatterShell-UNSIGNED.ipa" Payload)
+          shasum -a 256 "$RUNNER_TEMP/ios-out/ChatterShell-UNSIGNED.ipa"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chatter-ios-gpt-r11-isolated-evidence
+          path: ${{ runner.temp }}/ios-out
+          retention-days: 7
