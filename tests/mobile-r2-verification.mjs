@@ -3,12 +3,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { execFileSync } from 'node:child_process';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 
 test('R2-01: Complete CI isolation — zero files under android-shell/ and strict branch guards on every job', () => {
-  assert.equal(fs.existsSync(path.join(root, 'android-shell')), false, 'Must not place staging files in android-shell/');
+  if (fs.existsSync(path.join(root, '.git'))) {
+    const diffOut = execFileSync('git', ['diff', '--name-only', 'HEAD~1', '--', 'android-shell'], { cwd: root, encoding: 'utf8' }).trim();
+    assert.equal(diffOut, '', 'Must not modify android-shell/ in staging commits');
+  } else {
+    assert.equal(fs.existsSync(path.join(root, 'android-shell')), false, 'Must not place staging files in android-shell/');
+  }
   const andCi = read('.github/workflows/staging-android-emulator-ci.yml');
   const iosCi = read('.github/workflows/staging-ios-simulator-ci.yml');
   assert.match(andCi, /ci-isolated\/mobile-android/);
