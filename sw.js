@@ -3,7 +3,7 @@
    2) 加速打开：带版本号的程序文件（app.js?v=…）和依赖库存在手机里，第二次打开不用再下载；
       页面本身先联网取，2.5 秒取不到才用手机里存的（所以新版本照样第一次打开就生效，网不好时也能秒开）；
    3) 聊天和朋友圈的图片存在手机里（最多 300 张），看过的图再打开不用重新下载。 */
-const SW_BUILD = '8.6';
+const SW_BUILD = '8.6.8';
 const SHELL = 'chatter-shell-v1', IMG_MAX = 300;
 const IMG_PREFIX = 'https://uaoiqbxptnbrvkzjwguc.supabase.co/storage/v1/object/public/chat-media/';
 
@@ -646,7 +646,26 @@ self.addEventListener('message', e => {
   const d = e && e.data;
   if (!d) return;
   if (d.t === 'client-version' && d.v && e.source && e.source.id) {
-    clientVersions.set(e.source.id, String(d.v));
+    const cv = String(d.v);
+    clientVersions.set(e.source.id, cv);
+    // 旧客户端（如卡在 20261205u 的设备）上报旧版本号时，复用既有 verCmp / versionOfHtml / cacheHtmlAtomically 后台预落盘，绝不强制刷新正在操作中的页面
+    if (verCmp('20261209a', cv) > 0) {
+      const preJob = (async () => {
+        try {
+          const scopeUrl = new URL('./', self.registration.scope).href;
+          const r = await fetch(scopeUrl, { cache: 'no-cache', credentials: 'same-origin' });
+          if (r && r.ok) {
+            const html = await r.text();
+            const nv = versionOfHtml(html);
+            if (nv && verCmp(nv, cv) > 0) {
+              const res = new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+              await cacheHtmlAtomically(caches.open(SHELL), scopeUrl, res, scopeUrl, []);
+            }
+          }
+        } catch (err) {}
+      })();
+      if (e.waitUntil) e.waitUntil(preJob);
+    }
     return;
   }
   if (d.t !== 'stage-html') return;

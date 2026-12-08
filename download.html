@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <title>Chatter 统一下载与安装指南</title>
+  <style>
+    :root { --bg: #f6f3ee; --card: #ffffff; --ink: #221e28; --muted: #666072; --accent: #5248c2; --line: rgba(34,30,40,.12); --warn-bg: #fff6e5; --warn-ink: #7a4b00; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #12101c; --card: #1d1a2b; --ink: #f4f1ec; --muted: #aba5ba; --accent: #9b94ff; --line: rgba(255,255,255,.12); --warn-bg: #2f2414; --warn-ink: #f7c97e; }
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; line-height: 1.6; touch-action: manipulation; }
+    .wrap { max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; }
+    h1 { font-size: 24px; margin: 0 0 8px; }
+    .sub { color: var(--muted); font-size: 14px; margin: 0 0 20px; }
+    .pill { display: inline-block; padding: 4px 12px; border-radius: 999px; background: rgba(82,72,194,.12); color: var(--accent); font-size: 13px; margin-bottom: 18px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 18px; margin-bottom: 16px; }
+    .card h2 { font-size: 18px; margin: 0 0 8px; }
+    .meta { font-size: 13px; color: var(--muted); margin: 0 0 12px; }
+    .btn { display: inline-block; padding: 10px 18px; border-radius: 12px; background: var(--accent); color: #fff; text-decoration: none; font-size: 14px; font-weight: 600; margin-right: 8px; margin-bottom: 8px; }
+    .btn.sec { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+    .notice { background: var(--warn-bg); color: var(--warn-ink); border-radius: 12px; padding: 10px 14px; font-size: 13px; margin-top: 10px; }
+    ul { margin: 8px 0 0; padding-left: 20px; font-size: 14px; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Chatter 统一下载与安装中心</h1>
+    <p class="sub">聊得舒服、约得轻松、回忆留得住。Android、iOS 与网页端共用同一套账号和聊天数据。</p>
+    <div class="pill" id="detected-platform">正在识别当前设备...</div>
+
+    <section class="card" id="card-android">
+      <h2>Android 安卓安装包（APK）</h2>
+      <p class="meta">应用标识：<code>io.github.chatter.shell</code> · 支持 Android 7.0 及以上</p>
+      <a class="btn" href="https://github.com/3855285335-GIF/index.html/releases/download/android-latest/Chatter.apk" rel="noopener">下载当前正式版 APK（1.0.0）</a>
+      <a class="btn sec" href="https://github.com/3855285335-GIF/index.html/actions" rel="noopener">查看测试分支 Debug APK 构建</a>
+      <div class="notice">
+        <strong>诚实说明：</strong>当前正式下载入口仍为旧正式版（versionCode=1），尚未合入最新候选修复；隔离测试分支产出的 Debug APK 使用测试签名，<strong>不能直接覆盖安装</strong>正式版（需先卸载正式版或待统一正式签名发布）。
+      </div>
+    </section>
+
+    <section class="card" id="card-ios">
+      <h2>iPhone / iPad（iOS 安装方案）</h2>
+      <p class="meta">当前状态：已完成 Swift + WKWebView 原生工程与无签名真机架构包（UNSIGNED IPA），<strong>暂未购买付费苹果开发者证书</strong>。</p>
+      <a class="btn" href="./index.html">立即使用 iOS 网页版 / 添加到主屏幕</a>
+      <div class="notice">
+        <strong>关于无签名 IPA 与免费自签（Windows + iPhone）：</strong>
+        <ul>
+          <li>无签名 IPA <strong>无法</strong>直接点开安装到未越狱 iPhone，因此本页不提供虚假的“一键安装 IPA”按钮。</li>
+          <li>如需零费用体验原生壳，可使用 Windows 电脑配合 <strong>Sideloadly</strong> 或 <strong>AltStore</strong>，用自己的免费 Apple ID 对无签名 IPA 进行个人自签安装。</li>
+          <li>免费个人自签限制：每 <strong>7 天</strong>需续签一次、最多同时安装 3 个自签应用、不支持 APNs 系统离线推送与 Universal Links。</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="card" id="card-web">
+      <h2>网页版与桌面端（Web / PWA）</h2>
+      <p class="meta">支持 Chrome、Edge、Safari 桌面与手机浏览器，免安装直接同步全部聊天记录。</p>
+      <a class="btn" href="./index.html">打开 Chatter 网页版</a>
+      <ul>
+        <li>Android 浏览器：点右上角菜单 → 添加到主屏幕，可开启完整 Web Push 系统通知。</li>
+        <li>iPhone Safari：点底部分享按钮 → 添加到主屏幕（iOS 16.4+ 支持主屏幕网页通知）。</li>
+      </ul>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      var ua = navigator.userAgent || '';
+      var el = document.getElementById('detected-platform');
+      if (/iPhone|iPad|iPod/i.test(ua)) {
+        el.textContent = '已识别：iOS 设备（推荐先使用主屏幕网页版，或按下方免费自签指南安装）';
+      } else if (/Android/i.test(ua)) {
+        el.textContent = '已识别：Android 设备（可直接下载 APK 或使用 Chrome/Edge 主屏幕版）';
+      } else {
+        el.textContent = '已识别：桌面浏览器（直接打开网页版即可使用 372px 双栏布局）';
+      }
+      document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { passive: false });
+    })();
+  </script>
+</body>
+</html>
