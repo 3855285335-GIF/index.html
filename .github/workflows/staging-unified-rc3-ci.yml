@@ -1,0 +1,163 @@
+name: Staging Unified RC3 CI (Web 49/49 + Android Debug APK + iOS Strict Simulator)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'staging/unified-rc3-20261209'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-unified-rc3-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web-and-sec-suite:
+    if: github.ref == 'refs/heads/staging/unified-rc3-20261209'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run all 49 Node tests + SEC r5 self-test
+        run: |
+          set -euo pipefail
+          node tests/sec/sec-backend-matrix-runner.mjs --self-test
+          SEC_RUNNER=tests/sec/sec-backend-matrix-runner.mjs node --test \
+            tests/mobile-r2-verification.mjs \
+            tests/mobile-r3-real-app-tests.mjs \
+            tests/mobile-r6-nav-controller.mjs \
+            tests/sec-perf-baseline.mjs \
+            tests/priv-r11-preview-ordering.mjs \
+            tests/sec-full-audit.mjs \
+            tests/str-capacity-model.mjs \
+            tests/str-capacity-zero-deletion-sweep.mjs \
+            tests/sec/independent-r3.mjs \
+            tests/gpt-r2-original.mjs \
+            tests/sec/sec-mt2-regressions.mjs
+
+  android-unit-and-debug-apk:
+    if: github.ref == 'refs/heads/staging/unified-rc3-20261209'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ci-isolated/mobile-android
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Run JVM unit tests & build installable Debug APK (isolated, never release key)
+        run: |
+          set -euo pipefail
+          gradle --no-daemon testDebugUnitTest testReleaseUnitTest assembleDebug
+          mkdir -p "$RUNNER_TEMP/apk-out"
+          mapfile -t APKS < <(find build/outputs/apk/debug -maxdepth 2 -name '*-debug.apk' | sort)
+          test "${#APKS[@]}" -eq 1
+          APK_PATH="${APKS[0]}"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK_PATH" | tee "$RUNNER_TEMP/apk-out/signature.txt"
+          cp "$APK_PATH" "$RUNNER_TEMP/apk-out/Chatter-debug-rc3.apk"
+          (cd "$RUNNER_TEMP/apk-out" && sha256sum "Chatter-debug-rc3.apk" | tee "Chatter-debug-rc3.apk.sha256")
+      - name: Upload RC3 Debug APK & SHA-256
+        uses: actions/upload-artifact@v4
+        with:
+          name: chatter-rc3-android-debug-apk
+          path: ${{ runner.temp }}/apk-out
+          retention-days: 14
+
+  ios-strict-simulator-and-unsigned-ipa:
+    if: github.ref == 'refs/heads/staging/unified-rc3-20261209'
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ci-isolated/mobile-ios
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install XcodeGen & generate Xcode project
+        run: |
+          set -euo pipefail
+          brew install xcodegen
+          xcodegen generate
+      - name: Run strict iOS Simulator unit + XCUITest (bridge handshake + no-URL production block)
+        run: |
+          set -euo pipefail
+          OUT_DIR="$RUNNER_TEMP/ios-out"
+          mkdir -p "$OUT_DIR"
+          FIXTURE_DIR=$(mktemp -d)
+          cat > "$FIXTURE_DIR/index.html" << 'EOF'
+          <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"></head>
+          <body style="font-family:sans-serif;padding:24px"><div id="st">BOOTING</div>
+          <script>
+            window.__chatterIosNativeReply = function(id, type, data) {
+              if (type === 'web_ready_ack') document.getElementById('st').textContent = 'IOS_BRIDGE_READY';
+            };
+            if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.chatterNative) {
+              window.webkit.messageHandlers.chatterNative.postMessage({ id: 'ios1', type: 'web_ready' });
+            }
+          </script></body></html>
+          EOF
+          python3 -m http.server 18080 --bind 127.0.0.1 --directory "$FIXTURE_DIR" > "$OUT_DIR/fixture-server.log" 2>&1 &
+          SRV_PID=$!
+          trap 'kill $SRV_PID 2>/dev/null || true; rm -rf "$FIXTURE_DIR"' EXIT
+
+          SIM_ID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          data = json.load(sys.stdin)['devices']
+          for rt, devs in sorted(data.items(), reverse=True):
+              if 'iOS' not in rt: continue
+              for d in devs:
+                  if d.get('isAvailable') and 'iPhone' in d.get('name', ''):
+                      print(d['udid']); sys.exit(0)
+          sys.exit(1)
+          ")
+          xcrun simctl boot "$SIM_ID" || true
+          set +e
+          TEST_RUNNER_CHATTER_TEST_URL="http://127.0.0.1:18080/index.html" xcodebuild test \
+            -project ChatterShell.xcodeproj \
+            -scheme ChatterShell \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            CODE_SIGNING_ALLOWED=NO | tee "$OUT_DIR/ios-xctest.log"
+          TEST_EXIT=${PIPESTATUS[0]}
+          xcrun simctl io "$SIM_ID" screenshot "$OUT_DIR/ios-simulator-final.png" || true
+          exit $TEST_EXIT
+      - name: Build explicitly UNSIGNED IPA
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project ChatterShell.xcodeproj \
+            -scheme ChatterShell \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$RUNNER_TEMP/derived" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+          mkdir -p "$RUNNER_TEMP/unsigned-ipa/Payload"
+          cp -a "$RUNNER_TEMP/derived/Build/Products/Release-iphoneos/ChatterShell.app" "$RUNNER_TEMP/unsigned-ipa/Payload/"
+          (cd "$RUNNER_TEMP/unsigned-ipa" && zip -r "$RUNNER_TEMP/ios-out/ChatterShell-RC3-UNSIGNED.ipa" Payload)
+          (cd "$RUNNER_TEMP/ios-out" && sha256sum "ChatterShell-RC3-UNSIGNED.ipa" | tee "ChatterShell-RC3-UNSIGNED.ipa.sha256")
+      - name: Upload RC3 iOS Simulator logs, screenshot & UNSIGNED IPA
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chatter-rc3-ios-simulator-artifacts
+          path: ${{ runner.temp }}/ios-out
+          retention-days: 14

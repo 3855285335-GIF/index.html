@@ -1,0 +1,104 @@
+name: Staging Android Emulator CI (Isolated + Debug APK Archive)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'staging/android-shell-ci'
+    paths:
+      - 'ci-isolated/mobile-android/**'
+      - '.github/workflows/staging-android-emulator-ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-android-emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-tests-and-debug-apk:
+    if: github.ref == 'refs/heads/staging/android-shell-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ci-isolated/mobile-android
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Run JVM unit tests and build installable Debug APK (NEVER uses release key)
+        run: |
+          set -euo pipefail
+          gradle --no-daemon testDebugUnitTest testReleaseUnitTest assembleDebug
+          mkdir -p "$RUNNER_TEMP/apk-out"
+          mapfile -t APKS < <(find build/outputs/apk/debug -maxdepth 2 -name '*-debug.apk' | sort)
+          test "${#APKS[@]}" -eq 1
+          APK_PATH="${APKS[0]}"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK_PATH" | tee "$RUNNER_TEMP/apk-out/signature.txt"
+          cp "$APK_PATH" "$RUNNER_TEMP/apk-out/Chatter-debug-staging.apk"
+          (cd "$RUNNER_TEMP/apk-out" && sha256sum "Chatter-debug-staging.apk" | tee "Chatter-debug-staging.apk.sha256")
+          ls -lh "$RUNNER_TEMP/apk-out/Chatter-debug-staging.apk"
+      - name: Upload installable Debug APK & SHA-256 (AND-05)
+        uses: actions/upload-artifact@v4
+        with:
+          name: chatter-android-debug-staging-apk
+          path: ${{ runner.temp }}/apk-out
+          retention-days: 14
+
+  emulator-matrix:
+    needs: unit-tests-and-debug-apk
+    if: github.ref == 'refs/heads/staging/android-shell-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [30, 31, 33, 35]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify KVM hardware acceleration & Android SDK
+        run: |
+          set -euo pipefail
+          ls -la /dev/kvm
+          sudo chmod 666 /dev/kvm || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "emulator" || true
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          "$ANDROID_HOME/platform-tools/adb" version
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Run isolated instrumented tests on API ${{ matrix.api-level }} (always capture logs & screenshots)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash ci-isolated/mobile-android/scripts/run-emulator-tests.sh "$RUNNER_TEMP/out-api-${{ matrix.api-level }}"
+      - name: Upload emulator screenshots, logs, and test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-emulator-api-${{ matrix.api-level }}
+          path: |
+            ${{ runner.temp }}/out-api-${{ matrix.api-level }}
+            ci-isolated/mobile-android/build/reports/androidTests/connected
+          retention-days: 14

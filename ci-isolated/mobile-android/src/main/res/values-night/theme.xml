@@ -1,0 +1,9 @@
+<resources>
+    <color name="surface">#12101c</color>
+    <color name="ink">#f6f3ee</color>
+    <style name="ShellTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/surface</item>
+        <item name="android:statusBarColor">@color/surface</item>
+        <item name="android:navigationBarColor">@color/surface</item>
+    </style>
+</resources>
