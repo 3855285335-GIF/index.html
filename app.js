@@ -2269,6 +2269,30 @@ function storageKeyFromUrl(url) {
     return m ? decodeURIComponent(m[1]) : '';
   } catch (e) { return ''; }
 }
+const storagePathOwners = new Map();
+let storageOpSeq = 0;
+function claimStoragePath(path) {
+  const opId = ++storageOpSeq;
+  const cur = storagePathOwners.get(path);
+  if (!cur || cur.state !== 'committed') storagePathOwners.set(path, { opId, state: 'inflight' });
+  return opId;
+}
+function commitStoragePath(path, opId) {
+  if (!path) return;
+  storagePathOwners.set(path, { opId: opId || ++storageOpSeq, state: 'committed' });
+}
+function releaseStoragePathIfUncommitted(path, opId) {
+  if (!path) return false;
+  const cur = storagePathOwners.get(path);
+  if (cur && (cur.state === 'committed' || (opId != null && cur.opId !== opId))) return false;
+  if (cur && (opId == null || cur.opId === opId)) storagePathOwners.delete(path);
+  removeStoragePathSilent(path);
+  return true;
+}
+function newOpId() {
+  try { if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID(); } catch (e) {}
+  return 'op_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10) + '_' + Math.random().toString(36).slice(2, 6);
+}
 function removeStoragePathSilent(path) {
   try {
     if (!path || !sb || !sb.storage) return;
@@ -2305,8 +2329,9 @@ async function storageUploadWithTimeout(path, blob, opts, timeoutMs, ctrl) {
   const ms = timeoutMs || 45000;
   const expectedSize = blob && typeof blob.size === 'number' ? blob.size : -1;
   const isActive = () => !ctrl || typeof ctrl.isActive !== 'function' || !!ctrl.isActive();
+  const opId = claimStoragePath(path);
   let lastErr = null, ambiguous = false, settled = false, accepted = false, lateCleaned = false;
-  const cleanupOnce = () => { if (!lateCleaned) { lateCleaned = true; removeStoragePathSilent(path); } };
+  const cleanupOnce = () => { if (!lateCleaned) { lateCleaned = true; releaseStoragePathIfUncommitted(path, opId); } };
   for (let attempt = 0; attempt < 2; attempt++) {
     if (!isActive()) { settled = true; return { data: null, error: new Error('操作已取消'), ambiguous: false, cancelled: true }; }
     let ut = 0;
@@ -2326,7 +2351,7 @@ async function storageUploadWithTimeout(path, blob, opts, timeoutMs, ctrl) {
           if (!isActive()) { settled = true; cleanupOnce(); return { data: null, error: new Error('操作已取消'), ambiguous: false, cancelled: true }; }
           if (expectedSize >= 0 && await verifyUploadedSize(path, expectedSize)) {
             if (!isActive()) { settled = true; cleanupOnce(); return { data: null, error: new Error('操作已取消'), ambiguous: false, cancelled: true }; }
-            accepted = true; settled = true;
+            accepted = true; settled = true; commitStoragePath(path, opId);
             return { data: { path }, error: null, ambiguous: false, cancelled: false };
           }
           settled = true;
@@ -2339,14 +2364,14 @@ async function storageUploadWithTimeout(path, blob, opts, timeoutMs, ctrl) {
         cleanupOnce();
         return { data: null, error: new Error('操作已取消'), ambiguous: false, cancelled: true };
       }
-      accepted = true; settled = true;
+      accepted = true; settled = true; commitStoragePath(path, opId);
       return Object.assign({ ambiguous: false, cancelled: false }, res || { data: { path }, error: null });
     } catch (e) {
       if (attempt > 0 && /already exists|duplicate/i.test(String((e && e.message) || ''))) {
         if (!isActive()) { settled = true; cleanupOnce(); return { data: null, error: new Error('操作已取消'), ambiguous: false, cancelled: true }; }
         if (expectedSize >= 0 && await verifyUploadedSize(path, expectedSize)) {
           if (!isActive()) { settled = true; cleanupOnce(); return { data: null, error: new Error('操作已取消'), ambiguous: false, cancelled: true }; }
-          accepted = true; settled = true;
+          accepted = true; settled = true; commitStoragePath(path, opId);
           return { data: { path }, error: null, ambiguous: false, cancelled: false };
         }
         settled = true;
@@ -2374,6 +2399,7 @@ async function upload(blob, ext, ct, pre, fixed, onPct) {
   ct = uploadContentType(ct);
   const path = fixed || ME() + '/' + (pre || '') + now() + '_' + Math.random().toString(36).slice(2, 7) + '.' + ext;
   const generation = accountGeneration;
+  const opId = claimStoragePath(path);
   const store = sb.storage.from('chat-media');
   const url = canon(store.getPublicUrl(path).data.publicUrl);
   if (fixed && uncertainUploads.get(blob) === path) {
@@ -2381,7 +2407,7 @@ async function upload(blob, ext, ct, pre, fixed, onPct) {
       const found = await fetch(disp(url), { method: 'HEAD', cache: 'no-store' });
       if (generation !== accountGeneration) throw new Error('账号已切换');
       if (found.ok && Number(found.headers.get('content-length')) === blob.size) {
-        uncertainUploads.delete(blob); return url;
+        uncertainUploads.delete(blob); commitStoragePath(path, opId); return url;
       }
     } catch (e) { if (generation !== accountGeneration) throw e; }
   }
@@ -2392,27 +2418,37 @@ async function upload(blob, ext, ct, pre, fixed, onPct) {
   }
   if (generation !== accountGeneration) throw new Error('账号已切换');
   try {
-    if (token) { onPct(0); await xhrUpload(path, blob, ct, token, onPct); }
-    else {
+    if (token) {
+      onPct(0); await xhrUpload(path, blob, ct, token, onPct);
+      if (generation !== accountGeneration) { releaseStoragePathIfUncommitted(path, opId); throw new Error('账号已切换'); }
+    } else {
       let ut = 0, timedOut = false;
       const upP = Promise.resolve().then(() => store.upload(path, blob, { contentType: ct, cacheControl: '31536000' }));
       upP.then(function (lateRes) {
-        if ((timedOut || generation !== accountGeneration) && lateRes && !lateRes.error) removeStoragePathSilent(path);
+        if (!lateRes || lateRes.error) return;
+        // 固定路径用于可重试外发附件：超时后由后续重试接管，绝不误删已被重试占用或已提交的文件
+        if (generation !== accountGeneration || (!fixed && timedOut)) {
+          releaseStoragePathIfUncommitted(path, opId);
+        }
       }, function () {});
       const result = await Promise.race([
         upP.finally(() => clearTimeout(ut)),
-        new Promise((_, rej) => { ut = setTimeout(() => { timedOut = true; rej(new Error('上传超时，请检查网络后重试')); }, 30000); })
+        new Promise((_, rej) => { ut = setTimeout(() => { timedOut = true; rej(new Error('上传超时，请检查网络后重试')); }, Number(window.__UPLOAD_TIMEOUT_MS) || 30000); })
       ]);
-      if (generation !== accountGeneration) { if (result && !result.error) removeStoragePathSilent(path); throw new Error('账号已切换'); }
+      if (generation !== accountGeneration) { if (result && !result.error) releaseStoragePathIfUncommitted(path, opId); throw new Error('账号已切换'); }
       if (result.error) throw result.error;
     }
   } catch (e) {
-    if (!(fixed && /already exists|duplicate/i.test(String(e.message || '')))) {
+    if (fixed && /already exists|duplicate/i.test(String(e.message || ''))) {
+      const okSize = await verifyUploadedSize(path, blob && blob.size);
+      if (!okSize) { uncertainUploads.set(blob, path); throw e; }
+    } else {
       if (fixed) uncertainUploads.set(blob, path);
       throw e;
     }
   }
   uncertainUploads.delete(blob);
+  commitStoragePath(path, opId);
   return url;
 }
 const writeTurns = new Map();
@@ -7069,13 +7105,21 @@ async function postMoment() {
   const uploadedPaths = [];
   let inserted = false, insertAttempted = false, insertAmbiguous = false;
   let urls = [], videoUrl = '';
+  const opId = (MO.draft && MO.draft.gen === compose && MO.draft.sig === sig && MO.draft.opId) ? MO.draft.opId : newOpId();
   const cleanupOrphans = () => {
     if (inserted || insertAmbiguous || !uploadedPaths.length || !sb) return;
-    const batch = uploadedPaths.splice(0);
-    try { sb.storage.from('chat-media').remove(batch).catch(function () {}); } catch (e) {}
+    const batch = uploadedPaths.splice(0).filter(p => {
+      const cur = storagePathOwners.get(p);
+      return !(cur && cur.state === 'committed' && inserted);
+    });
+    if (batch.length) {
+      batch.forEach(p => { storagePathOwners.delete(p); });
+      try { sb.storage.from('chat-media').remove(batch).catch(function () {}); } catch (e) {}
+    }
   };
   const finishPosted = data => {
     inserted = true;
+    uploadedPaths.forEach(p => commitStoragePath(p));
     MO.draft = null;
     if (!current()) return;
     closeMomentCompose(true); toast('已发表');
@@ -7092,19 +7136,56 @@ async function postMoment() {
     let reusedMedia = false;
     if (MO.draft && MO.draft.gen === compose && MO.draft.sig === sig && MO.draft.ambiguous) {
       setBtnLabel('确认发表状态…');
+      // 1) 若上一次 insert 请求仍在途，先主动 abort 并短暂等待其收敛：若恰好已成功返回则直接复用结果
+      if (MO.draft.pendingInsert) {
+        const prev = MO.draft.pendingInsert;
+        try { if (prev.ac && !prev.ac.signal.aborted) prev.ac.abort(); } catch (e) {}
+        try {
+          const settledPrev = await Promise.race([
+            prev.promise.then(r => ({ done: true, res: r }), err => ({ done: true, err })),
+            new Promise(r => setTimeout(() => r({ done: false }), 150))
+          ]);
+          if (!current()) return;
+          if (settledPrev && settledPrev.done && settledPrev.res && !settledPrev.res.error && settledPrev.res.data) {
+            finishPosted(settledPrev.res.data);
+            return;
+          }
+        } catch (e) {}
+        MO.draft.pendingInsert = null;
+      }
+      // 2) 优先按唯一 client_op_id 精确查询；若库尚未迁移该列，退回时间+内容精确比对
       try {
-        const chk = await withTimeout(
-          () => sb.from('moments').select('id,author_acc,body,images,visibility,created_at,visible_to,video,cover').eq('author_acc', actor).gte('created_at', MO.draft.sinceIso).order('created_at', { ascending: false }).limit(5),
-          10000, '状态确认超时'
-        );
-        if (!current()) return;
-        if (chk && !chk.error && Array.isArray(chk.data)) {
-          const found = chk.data.find(m =>
-            m && (m.body || '') === body &&
-            JSON.stringify(m.images || []) === JSON.stringify(MO.draft.urls || []) &&
-            (m.video || null) === (MO.draft.videoUrl || null) &&
-            (m.cover || null) === (MO.draft.cover || null)
+        let found = null, chkOk = false;
+        if (S.v_opid !== false) {
+          const byOp = await withTimeout(
+            () => sb.from('moments').select('id,author_acc,body,images,visibility,created_at,visible_to,video,cover').eq('author_acc', actor).eq('client_op_id', opId).maybeSingle(),
+            10000, '状态确认超时'
           );
+          if (!current()) return;
+          if (byOp && byOp.error && /client_op_id/i.test(String(byOp.error.message || ''))) {
+            S.v_opid = false;
+          } else if (byOp && !byOp.error) {
+            chkOk = true;
+            found = byOp.data || null;
+          }
+        }
+        if (!chkOk && S.v_opid === false) {
+          const chk = await withTimeout(
+            () => sb.from('moments').select('id,author_acc,body,images,visibility,created_at,visible_to,video,cover').eq('author_acc', actor).gte('created_at', MO.draft.sinceIso).order('created_at', { ascending: false }).limit(20),
+            10000, '状态确认超时'
+          );
+          if (!current()) return;
+          if (chk && !chk.error && Array.isArray(chk.data)) {
+            chkOk = true;
+            found = chk.data.find(m =>
+              m && (m.body || '') === body &&
+              JSON.stringify(m.images || []) === JSON.stringify(MO.draft.urls || []) &&
+              (m.video || null) === (MO.draft.videoUrl || null) &&
+              (m.cover || null) === (MO.draft.cover || null)
+            ) || null;
+          }
+        }
+        if (chkOk) {
           if (found) { finishPosted(found); return; }
           urls = (MO.draft.urls || []).slice();
           videoUrl = MO.draft.videoUrl || '';
@@ -7166,22 +7247,66 @@ async function postMoment() {
     setBtnLabel('正在发表…');
     const row = { author_acc: actor, body, images: urls, visibility: privatePost ? 'private' : 'friends', visible_to: visible, video: videoUrl || null, cover: cover || null };
     if (hidden) row.hidden_from = hidden;   // 数据库会把名单挪进只有作者能读的表里
+    if (S.v_opid !== false) row.client_op_id = opId;
     const sinceIso = new Date(Math.max(0, Date.now() - 5000)).toISOString();
+    const runInsert = (payload) => {
+      const ac = typeof AbortController === 'function' ? new AbortController() : null;
+      const exec = () => {
+        let q = sb.from('moments').insert(payload).select('id,author_acc,body,images,visibility,created_at,visible_to,video,cover');
+        if (ac && q && typeof q.abortSignal === 'function') q = q.abortSignal(ac.signal);
+        return q.single();
+      };
+      const promise = Promise.resolve().then(exec);
+      return { ac, promise };
+    };
     insertAttempted = true;
-    const { data, error } = await withTimeout(() => sb.from('moments').insert(row).select('id,author_acc,body,images,visibility,created_at,visible_to,video,cover').single(), 20000, '发表超时，请检查网络后重试');
-    if (error) {
-      if (isNetErr(error) || /超时|timeout/i.test(String(error.message || ''))) {
+    let insTask = runInsert(row);
+    const insTimeoutMs = Number(window.__MOMENT_INSERT_TIMEOUT_MS) || 20000;
+    let insRes;
+    try {
+      insRes = await withTimeout(() => insTask.promise, insTimeoutMs, '发表超时，请检查网络后重试');
+    } catch (te) {
+      if (insTask.ac) { try { insTask.ac.abort(); } catch (e) {} }
+      insertAmbiguous = true;
+      MO.draft = { gen: compose, sig, opId, ambiguous: true, urls: urls.slice(), videoUrl, cover: cover || '', sinceIso, pendingInsert: insTask };
+      throw te;
+    }
+    // 若数据库尚未执行 client_op_id 隔离迁移，自动降级重发一次（不阻塞现有生产库）
+    if (insRes && insRes.error && row.client_op_id && /client_op_id/i.test(String(insRes.error.message || ''))) {
+      S.v_opid = false;
+      delete row.client_op_id;
+      insTask = runInsert(row);
+      try {
+        insRes = await withTimeout(() => insTask.promise, insTimeoutMs, '发表超时，请检查网络后重试');
+      } catch (te2) {
+        if (insTask.ac) { try { insTask.ac.abort(); } catch (e) {} }
         insertAmbiguous = true;
-        MO.draft = { gen: compose, sig, ambiguous: true, urls: urls.slice(), videoUrl, cover: cover || '', sinceIso };
+        MO.draft = { gen: compose, sig, opId, ambiguous: true, urls: urls.slice(), videoUrl, cover: cover || '', sinceIso, pendingInsert: insTask };
+        throw te2;
+      }
+    }
+    // 若唯一索引 client_op_id 命中 23505（说明旧请求已先落库），查询该条并幂等收敛
+    if (insRes && insRes.error && (String(insRes.error.code || '') === '23505' || /duplicate key|unique constraint|moments_author_client_op_id_uidx/i.test(String(insRes.error.message || '')))) {
+      const existing = await withTimeout(
+        () => sb.from('moments').select('id,author_acc,body,images,visibility,created_at,visible_to,video,cover').eq('author_acc', actor).eq('client_op_id', opId).maybeSingle(),
+        10000, '状态确认超时'
+      );
+      if (existing && !existing.error && existing.data) { finishPosted(existing.data); return; }
+    }
+    const { data, error } = insRes || {};
+    if (error) {
+      if (isNetErr(error) || /超时|timeout|abort/i.test(String(error.message || ''))) {
+        insertAmbiguous = true;
+        MO.draft = { gen: compose, sig, opId, ambiguous: true, urls: urls.slice(), videoUrl, cover: cover || '', sinceIso, pendingInsert: null };
       }
       if (hidden && /hidden_from/.test(error.message || '')) { S.v9 = false; throw new Error('“不给谁看”要先运行 11-19 的数据库更新（朋友圈权限），这条没发出去'); }
       throw error;
     }
     finishPosted(data);
   } catch (e) {
-    if (insertAttempted && (isNetErr(e) || /超时|timeout/i.test(String((e && e.message) || '')))) {
+    if (insertAttempted && !insertAmbiguous && (isNetErr(e) || /超时|timeout|abort/i.test(String((e && e.message) || '')))) {
       insertAmbiguous = true;
-      MO.draft = { gen: compose, sig, ambiguous: true, urls: urls.slice(), videoUrl, cover: cover || '', sinceIso: new Date(Math.max(0, Date.now() - 10000)).toISOString() };
+      MO.draft = { gen: compose, sig, opId, ambiguous: true, urls: urls.slice(), videoUrl, cover: cover || '', sinceIso: new Date(Math.max(0, Date.now() - 10000)).toISOString(), pendingInsert: null };
     }
     if (!current()) return;
     logErr('momentPost', e); toast('发表失败：' + ((e && e.message) || '请重试'));
@@ -13141,7 +13266,7 @@ function boot() {
   try { verBoot(); } catch (e) {}
   window.__chBooted = true;   // 告诉页面里的白屏保护：程序已经正常启动
 }
-if (window.__TEST__) window.__T = { paintMeBgPreview, applyChatFor, applySyncError, resync, ensureSelfConv, saveOutQueue, bubInkMode, openSelfMemo, renderContacts, renderMoments, refreshReads, groupMsgs: () => _groupMsgsFn && _groupMsgsFn(), bubIsLight, chatRender, chatAppend, chatReplace, onInvite, get sb() { return sb; }, clearConv, renderList, renderRequests, renderApps, msgCacheClear, menuAct: (id, k) => { menuId = id; menuAction(k); }, momentsLoad, openVisPicker, applyVis, loadRemarks, setMomentPerm, openMomentPerm, postMoment, openMomentCompose, momentVisText, showA2HS, a2hsEnv, kickOthers, checkKick, firePushRetry, toggleMute, goLink, pushSync, firePush, PUSH, togglePlay, S, onAuth, onFastRecall, loadOlder, sendImage, sendFiles, declineRequest, openConv, sendText, onFastMsg, onSig, startCall, acceptCall, endCall, recStart, recEnd, recMove, encodeWav, msgHTML, closeChat, onIncoming, upsertMsg, bcast, deliver, runSearch, toggleMomentLike, MO, addLocal, newMsg, getSb: () => sb, setSb: v => { sb = v; }, getReady: () => ready, setReady: v => { ready = v; }, getCritAsync: () => criticalAsyncCount, LOG, NSTATE, GRP, grpLoad, grpPoll, grpRow, grpCreate, grpNew, grpInfo, grpLeave, grpName, isGroupKey, grpInvitesLoad, grpInviteAccept, grpInviteDecline, grpOpenMeta, grpMembers, msgCacheGet, msgCacheSave, MSG, compressImage, TEXT_MAX, grpInvite, grpKick, rec, pickVoiceMime, exportChat, isExporting: () => exporting, openProfile, GC, gcStart, gcEnd, gcTick, gcToggleMute, gcTipPoll, loadMyCover, applyMomentCover, forceCover: () => { myCoverAt = 0; loadMyCover(); }, refreshMomentReact, momentReactHTML, momentNotifyCheck, spkLevel, gcMarkSpeaking, getAudio: () => audioEl, getPlaying: () => playingId, IE, pullRefresh, isImageFile, isVideoFile, inferMediaMime, extForMime, prepareMediaUpload, withTimeout, isInvalidCredErr, storageUploadWithTimeout, addMomentFiles, addMomentVideo, closeMomentCompose, clearMomentCover, paintMomentVideo, showUpdBar, setAvatar, setChatBg, setPersonalCover, setFriendBg, uploadGroupIcon, uploadGroupFile, sendVideo, sendDoc, sendVoice, BUB_CSS };
+if (window.__TEST__) window.__T = { paintMeBgPreview, applyChatFor, applySyncError, resync, ensureSelfConv, saveOutQueue, bubInkMode, openSelfMemo, renderContacts, renderMoments, refreshReads, groupMsgs: () => _groupMsgsFn && _groupMsgsFn(), bubIsLight, chatRender, chatAppend, chatReplace, onInvite, get sb() { return sb; }, clearConv, renderList, renderRequests, renderApps, msgCacheClear, menuAct: (id, k) => { menuId = id; menuAction(k); }, momentsLoad, openVisPicker, applyVis, loadRemarks, setMomentPerm, openMomentPerm, postMoment, openMomentCompose, momentVisText, showA2HS, a2hsEnv, kickOthers, checkKick, firePushRetry, toggleMute, goLink, pushSync, firePush, PUSH, togglePlay, S, onAuth, onFastRecall, loadOlder, sendImage, sendFiles, declineRequest, openConv, sendText, onFastMsg, onSig, startCall, acceptCall, endCall, recStart, recEnd, recMove, encodeWav, msgHTML, closeChat, onIncoming, upsertMsg, bcast, deliver, runSearch, toggleMomentLike, MO, addLocal, newMsg, getSb: () => sb, setSb: v => { sb = v; }, getReady: () => ready, setReady: v => { ready = v; }, getCritAsync: () => criticalAsyncCount, LOG, NSTATE, GRP, grpLoad, grpPoll, grpRow, grpCreate, grpNew, grpInfo, grpLeave, grpName, isGroupKey, grpInvitesLoad, grpInviteAccept, grpInviteDecline, grpOpenMeta, grpMembers, msgCacheGet, msgCacheSave, MSG, compressImage, TEXT_MAX, grpInvite, grpKick, rec, pickVoiceMime, exportChat, isExporting: () => exporting, openProfile, GC, gcStart, gcEnd, gcTick, gcToggleMute, gcTipPoll, loadMyCover, applyMomentCover, forceCover: () => { myCoverAt = 0; loadMyCover(); }, refreshMomentReact, momentReactHTML, momentNotifyCheck, spkLevel, gcMarkSpeaking, getAudio: () => audioEl, getPlaying: () => playingId, IE, pullRefresh, isImageFile, isVideoFile, inferMediaMime, extForMime, prepareMediaUpload, withTimeout, isInvalidCredErr, storageUploadWithTimeout, addMomentFiles, addMomentVideo, closeMomentCompose, clearMomentCover, paintMomentVideo, showUpdBar, setAvatar, setChatBg, setPersonalCover, setFriendBg, uploadGroupIcon, uploadGroupFile, sendVideo, sendDoc, sendVoice, BUB_CSS, upload, storagePathOwners };
 window.addEventListener('offline', function () { setBootConnState('offline'); });window.addEventListener('online', function () { setBootConnState('online'); try { if (S.conv) pollConv(S.conv); retryBadImgs(); } catch (e) {} });
 document.addEventListener('visibilitychange', function () { if (!document.hidden) { try { retryBadImgs(); } catch (e) {} } });
 // 表情面板：点面板外面任何地方都收起（以前只有点输入框/发送才关，点空白点不掉）

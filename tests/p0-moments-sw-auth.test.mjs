@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import vm from 'node:vm';
 
 const ROOT = process.cwd();
-const EXPECTED_V = '20261209d';
+const EXPECTED_V = '20261209e';
 const results = [];
 async function test(name, fn) {
   const t0 = Date.now();
@@ -23,7 +23,7 @@ async function test(name, fn) {
 }
 
 // ---------- 1-3. Static Integrity & Docs ----------
-await test('1. index.html ch-manifest 10/10 SHA-256 与 navigation.html 20261209d 完全一致', async () => {
+await test('1. index.html ch-manifest 10/10 SHA-256 与 navigation.html 20261209e 完全一致', async () => {
   const idx = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const nav = fs.readFileSync(path.join(ROOT, 'navigation.html'), 'utf8');
   const m = /<script id="ch-manifest" type="application\/json">([\s\S]*?)<\/script>/i.exec(idx);
@@ -50,7 +50,7 @@ await test('2. app.js 无遗留裸 storage.upload()（全站统一走 storageUpl
   assert.equal(raw.length, 1, `Expected only 1 call inside storageUploadWithTimeout, found: ${raw.join(',')}`);
 });
 
-await test('3. 文档无 14/30 天自动删图冲突且基线已同步至 20261209d', async () => {
+await test('3. 文档无 14/30 天自动删图冲突且基线已同步至 20261209e', async () => {
   const cap = fs.readFileSync(path.join(ROOT, 'docs/STR-CAPACITY-AND-AUDIT-BASELINE.md'), 'utf8');
   assert.ok(!/30 天清理|14 天清理/.test(cap), 'Conflicting auto-delete text still present');
   const master = fs.readFileSync(path.join(ROOT, 'docs/CHATTER_MASTER_REQUIREMENTS.md'), 'utf8');
@@ -128,7 +128,7 @@ await test('4. sw.js versionBundleUrls 包含 chatter-native-bridge.js 且 cache
   assert.ok(posted.some(m => m && m.t === 'update-ready' && m.v === EXPECTED_V));
 });
 
-await test('5. 跨版本缓存更新（20261206g -> 20261209d）：原子升级、保留回退快照、拒绝旧版倒退覆盖', async () => {
+await test('5. 跨版本缓存更新（20261206g -> 20261209e）：原子升级、保留回退快照、拒绝旧版倒退覆盖', async () => {
   const { selfObj, fakeCache, cacheStore, mkRes } = makeSwSandbox();
   const scope = 'https://example.test/index.html/';
   const oldHtml = `<!doctype html><html><head><script src="app.js?v=20261206g"></script></head><body>old</body></html>`;
@@ -139,7 +139,7 @@ await test('5. 跨版本缓存更新（20261206g -> 20261209d）：原子升级�
   const upOk = await selfObj.__chatter.cacheHtmlAtomically(
     Promise.resolve(fakeCache), scope, mkRes(newHtml, 'text/html; charset=utf-8'), scope
   );
-  assert.equal(upOk, true, 'Upgrade 20261206g -> 20261209d should succeed');
+  assert.equal(upOk, true, 'Upgrade 20261206g -> 20261209e should succeed');
 
   const curHtml = await (await fakeCache.match(scope)).text();
   assert.equal(selfObj.versionOfHtml(curHtml), EXPECTED_V);
@@ -153,7 +153,7 @@ await test('5. 跨版本缓存更新（20261206g -> 20261209d）：原子升级�
   const downOk = await selfObj.__chatter.cacheHtmlAtomically(
     Promise.resolve(fakeCache), scope, mkRes(oldHtml, 'text/html; charset=utf-8'), scope
   );
-  assert.equal(downOk, false, 'Downgrade 20261206g over 20261209d must be rejected');
+  assert.equal(downOk, false, 'Downgrade 20261206g over 20261209e must be rejected');
 });
 
 // ---------- 6-14. Real Headless Chromium E2E Tests ----------
@@ -581,10 +581,7 @@ await test('15. Chromium 发表操作幂等性：双击重入锁 + insert 超时
           storedRowsB.push(Object.assign({ id: 'm-amb-landed', created_at: new Date().toISOString() }, row));
           return { data: null, error: new Error('发表超时，请检查网络后重试') };
         } }) }),
-        select: () => ({ eq: () => ({ gte: () => ({ order: () => ({ limit: async () => {
-          selectCountB++;
-          return { data: storedRowsB, error: null };
-        } }) }) }) })
+        select: () => ({ eq: () => ({ eq: (col, val) => ({ maybeSingle: async () => { selectCountB++; return { data: storedRowsB.find(r => r.client_op_id === val) || null, error: null }; } }), gte: () => ({ order: () => ({ limit: async () => { selectCountB++; return { data: storedRowsB, error: null }; } }) }) }) })
       })
     });
     T.openMomentCompose('超时已落库幂等');
@@ -606,7 +603,7 @@ await test('15. Chromium 发表操作幂等性：双击重入锁 + insert 超时
           if (insCountC === 1) return { data: null, error: new Error('发表超时，请检查网络后重试') };
           return { data: Object.assign({ id: 'm-amb-retry-ok', created_at: new Date().toISOString() }, row), error: null };
         } }) }),
-        select: () => ({ eq: () => ({ gte: () => ({ order: () => ({ limit: async () => ({ data: [], error: null }) }) }) }) })
+        select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }), gte: () => ({ order: () => ({ limit: async () => ({ data: [], error: null }) }) }) }) })
       })
     });
     T.openMomentCompose('超时未落库复用媒体');
@@ -841,18 +838,171 @@ await test('19. RC2 视觉资产完整断言：9个原版PNG图标/地图资源�
     const fontKeys = [];
     const bubKeys = Object.keys(T.BUB_CSS || {});
     const meSecs = document.querySelectorAll('#tab-me .me-sec').length;
+    const meSettingIds = document.querySelectorAll('#tab-me [id]').length;
     const cssText = Array.from(document.querySelectorAll('style')).map(s => s.textContent).join(' ');
     const vp = document.querySelector('meta[name="viewport"]')?.getAttribute('content') || '';
-    return { fontCount: fontKeys.length, bubKeys, meSecs, hasLight: cssText.includes('data-theme="light"') || cssText.includes('data-theme=light'), hasDark: cssText.includes('data-theme="dark"') || cssText.includes('data-theme=dark'), vp };
+    return { fontCount: fontKeys.length, bubKeys, meSecs, meSettingIds, hasLight: cssText.includes('data-theme="light"') || cssText.includes('data-theme=light'), hasDark: cssText.includes('data-theme="dark"') || cssText.includes('data-theme=dark'), vp };
   })()`);
-  const fontBlock = (fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8').match(/const FONTS\s*=\s*\{([^}]+)\}/) || [])[1] || '';
+  const appSrc = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+  const fontBlock = (appSrc.match(/const FONTS\s*=\s*\{([^}]+)\}/) || [])[1] || '';
   const fontKeys = [...fontBlock.matchAll(/^\s*([a-zA-Z0-9_]+)\s*:/gm)].map(m => m[1]);
   assert.equal(fontKeys.length, 12, 'Expected 12 custom fonts (+ system default = 13)');
   assert.deepEqual(res.bubKeys, ['violet', 'blue', 'green', 'orange', 'pink', 'black']);
   assert.ok(res.meSecs >= 7, `Expected >=7 settings groups in #tab-me, got ${res.meSecs}`);
+  assert.ok(res.meSettingIds >= 60, `Expected >=60 setting IDs in #tab-me, got ${res.meSettingIds}`);
   assert.equal(res.hasLight, true);
   assert.equal(res.hasDark, true);
   assert.ok(res.vp.includes('user-scalable=no') && res.vp.includes('maximum-scale=1'));
+  // 8 类空状态完整性断言
+  const emptyMarkers = ['onboard-chat-card', '暂无联系人', '还没有群聊', '暂时没有新的好友请求', '我的备忘', '暂无消息', '未找到匹配结果', '暂无动态'];
+  for (const mk of emptyMarkers) {
+    assert.ok(appSrc.includes(mk), `Missing RC2 empty state marker: ${mk}`);
+  }
+});
+
+await test('20. GPT 复现 #1 回归断言：client_op_id 唯一幂等 + AbortController 终止旧请求 + 无迁移库自动降级', async () => {
+  assert.ok(fs.existsSync(path.join(ROOT, 'docs/sql/20261209_moments_client_op_id.sql')), 'Isolated migration SQL must exist');
+  const res = await evalJS(`(async () => {
+    const T = window.__T;
+    T.S.me = { account_id: 'alice', nickname: 'Alice' };
+    T.S.uid = 'u-alice';
+    T.S.v_opid = undefined;
+    T.MO.list = []; T.MO.likes = {}; T.MO.comments = {}; T.MO.aud = {};
+    window.__MOMENT_INSERT_TIMEOUT_MS = 30;
+
+    // Scenario A: Request #1 times out at 30ms (still in flight until 90ms), AbortController aborts it,
+    // Retry #2 uses the EXACT same client_op_id and succeeds; even if a non-aborted late #1 hit DB, unique(author_acc, client_op_id) rejects duplicate with 23505
+    const dbRows = [];
+    const seenOpIds = [];
+    let abortedSignals = 0, dupRejects = 0, callNo = 0;
+    T.setSb({
+      storage: { from: () => ({
+        upload: async (p) => ({ data: { path: p }, error: null }),
+        remove: async () => ({ data: [], error: null }),
+        getPublicUrl: (p) => ({ data: { publicUrl: 'https://cdn.example/' + p } })
+      })},
+      from: () => ({
+        insert: (row) => {
+          const n = ++callNo;
+          seenOpIds.push(row.client_op_id || null);
+          let sig = null;
+          const q = {
+            select: () => q,
+            abortSignal: (s) => { sig = s; s.addEventListener('abort', () => { abortedSignals++; }); return q; },
+            single: () => new Promise(resolve => {
+              const delay = n === 1 ? 240 : 10;
+              setTimeout(() => {
+                // Even if #1 arrives late after #2, DB unique index enforces 1 row
+                if (dbRows.some(r => r.author_acc === row.author_acc && r.client_op_id === row.client_op_id)) {
+                  dupRejects++;
+                  resolve({ data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "moments_author_client_op_id_uidx"' } });
+                  return;
+                }
+                const saved = Object.assign({ id: 'm-op-' + n, created_at: new Date().toISOString() }, row);
+                dbRows.push(saved);
+                resolve({ data: saved, error: null });
+              }, delay);
+            })
+          };
+          return q;
+        },
+        select: () => ({ eq: () => ({ eq: (col, val) => ({ maybeSingle: async () => ({ data: dbRows.find(r => r.client_op_id === val) || null, error: null }) }) }) })
+      })
+    });
+
+    T.openMomentCompose('严格幂等测试');
+    await T.postMoment(); // #1 times out at 30ms & aborts
+    await T.postMoment(); // #2 retries with SAME client_op_id -> inserts once
+    await new Promise(r => setTimeout(r, 260)); // wait for late #1 to finish
+
+    // Scenario B: Production DB without client_op_id column -> auto-fallback sets S.v_opid = false and succeeds
+    T.S.v_opid = undefined;
+    let fallbackAttempts = 0;
+    T.setSb({
+      storage: { from: () => ({ upload: async (p) => ({ data: { path: p }, error: null }), remove: async () => ({ data: [], error: null }), getPublicUrl: (p) => ({ data: { publicUrl: 'https://cdn.example/' + p } }) }) },
+      from: () => ({
+        insert: (row) => {
+          fallbackAttempts++;
+          const q = {
+            select: () => q,
+            abortSignal: () => q,
+            single: async () => {
+              if ('client_op_id' in row) return { data: null, error: { message: 'column "client_op_id" of relation "moments" does not exist' } };
+              return { data: Object.assign({ id: 'm-fallback-ok', created_at: new Date().toISOString() }, row), error: null };
+            }
+          };
+          return q;
+        }
+      })
+    });
+    T.openMomentCompose('兼容旧库测试');
+    await T.postMoment();
+
+    delete window.__MOMENT_INSERT_TIMEOUT_MS;
+    const vOpidAfter = T.S.v_opid;
+    T.S.me = null;
+    return { dbRowCount: dbRows.length, seenOpIds, abortedSignals, dupRejects, fallbackAttempts, vOpidAfter };
+  })()`);
+  assert.equal(res.dbRowCount, 1, 'Strict client_op_id must guarantee exactly 1 DB row even with late old insert');
+  assert.ok(res.seenOpIds.length === 2 && res.seenOpIds[0] && res.seenOpIds[0] === res.seenOpIds[1], 'Retry must reuse the exact same client_op_id');
+  assert.ok(res.abortedSignals >= 1, 'Timed-out insert must be aborted via AbortController');
+  assert.equal(res.dupRejects, 1, 'Late duplicate insert must be rejected by unique constraint');
+  assert.equal(res.fallbackAttempts, 2, 'Unmigrated DB must fall back seamlessly without client_op_id');
+  assert.equal(res.vOpidAfter, false, 'S.v_opid must cache false after missing-column fallback');
+});
+
+await test('21. GPT 复现 #2 回归断言：通用 upload() 固定路径重试成功后，旧请求迟到回调绝不误删已引用文件', async () => {
+  const res = await evalJS(`(async () => {
+    const T = window.__T;
+    T.S.me = { account_id: 'alice', nickname: 'Alice' };
+    T.S.uid = 'u-alice';
+    window.__UPLOAD_TIMEOUT_MS = 25;
+    const removed = [];
+    let attemptNo = 0;
+    T.setSb({
+      storage: { from: () => ({
+        upload: (p) => new Promise(resolve => {
+          const n = ++attemptNo;
+          // Attempt 1 (fixed path): slow 110ms -> times out at 25ms
+          // Attempt 2 (same fixed path): fast 10ms -> succeeds & commits
+          // Attempt 3 (non-fixed path): slow 90ms -> times out at 25ms, never retried -> must be cleaned up
+          const delay = n === 1 ? 110 : (n === 2 ? 10 : 90);
+          setTimeout(() => resolve({ data: { path: p }, error: null }), delay);
+        }),
+        remove: async (paths) => { removed.push(...paths); return { data: paths, error: null }; },
+        getPublicUrl: (p) => ({ data: { publicUrl: 'https://cdn.example/storage/v1/object/public/chat-media/' + p } })
+      })}
+    });
+    const origFetch = window.fetch;
+    window.fetch = async () => ({ ok: false, headers: { get: () => null } });
+
+    const blob = new Blob(['fixed-media-bytes'], { type: 'image/jpeg' });
+    const fixedPath = 'alice/fixed_retry_01.jpg';
+    let firstTimedOut = false;
+    try { await T.upload(blob, 'jpg', 'image/jpeg', 'img_', fixedPath); } catch (e) { firstTimedOut = /超时/.test(String(e.message || '')); }
+    const url2 = await T.upload(blob, 'jpg', 'image/jpeg', 'img_', fixedPath);
+    // Wait for Attempt 1's late callback (110ms) to fire AFTER Attempt 2 succeeded
+    await new Promise(r => setTimeout(r, 150));
+    const fixedRemoved = removed.filter(p => p === fixedPath);
+    const ownerState = T.storagePathOwners.get(fixedPath)?.state || '';
+
+    // Also verify non-fixed orphan path IS still cleaned up on late arrival
+    let nonFixedTimedOut = false;
+    try { await T.upload(new Blob(['orphan'], { type: 'image/png' }), 'png', 'image/png', 'mcover_'); } catch (e) { nonFixedTimedOut = /超时/.test(String(e.message || '')); }
+    await new Promise(r => setTimeout(r, 130));
+    const nonFixedRemoved = removed.filter(p => p.includes('/mcover_'));
+
+    window.fetch = origFetch;
+    delete window.__UPLOAD_TIMEOUT_MS;
+    T.S.me = null;
+    return { firstTimedOut, url2, fixedRemoved, ownerState, nonFixedTimedOut, nonFixedRemoved };
+  })()`);
+  assert.equal(res.firstTimedOut, true);
+  assert.ok(res.url2.includes('alice/fixed_retry_01.jpg'));
+  assert.equal(res.fixedRemoved.length, 0, 'Late callback from timed-out Attempt 1 MUST NOT delete committed fixed path');
+  assert.equal(res.ownerState, 'committed');
+  assert.equal(res.nonFixedTimedOut, true);
+  assert.equal(res.nonFixedRemoved.length, 1, 'Unreferenced non-fixed timed-out upload must still be cleaned up');
 });
 
 cdp.close();
