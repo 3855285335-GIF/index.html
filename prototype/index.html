@@ -3,129 +3,122 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Chatter 产品重塑 · 第二轮设计原型</title>
+<title>Chatter 产品重塑 · 统一紫色品牌基因原型（第三轮）</title>
 <style>
-  :root { --ui-bg: #111318; --ui-card: #191c24; --ui-ink: #eef1f7; --ui-muted: #939bb0; --ui-line: rgba(255,255,255,.1); }
+  :root { --ui-bg: #0f0e15; --ui-card: #181622; --ui-ink: #f2effa; --ui-muted: #a8a3bd; --ui-line: rgba(255,255,255,.1); }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 14px/1.55 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; background: var(--ui-bg); color: var(--ui-ink); padding: 14px 12px 32px; }
+  body { margin: 0; font: 14px/1.55 ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; background: var(--ui-bg); color: var(--ui-ink); padding: 14px 12px 32px; }
   .wrap { max-width: 1220px; margin: 0 auto; }
   .top-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
   .top-bar h1 { margin: 0; font-size: 17px; }
   .top-bar p { margin: 2px 0 0; font-size: 12px; color: var(--ui-muted); }
   .toolbar { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; margin-bottom: 12px; }
   .tbtn { border: 1px solid var(--ui-line); background: var(--ui-card); color: var(--ui-muted); padding: 7px 12px; border-radius: 10px; cursor: pointer; font-size: 12.5px; font-weight: 600; transition: all .15s; }
-  .tbtn.on { background: #4c6ef5; color: #fff; border-color: #4c6ef5; }
-  .tbtn.g.on { background: #2b7a62; border-color: #2b7a62; color: #fff; }
+  .tbtn.on { background: #5248c2; color: #fff; border-color: #5248c2; }
+  .tbtn.g.on { background: #3f379c; border-color: #6f64dc; color: #fff; }
   .idea-strip { background: var(--ui-card); border: 1px solid var(--ui-line); border-radius: 12px; padding: 10px 14px; margin-bottom: 14px; font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
-  .idea-strip b { color: #fff; }
+  .idea-strip b { color: #c7c1ff; }
   .idea-strip span { color: var(--ui-muted); }
 
-  /* ===== 设备容器：手机单栏 / 电脑双栏(左372px + 右内容，绝无三栏) ===== */
+  /* ===== 统一延续原版 Chatter「暖纸 #F7F4EF 与 暮靛 #13121A + 品牌紫 #5248C2/#9B94FF」 ===== */
   .device {
-    --bg: #f6f1e7; --surface: #fcfaf4; --surface2: #ebe3d3; --ink: #1e1c18; --muted: #6c655a; --line: rgba(30,28,24,.12);
-    --accent: #3a6b58; --accent-ink: #ffffff; --warm: #b85d3b; --me-bg: #3a6b58; --me-ink: #ffffff; --them-bg: #fcfaf4;
-    --r: 10px; --hfont: "Songti SC", "Noto Serif SC", Georgia, serif;
-    background: var(--bg); color: var(--ink); border-radius: 24px; border: 3px solid #2b303d; overflow: hidden;
+    --bg: #f7f4ef; --surface: #ffffff; --surface2: #f0ece4; --ink: #1d1b28; --muted: #5d586e; --line: rgba(29,27,40,.09);
+    --accent: #5248c2; --accent-soft: rgba(82,72,194,.11); --accent-ink: #ffffff;
+    --pink-dot: #d95d89; --warm: #a85a2b; --me-bg: #5248c2; --me-ink: #ffffff; --them-bg: #ffffff;
+    --r: 14px; --hfont: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+    --doodle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180' fill='none' stroke='%235248c2' stroke-opacity='.055' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='18' y='22' width='34' height='24' rx='10'/%3E%3Cpath d='M26 46l-3 9 10-9'/%3E%3Ccircle cx='120' cy='34' r='3'/%3E%3Ccircle cx='132' cy='34' r='3'/%3E%3Ccircle cx='144' cy='34' r='3'/%3E%3Crect x='96' y='96' width='40' height='28' rx='12'/%3E%3Cpath d='M126 124l4 10-12-10'/%3E%3Cpath d='M28 118v14M36 112v26M44 120v10M52 114v22'/%3E%3C/svg%3E");
+    background: var(--bg); color: var(--ink); border-radius: 24px; border: 3px solid #2b283a; overflow: hidden;
     display: flex; flex-direction: column; height: 700px; position: relative; transition: background .2s, color .2s;
   }
   .device.dark {
-    --bg: #171613; --surface: #22201b; --surface2: #2d2a23; --ink: #ede7dc; --muted: #9b9385; --line: rgba(237,231,220,.12);
-    --accent: #67a58e; --accent-ink: #101412; --warm: #d47e5c; --me-bg: #345b4c; --me-ink: #f4f1ea; --them-bg: #22201b;
+    --bg: #13121a; --surface: #1c1a26; --surface2: #252233; --ink: #f2effa; --muted: #a8a3bd; --line: rgba(255,255,255,.09);
+    --accent: #9b94ff; --accent-soft: rgba(155,148,255,.15); --accent-ink: #13121a;
+    --pink-dot: #e07aa0; --warm: #e5a173; --me-bg: #4f46b8; --me-ink: #ffffff; --them-bg: #222030;
+    --doodle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180' fill='none' stroke='%23ffffff' stroke-opacity='.04' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='18' y='22' width='34' height='24' rx='10'/%3E%3Cpath d='M26 46l-3 9 10-9'/%3E%3Ccircle cx='120' cy='34' r='3'/%3E%3Ccircle cx='132' cy='34' r='3'/%3E%3Ccircle cx='144' cy='34' r='3'/%3E%3Crect x='96' y='96' width='40' height='28' rx='12'/%3E%3Cpath d='M126 124l4 10-12-10'/%3E%3Cpath d='M28 118v14M36 112v26M44 120v10M52 114v22'/%3E%3C/svg%3E");
   }
-  .device[data-scheme="breeze"] {
-    --bg: #eff3f7; --surface: #ffffff; --surface2: #e2e9f1; --ink: #15202b; --muted: #5d6c7b; --line: rgba(21,32,43,.08);
-    --accent: #1d6f77; --accent-ink: #ffffff; --warm: #c97a2e; --me-bg: #1d6f77; --me-ink: #ffffff; --them-bg: #ffffff;
-    --r: 18px; --hfont: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  /* 方案二：信笺紫韵（同一暖纸/暮靛底色 + 衬线标题 + 1px 细线 + 极简平面） */
+  .device[data-scheme="editorial"] {
+    --r: 10px; --hfont: "Songti SC", "Noto Serif SC", Georgia, serif;
   }
-  .device[data-scheme="breeze"].dark {
-    --bg: #11161d; --surface: #1a212c; --surface2: #242e3d; --ink: #e8eef5; --muted: #8b99ab; --line: rgba(232,238,245,.08);
-    --accent: #4aa3ab; --accent-ink: #0b1214; --warm: #df9448; --me-bg: #225960; --me-ink: #edf6f7; --them-bg: #1a212c;
+  /* 方案三：静夜胶片（同一紫色基因 + 略深暮靛氛围与低眩光层次） */
+  .device[data-scheme="nocturne"] {
+    --r: 12px; --accent: #5e54c7; --me-bg: #3d3596;
   }
-  .device[data-scheme="darkroom"] {
-    --bg: #f5f0ea; --surface: #fffdf9; --surface2: #e8dfd4; --ink: #221c18; --muted: #76685f; --line: rgba(34,28,24,.11);
-    --accent: #b45b33; --accent-ink: #ffffff; --warm: #6d5c91; --me-bg: #2b231f; --me-ink: #faf4ed; --them-bg: #fffdf9;
-    --r: 12px; --hfont: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-  }
-  .device[data-scheme="darkroom"].dark {
-    --bg: #120f14; --surface: #1c1820; --surface2: #27212d; --ink: #f3ece3; --muted: #a19389; --line: rgba(243,236,227,.11);
-    --accent: #d48255; --accent-ink: #171210; --warm: #9f8dc9; --me-bg: #4a3328; --me-ink: #faefe8; --them-bg: #1c1820;
+  .device[data-scheme="nocturne"].dark {
+    --bg: #100f17; --surface: #181622; --surface2: #221f30; --accent: #a69fff; --me-bg: #453da8;
   }
 
   .device.mobile { max-width: 404px; width: 100%; margin: 0 auto; }
   .device.desktop { width: 100%; }
 
-  /* 顶栏（极简：左标题/头像设置，右全局音乐胶囊与防窥） */
-  .app-top { padding: 11px 14px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); background: var(--surface); gap: 8px; }
-  .brand-btn { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--ink); cursor: pointer; padding: 0; font-family: var(--hfont); font-size: 16.5px; font-weight: 700; }
-  .avatar-dot { width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; font-family: sans-serif; }
+  /* 顶栏：保留原版 Chatter 紫白对话气泡 Logo */
+  .app-top { padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); background: var(--surface); gap: 8px; }
+  .brand-btn { display: flex; align-items: center; gap: 9px; border: 0; background: transparent; color: var(--ink); cursor: pointer; padding: 0; font-family: var(--hfont); font-size: 16.5px; font-weight: 700; }
+  .logo-svg { width: 28px; height: 28px; border-radius: 7px; flex-shrink: 0; display: block; }
   .top-acts { display: flex; gap: 6px; align-items: center; }
   .pill-btn { border: 1px solid var(--line); background: var(--bg); color: var(--ink); padding: 5px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
-  .pill-btn.playing { border-color: var(--accent); color: var(--accent); }
+  .pill-btn.playing { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 
-  /* 主体：手机单栏 vs 电脑双栏（左372px + 右内容） */
+  /* 手机单栏 / 电脑双栏（左372px + 右内容，无三栏） */
   .main-grid { flex: 1; display: flex; min-height: 0; position: relative; }
   .left-rail { display: flex; flex-direction: column; width: 100%; background: var(--surface); border-right: 1px solid var(--line); min-height: 0; }
   .right-stage { flex: 1; display: none; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); position: relative; }
+  .device.doodle-on .right-stage { background-image: var(--doodle); }
 
-  /* 手机端视图切换逻辑：如果进入详情态（打开会话/相聚牌桌/回忆详情），隐藏左栏展示右栏 */
   .device.mobile.in-detail .left-rail { display: none; }
   .device.mobile.in-detail .right-stage { display: flex; }
-
-  /* 电脑端严格双栏：左固定 372px，右展示当前内容 */
   .device.desktop .left-rail { width: 372px; flex-shrink: 0; }
   .device.desktop .right-stage { display: flex; }
   .device.desktop .mob-back { display: none !important; }
 
-  /* 左侧栏内部：3 个核心入口（聊天 / 相聚 / 回忆） */
   .rail-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
   .rail-tab { border: 1px solid transparent; background: transparent; color: var(--muted); padding: 7px 6px; border-radius: 10px; font-size: 12.5px; font-weight: 700; cursor: pointer; text-align: center; }
-  .rail-tab.on { background: var(--surface2); color: var(--ink); border-color: var(--line); }
-  .rail-scroll { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .rail-tab.on { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+  .rail-scroll { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 7px; }
   .rail-foot { padding: 9px 12px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: var(--muted); }
   .rail-foot button { border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 8px; padding: 4px 9px; font-size: 11px; font-weight: 600; cursor: pointer; }
 
-  /* 手机端底部 3 核心入口 */
   .bot-nav { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); background: var(--surface); padding: 6px 10px; gap: 6px; }
   .bot-nav button { border: 0; background: transparent; color: var(--muted); padding: 6px 4px; border-radius: 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
-  .bot-nav button.on { background: var(--surface2); color: var(--accent); }
+  .bot-nav button.on { background: var(--accent-soft); color: var(--accent); }
   .device.desktop .bot-nav { display: none; }
 
-  /* 左栏列表项 */
-  .conv-item { display: flex; gap: 10px; align-items: center; padding: 10px; border-radius: var(--r); border: 1px solid transparent; cursor: pointer; background: var(--bg); }
-  .conv-item.on { border-color: var(--accent); background: var(--surface2); }
-  .conv-av { width: 38px; height: 38px; border-radius: 50%; background: var(--surface2); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; flex-shrink: 0; }
+  /* 传承原版 conv-item.active 左侧 3px 紫条 */
+  .conv-item { display: flex; gap: 10px; align-items: center; padding: 10px 11px; border-radius: var(--r); border: 1px solid transparent; cursor: pointer; background: var(--bg); position: relative; }
+  .conv-item.on { background: var(--accent-soft); }
+  .conv-item.on::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
+  .conv-av { width: 38px; height: 38px; border-radius: 50%; background: var(--surface2); color: var(--accent); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; flex-shrink: 0; }
   .conv-meta { flex: 1; min-width: 0; }
   .conv-top { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; font-weight: 700; }
   .conv-sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
-  .badge { background: var(--warm); color: #fff; border-radius: 999px; padding: 1px 6px; font-size: 10px; font-weight: 700; }
+  .badge { background: var(--accent); color: var(--accent-ink); border-radius: 999px; padding: 1px 6px; font-size: 10px; font-weight: 700; }
 
-  /* 方案差异化：breeze 在左栏顶部展示活跃头像横条 */
   .story-avatars { display: none; gap: 10px; overflow-x: auto; padding-bottom: 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
-  .device[data-scheme="breeze"] .story-avatars { display: flex; }
+  .device[data-scheme="editorial"] .story-avatars { display: flex; }
   .st-av { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); cursor: pointer; flex-shrink: 0; }
-  .st-av i { width: 40px; height: 40px; border-radius: 50%; border: 2px solid var(--accent); display: flex; align-items: center; justify-content: center; font-style: normal; font-weight: 700; color: var(--ink); background: var(--bg); }
+  .st-av i { width: 38px; height: 38px; border-radius: 50%; border: 1.5px solid var(--accent); display: flex; align-items: center; justify-content: center; font-style: normal; font-weight: 700; color: var(--ink); background: var(--bg); }
 
-  /* 右侧舞台通用头部 */
   .stage-head { padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--surface); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .stage-head-l { display: flex; align-items: center; gap: 8px; }
   .mob-back { border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 8px; padding: 4px 8px; font-size: 11.5px; cursor: pointer; }
   .stage-title { font-family: var(--hfont); font-size: 15.5px; font-weight: 700; }
-  .stage-body { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+  .stage-body { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 11px; }
 
-  /* ===== 一、聊天界面（三种方案不同风格） ===== */
-  .chat-stream { display: flex; flex-direction: column; gap: 10px; flex: 1; }
-  .day-sep { text-align: center; font-size: 11px; color: var(--muted); margin: 4px 0; }
-  .msg-row { display: flex; flex-direction: column; max-width: 82%; gap: 4px; }
+  /* ===== 聊天：传承原版连发气泡圆角合并 (same-prev / same-next) ===== */
+  .chat-stream { display: flex; flex-direction: column; gap: 3px; flex: 1; }
+  .day-sep { text-align: center; font-size: 11px; color: var(--muted); margin: 6px 0 8px; }
+  .msg-row { display: flex; flex-direction: column; max-width: 82%; gap: 3px; margin-bottom: 6px; }
+  .msg-row.grouped { margin-bottom: 1px; }
   .msg-row.me { align-self: flex-end; align-items: flex-end; }
   .msg-row.them { align-self: flex-start; align-items: flex-start; }
-  .bub { padding: 9px 13px; border-radius: var(--r); font-size: 13px; line-height: 1.55; border: 1px solid var(--line); }
+  .bub { padding: 9px 13px; border-radius: 16px; font-size: 13.5px; line-height: 1.52; border: 1px solid var(--line); }
   .msg-row.me .bub { background: var(--me-bg); color: var(--me-ink); border-color: transparent; }
   .msg-row.them .bub { background: var(--them-bg); }
-  /* 方案一 paper：信笺行间风格 */
-  .device[data-scheme="journal"] .bub { border-radius: 4px 12px 12px 12px; border-style: solid; }
-  .device[data-scheme="journal"] .msg-row.me .bub { border-radius: 12px 4px 12px 12px; }
-  /* 方案三 darkroom：相纸内嵌感 */
-  .device[data-scheme="darkroom"] .msg-row.them .bub { border-left: 3px solid var(--warm); }
+  .msg-row.me.same-prev .bub { border-top-right-radius: 6px; }
+  .msg-row.me.same-next .bub { border-bottom-right-radius: 6px; }
+  .msg-row.them.same-prev .bub { border-top-left-radius: 6px; }
+  .msg-row.them.same-next .bub { border-bottom-left-radius: 6px; }
+  .device[data-scheme="nocturne"] .msg-row.them .bub { border-left: 3px solid var(--accent); }
   .msg-acts { display: flex; gap: 6px; }
   .msg-acts button { border: 1px solid var(--line); background: var(--surface); color: var(--muted); border-radius: 7px; padding: 2px 7px; font-size: 10.5px; cursor: pointer; }
   .compose-bar { padding: 10px 14px; border-top: 1px solid var(--line); background: var(--surface); display: flex; gap: 8px; }
@@ -133,59 +126,56 @@
   .act { border: 1px solid var(--line); background: var(--surface2); color: var(--ink); padding: 7px 12px; border-radius: 9px; font-size: 12px; font-weight: 600; cursor: pointer; }
   .act.pri { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 
-  /* ===== 二、相聚界面（三种方案完全不同的牌桌/舞台/暗盒结构） ===== */
-  /* 1) journal：斜叠实体牌桌 */
-  .table-felt { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px 16px; position: relative; }
-  .deck-stack { position: relative; margin: 12px auto 16px; max-width: 340px; }
-  .deck-shadow { position: absolute; inset: 4px -6px -4px 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface2); transform: rotate(2deg); }
-  .deck-card { position: relative; border: 1.5px solid var(--accent); border-radius: 12px; background: var(--bg); padding: 22px 18px; text-align: center; }
+  /* ===== 相聚：三套差异化结构（全部统一在暖纸与暮靛紫语言下） ===== */
+  .table-felt { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; position: relative; }
+  .deck-stack { position: relative; margin: 12px auto 14px; max-width: 340px; }
+  .deck-shadow { position: absolute; inset: 4px -6px -4px 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface2); transform: rotate(2deg); }
+  .deck-card { position: relative; border: 1.5px solid var(--accent); border-radius: 14px; background: var(--bg); padding: 22px 18px; text-align: center; }
   .deck-card .q { font-family: var(--hfont); font-size: 17px; font-weight: 700; margin: 10px 0 14px; line-height: 1.55; }
-  /* 2) breeze：圆桌座位轮转 + 节拍计时环 */
-  .seat-ring { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+
+  .seat-ring { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
   .seat-pill { padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 12px; font-weight: 600; }
   .seat-pill.turn { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-  .stage-prompt { background: var(--surface); border-radius: 20px; padding: 22px 16px; text-align: center; border: 1px solid var(--line); }
-  /* 3) darkroom：三款质感卡盒 + 低光防偷看幕布 */
+  .stage-prompt { background: var(--surface); border-radius: 18px; padding: 22px 16px; text-align: center; border: 1px solid var(--line); }
+
   .box-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .game-box { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 10px 8px; text-align: center; cursor: pointer; font-size: 12px; font-weight: 700; }
-  .game-box.on { border-color: var(--accent); background: var(--surface2); color: var(--accent); }
-  .curtain-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 22px 16px; text-align: center; border-top: 4px solid var(--warm); }
+  .game-box.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+  .curtain-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 22px 16px; text-align: center; border-top: 4px solid var(--accent); }
 
-  /* ===== 三、回忆界面（照片 + 时间 + 故事感，三种方案结构完全不同） ===== */
-  .photo-svg { width: 100%; height: 128px; border-radius: 8px; display: block; object-fit: cover; }
-  /* 1) journal：手帐时间线（左时间印章 + 右图文故事卡） */
+  /* ===== 回忆：三套差异化结构 + 照片/时间/故事感 ===== */
+  .photo-svg { width: 100%; height: 126px; border-radius: 8px; display: block; object-fit: cover; }
   .tl-item { display: grid; grid-template-columns: 74px 1fr; gap: 10px; align-items: start; }
-  .tl-date { font-family: var(--hfont); font-size: 12px; color: var(--warm); font-weight: 700; padding-top: 6px; border-top: 2px solid var(--warm); }
-  .tl-card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  .tl-date { font-family: var(--hfont); font-size: 12px; color: var(--accent); font-weight: 700; padding-top: 6px; border-top: 2px solid var(--accent); }
+  .tl-card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
   .tl-card .cap { font-family: var(--hfont); font-size: 14px; font-weight: 700; margin: 8px 0 3px; }
-  /* 2) breeze：顶部大封面 + 双列故事瀑布流 */
-  .hero-story { background: var(--surface); border-radius: 18px; overflow: hidden; border: 1px solid var(--line); }
+
+  .hero-story { background: var(--surface); border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
   .hero-story .meta { padding: 10px 14px; }
   .mosaic-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-  .mosaic-item { background: var(--surface); border-radius: 14px; overflow: hidden; border: 1px solid var(--line); display: flex; flex-direction: column; }
+  .mosaic-item { background: var(--surface); border-radius: 12px; overflow: hidden; border: 1px solid var(--line); display: flex; flex-direction: column; }
   .mosaic-item .p { padding: 8px 10px; font-size: 12px; }
-  /* 3) darkroom：胶片齿孔灯箱 + 接触印相 */
-  .film-strip { display: flex; gap: 10px; overflow-x: auto; padding: 10px; background: #18141a; color: #f3ece3; border-radius: 10px; border: 1px dashed rgba(243,236,227,.25); }
-  .film-frame { min-width: 170px; background: #231d27; border-radius: 6px; padding: 7px; border-top: 3px dotted rgba(255,255,255,.25); border-bottom: 3px dotted rgba(255,255,255,.25); }
-  .film-frame .num { font-size: 10px; color: #d48255; font-family: monospace; margin-bottom: 4px; }
 
-  /* ===== 可收起的全局音乐播放器（不占一整栏） ===== */
-  .music-drawer { position: absolute; right: 14px; top: 52px; width: 310px; max-width: calc(100% - 28px); z-index: 35; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px; box-shadow: 0 12px 30px rgba(0,0,0,.22); }
-  .vinyl-disc { width: 48px; height: 48px; border-radius: 50%; background: radial-gradient(circle, var(--surface) 22%, #2b272c 24%, #181519 65%, #3a343d 67%, #181519 100%); flex-shrink: 0; border: 2px solid var(--line); }
+  .film-strip { display: flex; gap: 10px; overflow-x: auto; padding: 10px; background: #1c1a26; color: #f2effa; border-radius: 10px; border: 1px dashed rgba(155,148,255,.3); }
+  .film-frame { min-width: 170px; background: #252233; border-radius: 6px; padding: 7px; border-top: 3px dotted rgba(255,255,255,.25); border-bottom: 3px dotted rgba(255,255,255,.25); }
+  .film-frame .num { font-size: 10px; color: #b7b1ff; font-family: monospace; margin-bottom: 4px; }
+
+  .mem-focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* 可收起全局音乐播放器 / 独立或最小化通话浮窗 / 独立设置 / 纯色防窥 */
+  .music-drawer { position: absolute; right: 14px; top: 52px; width: 310px; max-width: calc(100% - 28px); z-index: 35; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px; box-shadow: 0 10px 26px rgba(29,27,40,.16); }
+  .vinyl-disc { width: 46px; height: 46px; border-radius: 50%; background: radial-gradient(circle, var(--surface) 22%, #2b2740 24%, #181624 65%, #3d3659 67%, #181624 100%); flex-shrink: 0; border: 2px solid var(--line); }
   .vinyl-disc.spin { animation: spin 6s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
 
-  /* ===== 通话：独立界面 OR 可最小化浮窗 ===== */
-  .call-float { position: absolute; right: 14px; bottom: 62px; z-index: 38; background: var(--accent); color: var(--accent-ink); border-radius: 999px; padding: 7px 12px; display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; box-shadow: 0 8px 20px rgba(0,0,0,.24); cursor: pointer; }
+  .call-float { position: absolute; right: 14px; bottom: 62px; z-index: 38; background: var(--accent); color: var(--accent-ink); border-radius: 999px; padding: 7px 12px; display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; box-shadow: 0 8px 20px rgba(29,27,40,.22); cursor: pointer; }
   .call-float button { border: 0; background: rgba(0,0,0,.22); color: #fff; border-radius: 999px; padding: 3px 8px; font-size: 11px; cursor: pointer; }
   .call-overlay { position: absolute; inset: 0; z-index: 42; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; gap: 14px; }
 
-  /* ===== 个人设置与隐私独立浮层（不占底栏标签） ===== */
   .settings-modal { position: absolute; inset: 0; z-index: 44; background: var(--bg); display: flex; flex-direction: column; }
   .veil { position: absolute; inset: 0; z-index: 60; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-weight: 700; cursor: pointer; }
   .toast-pop { position: absolute; left: 50%; top: 54px; transform: translateX(-50%); z-index: 55; background: var(--ink); color: var(--bg); padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 600; pointer-events: none; }
   .muted { color: var(--muted); font-size: 12px; }
-  .mem-focus { outline: 2px solid var(--accent); outline-offset: 2px; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -193,34 +183,33 @@
 <div class="wrap">
   <div class="top-bar">
     <div>
-      <h1>Chatter 产品重塑 · 第二轮设计原型</h1>
-      <p>手机单栏 / 电脑双栏（左 372px + 右内容，无三栏伴随栏） · 底部收敛为「聊天 / 相聚 / 回忆」· 全局可收起音乐 + 可最小化通话浮窗</p>
+      <h1>Chatter · 统一紫色品牌基因原型（延续「暖纸与暮靛」）</h1>
+      <p>保留 #5248C2 / #9B94FF 紫韵、原版气泡 Logo、连发气泡圆角合并与左栏 3px 紫条；去除了强渐变、发光与毛玻璃光污染</p>
     </div>
   </div>
 
   <div class="toolbar">
-    <button class="tbtn on" onclick="setScheme('journal',this)">方案一：手帐信笺（牌桌 + 时间轴）</button>
-    <button class="tbtn" onclick="setScheme('breeze',this)">方案二：松间轻语（圆桌轮盘 + 双列画廊）</button>
-    <button class="tbtn" onclick="setScheme('darkroom',this)">方案三：暗房拾光（三卡盒 + 胶片灯箱）</button>
-    <button class="tbtn g" onclick="toggleDark(this)" style="margin-left:auto">浅色 / 深色</button>
+    <button class="tbtn on" onclick="setScheme('classic',this)">方案一：经典暮靛（连发气泡 + 牌桌 + 时间轴）</button>
+    <button class="tbtn" onclick="setScheme('editorial',this)">方案二：信笺紫韵（头像圈 + 圆桌舞台 + 画廊）</button>
+    <button class="tbtn" onclick="setScheme('nocturne',this)">方案三：静夜胶片（细线标记 + 三卡盒 + 胶片灯箱）</button>
+    <button class="tbtn g" onclick="toggleDark(this)" style="margin-left:auto">暖纸浅色 / 暮靛深色</button>
     <button class="tbtn g on" id="dev-btn" onclick="toggleDevice(this)">电脑双栏 (372px)</button>
+    <button class="tbtn g on" onclick="toggleDoodle(this)">极淡涂鸦底纹</button>
   </div>
 
   <div class="idea-strip">
-    <b id="idea-title">方案一：手帐信笺</b>
-    <span id="idea-desc">聊天采用书信分段排版；相聚是一张斜叠实体牌桌；回忆是左日期印章、右照片故事的时间轴手帐。</span>
+    <b id="idea-title">方案一：经典暮靛</b>
+    <span id="idea-desc">最接近原版 Chatter 气质的克制进化版：暖纸 #F7F4EF / 暮靛 #13121A + 品牌紫 #5248C2，保留连发气泡圆角合并与 3px 选中竖条。</span>
   </div>
 
-  <div id="dev" class="device desktop" data-scheme="journal">
+  <div id="dev" class="device desktop doodle-on" data-scheme="classic">
     <div id="toast-pop" class="toast-pop hidden"></div>
 
-    <!-- 纯色不透明防窥遮罩（零毛玻璃） -->
     <div id="priv-veil" class="veil hidden" onclick="toggleVeil(false)">
       <div>🔒 Chatter 防窥遮罩已开启</div>
-      <div class="muted">纯色不透明遮挡，杜绝 iPhone 顶部模糊 · 点击恢复</div>
+      <div class="muted">纯色暖纸/暮靛不透明遮挡，零毛玻璃 · 点击恢复</div>
     </div>
 
-    <!-- 可收起的全局音乐播放器（浮层，不占整栏） -->
     <div id="music-drawer" class="music-drawer hidden">
       <div style="display:flex;gap:10px;align-items:center">
         <div id="vinyl-disc" class="vinyl-disc spin"></div>
@@ -236,14 +225,13 @@
         <button class="act" onclick="addResonance()">✦ 留共鸣进回忆</button>
       </div>
       <div class="muted" style="margin-top:8px;font-size:11px">
-        Android 原生壳支持锁屏后台；iOS PWA 切后台受系统挂起限制；通话接通时自动让出焦点并可挂断恢复。
+        Android 原生壳支持锁屏后台；iOS PWA 切后台受系统挂起限制；通话接通自动让出焦点。
       </div>
     </div>
 
-    <!-- 通话独立全屏页（支持最小化为浮窗） -->
     <div id="call-overlay" class="call-overlay hidden">
-      <div class="avatar-dot" style="width:62px;height:62px;font-size:22px">夏</div>
-      <div style="font-family:var(--hfont);font-size:20px;font-weight:700" id="call-title">正在与 林夏 语音通话</div>
+      <div class="conv-av" style="width:62px;height:62px;font-size:22px;background:var(--accent);color:var(--accent-ink)">夏</div>
+      <div style="font-family:var(--hfont);font-size:20px;font-weight:700">正在与 林夏 语音通话</div>
       <div class="muted" id="call-note">音频焦点已切换至通话，音乐已自动暂停。</div>
       <div style="display:flex;gap:10px;margin-top:6px">
         <button class="act" onclick="minimizeCall()">最小化浮窗（继续浏览）</button>
@@ -251,37 +239,41 @@
       </div>
     </div>
 
-    <!-- 最小化后的通话浮窗 -->
     <div id="call-float" class="call-float hidden" onclick="expandCall()">
       <span>📞 林夏 通话中 00:24</span>
       <button onclick="event.stopPropagation();endCall()">挂断</button>
     </div>
 
-    <!-- 个人设置与隐私独立视图（头像点击进入，不占底栏） -->
     <div id="settings-modal" class="settings-modal hidden">
       <div class="stage-head">
         <div class="stage-head-l">
           <button class="act" onclick="toggleSettings(false)">← 返回</button>
-          <span class="stage-title">个人设置、隐私与兼容保护</span>
+          <span class="stage-title">个人设置、隐私与 Chatter 基因传承</span>
         </div>
       </div>
       <div class="stage-body">
         <div class="table-felt">
           <div style="font-weight:700;margin-bottom:4px">防窥与零毛玻璃保护</div>
-          <div class="muted" style="margin-bottom:8px">全站移除毛玻璃，防窥遮罩采用纯色不透明层。</div>
+          <div class="muted" style="margin-bottom:8px">彻底移除强发光与毛玻璃，防窥遮罩保持纯色不透明遮挡。</div>
           <button class="act pri" onclick="toggleSettings(false);toggleVeil(true)">立即预览防窥遮罩</button>
         </div>
         <div class="table-felt">
-          <div style="font-weight:700;margin-bottom:4px">历史数据与 RC2 体验保留</div>
-          <div class="muted">保留 RC2 13 字体、6 气泡色、原图默认画质与本地曲库（ch2muLocal）；原独立浏览器收藏与地图足迹无损并入「回忆」。</div>
+          <div style="font-weight:700;margin-bottom:4px">既有基因与 RC2 个性化兼容</div>
+          <div class="muted">完整保留 RC2 13 种字体、6 种气泡色、原图默认画质与本地曲库（ch2muLocal）；独立浏览器收藏与地图足迹无损归入「回忆」。</div>
         </div>
       </div>
     </div>
 
-    <!-- 顶栏 -->
+    <!-- 顶栏：保留原版 Chatter 紫白对话气泡 Logo -->
     <div class="app-top">
       <button class="brand-btn" onclick="toggleSettings(true)" title="点击打开个人设置与隐私">
-        <span class="avatar-dot">我</span>
+        <svg class="logo-svg" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+          <rect width="512" height="512" rx="115" fill="#5248c2"/>
+          <g fill="#fff"><rect x="96" y="120" width="320" height="236" rx="96"/><path d="M158 340 L132 416 L236 350 Z"/></g>
+          <circle cx="180" cy="238" r="20" fill="#6C4DF0" fill-opacity=".45"/>
+          <circle cx="256" cy="238" r="27" fill="#6C4DF0" fill-opacity=".75"/>
+          <circle cx="342" cy="238" r="35" fill="#e06794"/>
+        </svg>
         <span>Chatter</span>
       </button>
       <div class="top-acts">
@@ -290,10 +282,8 @@
       </div>
     </div>
 
-    <!-- 核心布局区：手机单栏 / 电脑双栏(左372px + 右内容) -->
     <div class="main-grid">
       <div class="left-rail">
-        <!-- 桌面端左侧顶部 3 核心模式切换 -->
         <div class="rail-tabs">
           <button class="rail-tab on" data-mode="chat" onclick="setMode('chat')">聊天</button>
           <button class="rail-tab" data-mode="party" onclick="setMode('party')">相聚</button>
@@ -303,7 +293,7 @@
         <div class="rail-scroll" id="rail-list"></div>
 
         <div class="rail-foot">
-          <span id="rail-foot-txt">已收敛为 3 核心入口 · 设置点左上角头像</span>
+          <span>暖纸与暮靛 · 3 核心入口</span>
           <button onclick="toggleSettings(true)">设置</button>
         </div>
       </div>
@@ -324,7 +314,6 @@
       </div>
     </div>
 
-    <!-- 手机端底部：收敛为「聊天 / 相聚 / 回忆」3 个核心入口 -->
     <div class="bot-nav">
       <button class="on" data-mode="chat" onclick="setMode('chat')">聊天</button>
       <button data-mode="party" onclick="setMode('party')">相聚</button>
@@ -335,40 +324,39 @@
 
 <script>
 const SCHEMES = {
-  journal: {
-    title: '方案一：手帐信笺（实体牌桌 + 时间轴手帐）',
-    desc: '聊天采用书信日期分隔排版；相聚是一张斜叠实体牌桌；回忆是左日期印章、右照片故事的时间轴手帐。'
+  classic: {
+    title: '方案一：经典暮靛（连发气泡 + 牌桌 + 时间轴）',
+    desc: '最接近原版 Chatter 气质的克制进化版：暖纸 #F7F4EF / 暮靛 #13121A + 品牌紫 #5248C2，保留连发气泡圆角合并与 3px 选中竖条。'
   },
-  breeze: {
-    title: '方案二：松间轻语（头像圈 + 圆桌轮盘 + 双列画廊）',
-    desc: '左栏增加活跃好友头像圈；相聚是圆桌座位轮转+节拍舞台；回忆是大封面+双列图文画廊。'
+  editorial: {
+    title: '方案二：信笺紫韵（头像圈 + 圆桌舞台 + 画廊）',
+    desc: '统一紫色品牌基因下改用衬线标题与 1px 细线秩序：左栏增加活跃头像圈，相聚是圆桌轮转舞台，回忆是封面+双列画廊。'
   },
-  darkroom: {
-    title: '方案三：暗房拾光（三卡盒 + 胶片接触印相）',
-    desc: '聊天消息带暗房相纸边条；相聚是三款质感卡盒+防偷看幕布；回忆是横向胶片灯箱+时间故事流。'
+  nocturne: {
+    title: '方案三：静夜胶片（细线标记 + 三卡盒 + 胶片灯箱）',
+    desc: '更深邃沉静的暮靛夜聊模式：消息带 3px 紫韵竖线，相聚是三款质感卡盒，回忆是横向胶片接触印相灯箱。'
   }
 };
 
-// 内置 SVG 实景插画数据 URI，确保回忆页拥有真实照片质感且 100% 离线可用
 function makePhotoSvg(bg1, bg2, accent, label) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200">
     <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${bg1}"/><stop offset="1" stop-color="${bg2}"/></linearGradient></defs>
     <rect width="400" height="200" fill="url(#g)"/>
     <circle cx="310" cy="56" r="28" fill="${accent}" opacity="0.85"/>
-    <path d="M0 155 Q110 115 210 148 T400 135 L400 200 L0 200 Z" fill="rgba(20,20,24,0.28)"/>
-    <text x="18" y="182" fill="rgba(255,255,255,0.9)" font-size="14" font-family="sans-serif">${label}</text>
+    <path d="M0 155 Q110 115 210 148 T400 135 L400 200 L0 200 Z" fill="rgba(19,18,26,0.34)"/>
+    <text x="18" y="182" fill="rgba(242,239,250,0.92)" font-size="14" font-family="sans-serif">${label}</text>
   </svg>`;
   return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
 }
 
 const PHOTOS = {
-  tokyo: makePhotoSvg('#d99b66', '#6b4c45', '#fff2cc', '📍 东京站银杏道 · 17:18'),
-  picnic: makePhotoSvg('#749c75', '#2e4f44', '#f7e5b7', '🌿 公园野餐原图 · 15:40'),
-  night: makePhotoSvg('#2a2842', '#12101a', '#e0a96d', '🌙 末班车窗外 · 23:12')
+  tokyo: makePhotoSvg('#7d6bb8', '#332c54', '#f7e5b7', '📍 东京站银杏道 · 17:18'),
+  picnic: makePhotoSvg('#685cb8', '#2a2647', '#ffd6e5', '🌿 公园野餐原图 · 15:40'),
+  night: makePhotoSvg('#2c2747', '#13121a', '#9b94ff', '🌙 末班车窗外 · 23:12')
 };
 
 const STATE = {
-  scheme: 'journal',
+  scheme: 'classic',
   mode: 'chat',
   activeChat: 'linxia',
   activeMemory: 0,
@@ -386,9 +374,10 @@ const STATE = {
   },
   threads: [
     { id: 'linxia', name: '林夏', av: '夏', badge: '2', preview: '这首《晴天》第 1 分 42 秒好听，已分享给你', time: '刚刚', msgs: [
-      { who: 'them', text: '刚下班，今天的风很舒服。这首《晴天》你听第 1 分 42 秒。' },
+      { who: 'them', text: '刚下班，今天的风很舒服。' },
+      { who: 'them', text: '这首《晴天》你听第 1 分 42 秒，很有夏天的感觉。' },
       { who: 'me', text: '听到了，已点“收入回忆”，不会再被新消息刷没。' },
-      { who: 'them', text: '🔗 链接卡片：《静安咖啡散步路线》（系统浏览器安全打开 / 收藏）' }
+      { who: 'me', text: '周末聚会我们就用 Chatter 的离线牌桌玩吧！' }
     ]},
     { id: 'group', name: '周末露营四人组', av: '营', badge: '5', preview: '阿哲：野餐原图我放朋友圈和回忆里啦', time: '14:20', msgs: [
       { who: 'them', text: '阿哲：这周六带一部手机玩「相聚模式」就行，不用带桌游牌！' },
@@ -423,6 +412,7 @@ function setScheme(k, btn) {
 }
 
 function toggleDark(btn) { btn.classList.toggle('on', document.getElementById('dev').classList.toggle('dark')); }
+function toggleDoodle(btn) { btn.classList.toggle('on', document.getElementById('dev').classList.toggle('doodle-on')); }
 
 function toggleDevice(btn) {
   const dev = document.getElementById('dev');
@@ -435,12 +425,8 @@ function toggleDevice(btn) {
   if (!toMob) dev.classList.remove('in-detail');
 }
 
-function enterDetail() {
-  if (STATE.device === 'mobile') document.getElementById('dev').classList.add('in-detail');
-}
-function exitDetail() {
-  document.getElementById('dev').classList.remove('in-detail');
-}
+function enterDetail() { if (STATE.device === 'mobile') document.getElementById('dev').classList.add('in-detail'); }
+function exitDetail() { document.getElementById('dev').classList.remove('in-detail'); }
 
 function setMode(m) {
   STATE.mode = m;
@@ -471,9 +457,7 @@ function syncAudio() {
 
 function toggleMusic() {
   if (STATE.call.active) { showToast('通话中，挂断后将自动恢复音乐'); return; }
-  STATE.music.playing = !STATE.music.playing;
-  STATE.music.pausedByCall = false;
-  syncAudio();
+  STATE.music.playing = !STATE.music.playing; STATE.music.pausedByCall = false; syncAudio();
 }
 function nextTrack() { STATE.music.idx = (STATE.music.idx + 1) % STATE.music.tracks.length; syncAudio(); }
 function addResonance() {
@@ -615,22 +599,28 @@ function renderRightStage() {
     sep.className = 'day-sep'; sep.textContent = '今天 · ' + th.time;
     stream.appendChild(sep);
 
-    th.msgs.forEach(m => {
+    th.msgs.forEach((m, idx) => {
+      const prevSame = idx > 0 && th.msgs[idx - 1].who === m.who;
+      const nextSame = idx < th.msgs.length - 1 && th.msgs[idx + 1].who === m.who;
       const row = document.createElement('div');
-      row.className = 'msg-row ' + m.who;
+      row.className = 'msg-row ' + m.who + (prevSame ? ' same-prev' : '') + (nextSame ? ' same-next grouped' : '');
       const bub = document.createElement('div');
       bub.className = 'bub'; bub.textContent = m.text;
-      const acts = document.createElement('div');
-      acts.className = 'msg-acts';
-      const b1 = document.createElement('button');
-      b1.textContent = '✦ 收入回忆';
-      b1.onclick = () => {
-        STATE.memories.unshift({ date: '12月09日', loc: th.name, tag: '聊天金句', title: m.text.slice(0, 14), story: m.text, photo: PHOTOS.tokyo });
-        showToast('已收入「回忆」');
-        renderLeftRail();
-      };
-      acts.appendChild(b1);
-      row.append(bub, acts);
+      row.appendChild(bub);
+      if (!nextSame) {
+        const acts = document.createElement('div');
+        acts.className = 'msg-acts';
+        const b1 = document.createElement('button');
+        b1.textContent = '✦ 收入回忆';
+        b1.onclick = () => {
+          STATE.memories.unshift({ date: '12月09日', loc: th.name, tag: '聊天金句', title: m.text.slice(0, 14), story: m.text, photo: PHOTOS.tokyo });
+          STATE.activeMemory = 0;
+          showToast('已收入「回忆」');
+          renderLeftRail();
+        };
+        acts.appendChild(b1);
+        row.appendChild(acts);
+      }
       stream.appendChild(row);
     });
     bodyEl.appendChild(stream);
@@ -646,6 +636,7 @@ function renderRightStage() {
       const deck = STATE.party.decks[STATE.party.game];
       const txt = deck[STATE.party.idx % deck.length];
       STATE.memories.unshift({ date: '12月09日', loc: '线下聚会', tag: '相聚瞬间', title: gameTitles[STATE.party.game], story: txt, photo: PHOTOS.picnic });
+      STATE.activeMemory = 0;
       showToast('已将本局瞬间存入「回忆」');
       renderLeftRail();
     };
@@ -656,11 +647,10 @@ function renderRightStage() {
       ? '•••• 签面已盖上，请安全传给下一位 ••••'
       : deck[STATE.party.idx % deck.length];
 
-    // 三套方案呈现完全不同的相聚交互结构
-    if (STATE.scheme === 'journal') {
+    if (STATE.scheme === 'classic') {
       const felt = document.createElement('div');
       felt.className = 'table-felt';
-      felt.innerHTML = `<div class="muted" style="text-align:center">实体手写牌桌 · 第 ${(STATE.party.idx % deck.length) + 1} 张 · 离线可用</div>`;
+      felt.innerHTML = `<div class="muted" style="text-align:center">暮靛实体牌桌 · 第 ${(STATE.party.idx % deck.length) + 1} 张 · 离线可用</div>`;
       const stack = document.createElement('div'); stack.className = 'deck-stack';
       stack.innerHTML = `<div class="deck-shadow"></div><div class="deck-card"><div class="muted">${gameTitles[STATE.party.game]}</div><div class="q"></div><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"></div></div>`;
       stack.querySelector('.q').textContent = qTxt;
@@ -669,7 +659,7 @@ function renderRightStage() {
       if (STATE.party.game === 'secret') row.append(mkBtn('掀开 / 盖上', 'act', toggleSecretMask));
       felt.appendChild(stack);
       bodyEl.appendChild(felt);
-    } else if (STATE.scheme === 'breeze') {
+    } else if (STATE.scheme === 'editorial') {
       const ring = document.createElement('div'); ring.className = 'seat-ring';
       STATE.party.seats.forEach((s, idx) => {
         const sp = document.createElement('span');
@@ -679,7 +669,7 @@ function renderRightStage() {
       });
       bodyEl.appendChild(ring);
       const st = document.createElement('div'); st.className = 'stage-prompt';
-      st.innerHTML = `<div class="muted">轮流传递舞台 · 不制造尴尬</div><div style="font-size:17px;font-weight:700;margin:12px 0 16px"></div><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"></div>`;
+      st.innerHTML = `<div class="muted">圆桌传递舞台 · 不制造尴尬</div><div style="font-size:17px;font-weight:700;margin:12px 0 16px"></div><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"></div>`;
       st.querySelector('div[style*="17px"]').textContent = qTxt;
       const row = st.querySelector('div[style*="wrap"]');
       row.append(mkBtn('下一位抽牌', 'act pri', () => { STATE.party.seatIdx++; nextParty(); }), mkBtn('安全跳过', 'act', skipParty));
@@ -695,7 +685,7 @@ function renderRightStage() {
       });
       bodyEl.appendChild(grid);
       const cur = document.createElement('div'); cur.className = 'curtain-card';
-      cur.innerHTML = `<div class="muted">暗房低光牌盒 · 支持离线</div><div style="font-size:16.5px;font-weight:700;margin:12px 0 16px"></div><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"></div>`;
+      cur.innerHTML = `<div class="muted">静夜低光牌盒 · 支持离线</div><div style="font-size:16.5px;font-weight:700;margin:12px 0 16px"></div><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"></div>`;
       cur.querySelector('div[style*="16.5px"]').textContent = qTxt;
       const row = cur.querySelector('div[style*="wrap"]');
       row.append(mkBtn('翻开下一张', 'act pri', nextParty), mkBtn('跳过这题', 'act', skipParty));
@@ -710,8 +700,7 @@ function renderRightStage() {
     compEl.classList.add('hidden');
     titleEl.textContent = '回忆 · 照片、时间与故事';
 
-    // 三套方案呈现完全不同的回忆结构
-    if (STATE.scheme === 'journal') {
+    if (STATE.scheme === 'classic') {
       STATE.memories.forEach((m, idx) => {
         const row = document.createElement('div'); row.className = 'tl-item';
         row.setAttribute('data-mem-idx', String(idx));
@@ -726,7 +715,7 @@ function renderRightStage() {
         card.querySelector('.muted').textContent = m.story;
         bodyEl.appendChild(row);
       });
-    } else if (STATE.scheme === 'breeze') {
+    } else if (STATE.scheme === 'editorial') {
       const top = STATE.memories[0];
       const hero = document.createElement('div');
       hero.className = 'hero-story' + (STATE.activeMemory === 0 ? ' mem-focus' : '');
