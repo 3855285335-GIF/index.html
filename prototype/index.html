@@ -3,55 +3,40 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Chatter 产品重塑 · 统一紫色品牌基因原型（第三轮）</title>
+<title>Chatter 产品重塑 · 融合定稿原型</title>
 <style>
-  :root { --ui-bg: #0f0e15; --ui-card: #181622; --ui-ink: #f2effa; --ui-muted: #a8a3bd; --ui-line: rgba(255,255,255,.1); }
+  :root { --ui-bg: #111018; --ui-card: #1a1826; --ui-ink: #f2effa; --ui-muted: #a8a3bd; --ui-line: rgba(255,255,255,.1); }
   * { box-sizing: border-box; }
   body { margin: 0; font: 14px/1.55 ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; background: var(--ui-bg); color: var(--ui-ink); padding: 14px 12px 32px; }
   .wrap { max-width: 1220px; margin: 0 auto; }
-  .top-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .top-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
   .top-bar h1 { margin: 0; font-size: 17px; }
   .top-bar p { margin: 2px 0 0; font-size: 12px; color: var(--ui-muted); }
   .toolbar { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; margin-bottom: 12px; }
   .tbtn { border: 1px solid var(--ui-line); background: var(--ui-card); color: var(--ui-muted); padding: 7px 12px; border-radius: 10px; cursor: pointer; font-size: 12.5px; font-weight: 600; transition: all .15s; }
   .tbtn.on { background: #5248c2; color: #fff; border-color: #5248c2; }
   .tbtn.g.on { background: #3f379c; border-color: #6f64dc; color: #fff; }
-  .idea-strip { background: var(--ui-card); border: 1px solid var(--ui-line); border-radius: 12px; padding: 10px 14px; margin-bottom: 14px; font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
-  .idea-strip b { color: #c7c1ff; }
-  .idea-strip span { color: var(--ui-muted); }
 
-  /* ===== 统一延续原版 Chatter「暖纸 #F7F4EF 与 暮靛 #13121A + 品牌紫 #5248C2/#9B94FF」 ===== */
+  /* ===== 融合统一视觉语言：暖纸 #F7F4EF（明朗舒适） + 暮靛 #13121A（护眼夜聊） + 品牌紫 #5248C2/#9B94FF ===== */
   .device {
-    --bg: #f7f4ef; --surface: #ffffff; --surface2: #f0ece4; --ink: #1d1b28; --muted: #5d586e; --line: rgba(29,27,40,.09);
-    --accent: #5248c2; --accent-soft: rgba(82,72,194,.11); --accent-ink: #ffffff;
-    --pink-dot: #d95d89; --warm: #a85a2b; --me-bg: #5248c2; --me-ink: #ffffff; --them-bg: #ffffff;
+    --bg: #f7f4ef; --surface: #ffffff; --surface2: #efeae0; --ink: #1d1b28; --muted: #5d586e; --line: rgba(29,27,40,.085);
+    --accent: #5248c2; --accent-soft: rgba(82,72,194,.10); --accent-ink: #ffffff;
+    --rose: #d95d89; --sun: #d9822b; --me-bg: #5248c2; --me-ink: #ffffff; --them-bg: #ffffff;
     --r: 14px; --hfont: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-    --doodle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180' fill='none' stroke='%235248c2' stroke-opacity='.055' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='18' y='22' width='34' height='24' rx='10'/%3E%3Cpath d='M26 46l-3 9 10-9'/%3E%3Ccircle cx='120' cy='34' r='3'/%3E%3Ccircle cx='132' cy='34' r='3'/%3E%3Ccircle cx='144' cy='34' r='3'/%3E%3Crect x='96' y='96' width='40' height='28' rx='12'/%3E%3Cpath d='M126 124l4 10-12-10'/%3E%3Cpath d='M28 118v14M36 112v26M44 120v10M52 114v22'/%3E%3C/svg%3E");
+    --doodle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180' fill='none' stroke='%235248c2' stroke-opacity='.05' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='18' y='22' width='34' height='24' rx='10'/%3E%3Cpath d='M26 46l-3 9 10-9'/%3E%3Ccircle cx='120' cy='34' r='3'/%3E%3Ccircle cx='132' cy='34' r='3'/%3E%3Ccircle cx='144' cy='34' r='3'/%3E%3Crect x='96' y='96' width='40' height='28' rx='12'/%3E%3Cpath d='M126 124l4 10-12-10'/%3E%3Cpath d='M28 118v14M36 112v26M44 120v10M52 114v22'/%3E%3C/svg%3E");
     background: var(--bg); color: var(--ink); border-radius: 24px; border: 3px solid #2b283a; overflow: hidden;
-    display: flex; flex-direction: column; height: 700px; position: relative; transition: background .2s, color .2s;
+    display: flex; flex-direction: column; height: 720px; position: relative; transition: background .2s, color .2s;
   }
   .device.dark {
     --bg: #13121a; --surface: #1c1a26; --surface2: #252233; --ink: #f2effa; --muted: #a8a3bd; --line: rgba(255,255,255,.09);
     --accent: #9b94ff; --accent-soft: rgba(155,148,255,.15); --accent-ink: #13121a;
-    --pink-dot: #e07aa0; --warm: #e5a173; --me-bg: #4f46b8; --me-ink: #ffffff; --them-bg: #222030;
+    --rose: #e37ba2; --sun: #ebaa63; --me-bg: #4f46b8; --me-ink: #ffffff; --them-bg: #222030;
     --doodle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180' fill='none' stroke='%23ffffff' stroke-opacity='.04' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='18' y='22' width='34' height='24' rx='10'/%3E%3Cpath d='M26 46l-3 9 10-9'/%3E%3Ccircle cx='120' cy='34' r='3'/%3E%3Ccircle cx='132' cy='34' r='3'/%3E%3Ccircle cx='144' cy='34' r='3'/%3E%3Crect x='96' y='96' width='40' height='28' rx='12'/%3E%3Cpath d='M126 124l4 10-12-10'/%3E%3Cpath d='M28 118v14M36 112v26M44 120v10M52 114v22'/%3E%3C/svg%3E");
   }
-  /* 方案二：信笺紫韵（同一暖纸/暮靛底色 + 衬线标题 + 1px 细线 + 极简平面） */
-  .device[data-scheme="editorial"] {
-    --r: 10px; --hfont: "Songti SC", "Noto Serif SC", Georgia, serif;
-  }
-  /* 方案三：静夜胶片（同一紫色基因 + 略深暮靛氛围与低眩光层次） */
-  .device[data-scheme="nocturne"] {
-    --r: 12px; --accent: #5e54c7; --me-bg: #3d3596;
-  }
-  .device[data-scheme="nocturne"].dark {
-    --bg: #100f17; --surface: #181622; --surface2: #221f30; --accent: #a69fff; --me-bg: #453da8;
-  }
-
   .device.mobile { max-width: 404px; width: 100%; margin: 0 auto; }
   .device.desktop { width: 100%; }
 
-  /* 顶栏：保留原版 Chatter 紫白对话气泡 Logo */
+  /* 顶栏 */
   .app-top { padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); background: var(--surface); gap: 8px; }
   .brand-btn { display: flex; align-items: center; gap: 9px; border: 0; background: transparent; color: var(--ink); cursor: pointer; padding: 0; font-family: var(--hfont); font-size: 16.5px; font-weight: 700; }
   .logo-svg { width: 28px; height: 28px; border-radius: 7px; flex-shrink: 0; display: block; }
@@ -59,7 +44,7 @@
   .pill-btn { border: 1px solid var(--line); background: var(--bg); color: var(--ink); padding: 5px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
   .pill-btn.playing { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 
-  /* 手机单栏 / 电脑双栏（左372px + 右内容，无三栏） */
+  /* 布局：手机严格单栏（无重复导航），电脑严格双栏（左372px + 右内容） */
   .main-grid { flex: 1; display: flex; min-height: 0; position: relative; }
   .left-rail { display: flex; flex-direction: column; width: 100%; background: var(--surface); border-right: 1px solid var(--line); min-height: 0; }
   .right-stage { flex: 1; display: none; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); position: relative; }
@@ -67,23 +52,36 @@
 
   .device.mobile.in-detail .left-rail { display: none; }
   .device.mobile.in-detail .right-stage { display: flex; }
+  .device.mobile .rail-tabs { display: none; } /* 消除手机端重复导航：手机只用底部 bot-nav */
+  .device.mobile.in-detail .bot-nav { display: none; } /* 进入聊天/游戏详情时隐藏底栏，专注当前内容 */
+
   .device.desktop .left-rail { width: 372px; flex-shrink: 0; }
   .device.desktop .right-stage { display: flex; }
   .device.desktop .mob-back { display: none !important; }
+  .device.desktop .bot-nav { display: none; }
 
   .rail-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
   .rail-tab { border: 1px solid transparent; background: transparent; color: var(--muted); padding: 7px 6px; border-radius: 10px; font-size: 12.5px; font-weight: 700; cursor: pointer; text-align: center; }
-  .rail-tab.on { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
-  .rail-scroll { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 7px; }
-  .rail-foot { padding: 9px 12px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: var(--muted); }
-  .rail-foot button { border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 8px; padding: 4px 9px; font-size: 11px; font-weight: 600; cursor: pointer; }
+  .rail-tab.on { background: var(--accent-soft); color: var(--accent); }
+
+  /* 聊天子频道切换（消息 / 通讯录 / 朋友圈） */
+  .sub-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; padding: 8px 12px 2px; }
+  .sub-seg button { border: 1px solid var(--line); background: var(--bg); color: var(--muted); padding: 5px 6px; border-radius: 8px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
+  .sub-seg button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+
+  .rail-scroll { flex: 1; overflow-y: auto; padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 7px; }
 
   .bot-nav { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); background: var(--surface); padding: 6px 10px; gap: 6px; }
-  .bot-nav button { border: 0; background: transparent; color: var(--muted); padding: 6px 4px; border-radius: 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .bot-nav button { border: 0; background: transparent; color: var(--muted); padding: 7px 4px; border-radius: 10px; font-size: 12.5px; font-weight: 700; cursor: pointer; }
   .bot-nav button.on { background: var(--accent-soft); color: var(--accent); }
-  .device.desktop .bot-nav { display: none; }
 
-  /* 传承原版 conv-item.active 左侧 3px 紫条 */
+  /* 头像圈（吸收方案二） */
+  .story-avatars { display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 8px; border-bottom: 1px solid var(--line); margin-bottom: 2px; }
+  .st-av { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); cursor: pointer; flex-shrink: 0; }
+  .st-av i { width: 38px; height: 38px; border-radius: 50%; border: 2px solid var(--accent); display: flex; align-items: center; justify-content: center; font-style: normal; font-weight: 700; color: var(--ink); background: var(--bg); }
+  .st-av.has-moment i { border-color: var(--rose); }
+
+  /* 列表项：传承 3px 紫韵竖条 */
   .conv-item { display: flex; gap: 10px; align-items: center; padding: 10px 11px; border-radius: var(--r); border: 1px solid transparent; cursor: pointer; background: var(--bg); position: relative; }
   .conv-item.on { background: var(--accent-soft); }
   .conv-item.on::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
@@ -93,32 +91,26 @@
   .conv-sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
   .badge { background: var(--accent); color: var(--accent-ink); border-radius: 999px; padding: 1px 6px; font-size: 10px; font-weight: 700; }
 
-  .story-avatars { display: none; gap: 10px; overflow-x: auto; padding-bottom: 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
-  .device[data-scheme="editorial"] .story-avatars { display: flex; }
-  .st-av { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); cursor: pointer; flex-shrink: 0; }
-  .st-av i { width: 38px; height: 38px; border-radius: 50%; border: 1.5px solid var(--accent); display: flex; align-items: center; justify-content: center; font-style: normal; font-weight: 700; color: var(--ink); background: var(--bg); }
-
   .stage-head { padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--surface); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .stage-head-l { display: flex; align-items: center; gap: 8px; }
+  .stage-head-l { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .mob-back { border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 8px; padding: 4px 8px; font-size: 11.5px; cursor: pointer; }
-  .stage-title { font-family: var(--hfont); font-size: 15.5px; font-weight: 700; }
+  .stage-title { font-family: var(--hfont); font-size: 15.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .stage-body { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 11px; }
 
-  /* ===== 聊天：传承原版连发气泡圆角合并 (same-prev / same-next) ===== */
+  /* 经典聊天气泡（连发气泡圆角合并 + 克制细线标记） */
   .chat-stream { display: flex; flex-direction: column; gap: 3px; flex: 1; }
-  .day-sep { text-align: center; font-size: 11px; color: var(--muted); margin: 6px 0 8px; }
+  .day-sep { text-align: center; font-size: 11px; color: var(--muted); margin: 4px 0 8px; }
   .msg-row { display: flex; flex-direction: column; max-width: 82%; gap: 3px; margin-bottom: 6px; }
   .msg-row.grouped { margin-bottom: 1px; }
   .msg-row.me { align-self: flex-end; align-items: flex-end; }
   .msg-row.them { align-self: flex-start; align-items: flex-start; }
   .bub { padding: 9px 13px; border-radius: 16px; font-size: 13.5px; line-height: 1.52; border: 1px solid var(--line); }
   .msg-row.me .bub { background: var(--me-bg); color: var(--me-ink); border-color: transparent; }
-  .msg-row.them .bub { background: var(--them-bg); }
+  .msg-row.them .bub { background: var(--them-bg); border-left: 3px solid var(--accent); }
   .msg-row.me.same-prev .bub { border-top-right-radius: 6px; }
   .msg-row.me.same-next .bub { border-bottom-right-radius: 6px; }
   .msg-row.them.same-prev .bub { border-top-left-radius: 6px; }
   .msg-row.them.same-next .bub { border-bottom-left-radius: 6px; }
-  .device[data-scheme="nocturne"] .msg-row.them .bub { border-left: 3px solid var(--accent); }
   .msg-acts { display: flex; gap: 6px; }
   .msg-acts button { border: 1px solid var(--line); background: var(--surface); color: var(--muted); border-radius: 7px; padding: 2px 7px; font-size: 10.5px; cursor: pointer; }
   .compose-bar { padding: 10px 14px; border-top: 1px solid var(--line); background: var(--surface); display: flex; gap: 8px; }
@@ -126,51 +118,47 @@
   .act { border: 1px solid var(--line); background: var(--surface2); color: var(--ink); padding: 7px 12px; border-radius: 9px; font-size: 12px; font-weight: 600; cursor: pointer; }
   .act.pri { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 
-  /* ===== 相聚：三套差异化结构（全部统一在暖纸与暮靛紫语言下） ===== */
-  .table-felt { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; position: relative; }
-  .deck-stack { position: relative; margin: 12px auto 14px; max-width: 340px; }
-  .deck-shadow { position: absolute; inset: 4px -6px -4px 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface2); transform: rotate(2deg); }
-  .deck-card { position: relative; border: 1.5px solid var(--accent); border-radius: 14px; background: var(--bg); padding: 22px 18px; text-align: center; }
-  .deck-card .q { font-family: var(--hfont); font-size: 17px; font-weight: 700; margin: 10px 0 14px; line-height: 1.55; }
-
-  .seat-ring { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
-  .seat-pill { padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 12px; font-weight: 600; }
-  .seat-pill.turn { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-  .stage-prompt { background: var(--surface); border-radius: 18px; padding: 22px 16px; text-align: center; border: 1px solid var(--line); }
-
+  /* 相聚模式：方案三质感卡盒 + 方案二圆桌轮转 + 鲜活参与感 */
   .box-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  .game-box { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 10px 8px; text-align: center; cursor: pointer; font-size: 12px; font-weight: 700; }
+  .game-box { border: 1px solid var(--line); background: var(--surface); border-radius: 11px; padding: 10px 8px; text-align: center; cursor: pointer; font-size: 12px; font-weight: 700; }
   .game-box.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
-  .curtain-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 22px 16px; text-align: center; border-top: 4px solid var(--accent); }
+  .seat-ring { display: flex; justify-content: center; gap: 7px; flex-wrap: wrap; align-items: center; }
+  .seat-pill { padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 12px; font-weight: 600; cursor: pointer; }
+  .seat-pill.turn { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .curtain-card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 20px 16px; text-align: center; border-top: 4px solid var(--accent); }
+  .curtain-card .q { font-size: 17px; font-weight: 700; margin: 12px 0 16px; line-height: 1.55; }
 
-  /* ===== 回忆：三套差异化结构 + 照片/时间/故事感 ===== */
-  .photo-svg { width: 100%; height: 126px; border-radius: 8px; display: block; object-fit: cover; }
-  .tl-item { display: grid; grid-template-columns: 74px 1fr; gap: 10px; align-items: start; }
-  .tl-date { font-family: var(--hfont); font-size: 12px; color: var(--accent); font-weight: 700; padding-top: 6px; border-top: 2px solid var(--accent); }
-  .tl-card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
-  .tl-card .cap { font-family: var(--hfont); font-size: 14px; font-weight: 700; margin: 8px 0 3px; }
-
-  .hero-story { background: var(--surface); border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
-  .hero-story .meta { padding: 10px 14px; }
+  /* 回忆模式：方案三横向胶片条快速跳转 + 方案二温暖双列生活画廊 + 分类筛选 */
+  .filter-pills { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+  .fpill { border: 1px solid var(--line); background: var(--surface); color: var(--muted); border-radius: 999px; padding: 4px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .fpill.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .film-strip { display: flex; gap: 9px; overflow-x: auto; padding: 9px; background: var(--surface2); border-radius: 12px; border: 1px solid var(--line); }
+  .film-frame { min-width: 148px; background: var(--surface); border-radius: 8px; padding: 6px; border: 1px solid var(--line); cursor: pointer; }
+  .film-frame .num { font-size: 10px; color: var(--accent); font-family: monospace; margin-bottom: 3px; font-weight: 700; }
+  .photo-svg { width: 100%; height: 110px; border-radius: 7px; display: block; object-fit: cover; }
   .mosaic-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
   .mosaic-item { background: var(--surface); border-radius: 12px; overflow: hidden; border: 1px solid var(--line); display: flex; flex-direction: column; }
-  .mosaic-item .p { padding: 8px 10px; font-size: 12px; }
-
-  .film-strip { display: flex; gap: 10px; overflow-x: auto; padding: 10px; background: #1c1a26; color: #f2effa; border-radius: 10px; border: 1px dashed rgba(155,148,255,.3); }
-  .film-frame { min-width: 170px; background: #252233; border-radius: 6px; padding: 7px; border-top: 3px dotted rgba(255,255,255,.25); border-bottom: 3px dotted rgba(255,255,255,.25); }
-  .film-frame .num { font-size: 10px; color: #b7b1ff; font-family: monospace; margin-bottom: 4px; }
-
+  .mosaic-item .p { padding: 9px 10px; font-size: 12px; }
   .mem-focus { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-  /* 可收起全局音乐播放器 / 独立或最小化通话浮窗 / 独立设置 / 纯色防窥 */
-  .music-drawer { position: absolute; right: 14px; top: 52px; width: 310px; max-width: calc(100% - 28px); z-index: 35; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px; box-shadow: 0 10px 26px rgba(29,27,40,.16); }
+  /* 通用卡片 & 空状态 */
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 13px 14px; }
+  .empty-box { background: var(--surface); border: 1.5px dashed var(--line); border-radius: 16px; padding: 28px 18px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+
+  /* 完整音乐播放器浮层（含播放列表/本地曲库/红心/进度条） */
+  .music-drawer { position: absolute; right: 14px; top: 52px; width: 340px; max-width: calc(100% - 28px); z-index: 35; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px; box-shadow: 0 12px 30px rgba(29,27,40,.18); }
   .vinyl-disc { width: 46px; height: 46px; border-radius: 50%; background: radial-gradient(circle, var(--surface) 22%, #2b2740 24%, #181624 65%, #3d3659 67%, #181624 100%); flex-shrink: 0; border: 2px solid var(--line); }
   .vinyl-disc.spin { animation: spin 6s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  .mu-track-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; border-radius: 8px; font-size: 12px; cursor: pointer; }
+  .mu-track-row.on { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
 
-  .call-float { position: absolute; right: 14px; bottom: 62px; z-index: 38; background: var(--accent); color: var(--accent-ink); border-radius: 999px; padding: 7px 12px; display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; box-shadow: 0 8px 20px rgba(29,27,40,.22); cursor: pointer; }
+  /* 语音 / 视频通话独立视图与可最小化浮窗 */
+  .call-float { position: absolute; right: 14px; bottom: 16px; z-index: 38; background: var(--accent); color: var(--accent-ink); border-radius: 999px; padding: 7px 12px; display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; box-shadow: 0 8px 20px rgba(29,27,40,.22); cursor: pointer; }
   .call-float button { border: 0; background: rgba(0,0,0,.22); color: #fff; border-radius: 999px; padding: 3px 8px; font-size: 11px; cursor: pointer; }
-  .call-overlay { position: absolute; inset: 0; z-index: 42; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; gap: 14px; }
+  .call-overlay { position: absolute; inset: 0; z-index: 42; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; gap: 12px; }
+  .video-frame { width: 280px; height: 180px; border-radius: 16px; background: var(--surface2); border: 1.5px solid var(--accent); display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; }
+  .video-pip { position: absolute; right: 10px; bottom: 10px; width: 68px; height: 48px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); font-size: 10px; display: flex; align-items: center; justify-content: center; }
 
   .settings-modal { position: absolute; inset: 0; z-index: 44; background: var(--bg); display: flex; flex-direction: column; }
   .veil { position: absolute; inset: 0; z-index: 60; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-weight: 700; cursor: pointer; }
@@ -183,26 +171,20 @@
 <div class="wrap">
   <div class="top-bar">
     <div>
-      <h1>Chatter · 统一紫色品牌基因原型（延续「暖纸与暮靛」）</h1>
-      <p>保留 #5248C2 / #9B94FF 紫韵、原版气泡 Logo、连发气泡圆角合并与左栏 3px 紫条；去除了强渐变、发光与毛玻璃光污染</p>
+      <h1>Chatter · 融合定稿原型（静夜胶片骨架 × 信笺画廊与圆桌 × 经典紫韵气泡）</h1>
+      <p>手机单栏无重复导航 / 电脑双栏 372px · 含通讯录、朋友圈、语音/视频通话、完整音乐播放器及新用户空状态预览</p>
     </div>
   </div>
 
   <div class="toolbar">
-    <button class="tbtn on" onclick="setScheme('classic',this)">方案一：经典暮靛（连发气泡 + 牌桌 + 时间轴）</button>
-    <button class="tbtn" onclick="setScheme('editorial',this)">方案二：信笺紫韵（头像圈 + 圆桌舞台 + 画廊）</button>
-    <button class="tbtn" onclick="setScheme('nocturne',this)">方案三：静夜胶片（细线标记 + 三卡盒 + 胶片灯箱）</button>
+    <button class="tbtn on" id="state-normal-btn" onclick="setEmptyState(false)">常规活跃状态</button>
+    <button class="tbtn" id="state-empty-btn" onclick="setEmptyState(true)">新用户 / 空状态预览</button>
     <button class="tbtn g" onclick="toggleDark(this)" style="margin-left:auto">暖纸浅色 / 暮靛深色</button>
     <button class="tbtn g on" id="dev-btn" onclick="toggleDevice(this)">电脑双栏 (372px)</button>
     <button class="tbtn g on" onclick="toggleDoodle(this)">极淡涂鸦底纹</button>
   </div>
 
-  <div class="idea-strip">
-    <b id="idea-title">方案一：经典暮靛</b>
-    <span id="idea-desc">最接近原版 Chatter 气质的克制进化版：暖纸 #F7F4EF / 暮靛 #13121A + 品牌紫 #5248C2，保留连发气泡圆角合并与 3px 选中竖条。</span>
-  </div>
-
-  <div id="dev" class="device desktop doodle-on" data-scheme="classic">
+  <div id="dev" class="device desktop doodle-on">
     <div id="toast-pop" class="toast-pop hidden"></div>
 
     <div id="priv-veil" class="veil hidden" onclick="toggleVeil(false)">
@@ -210,6 +192,7 @@
       <div class="muted">纯色暖纸/暮靛不透明遮挡，零毛玻璃 · 点击恢复</div>
     </div>
 
+    <!-- 完整可收起音乐播放器（含歌单切换、本地曲库、红心与共鸣记录） -->
     <div id="music-drawer" class="music-drawer hidden">
       <div style="display:flex;gap:10px;align-items:center">
         <div id="vinyl-disc" class="vinyl-disc spin"></div>
@@ -219,52 +202,65 @@
         </div>
         <button class="act" onclick="toggleMusicDrawer(false)">收起</button>
       </div>
-      <div style="display:flex;gap:6px;margin-top:10px">
+      <input type="range" min="0" max="100" value="38" style="width:100%;margin:10px 0 4px;accent-color:var(--accent)" oninput="showToast('已跳转进度 '+this.value+'%')">
+      <div style="display:flex;gap:6px;margin-bottom:10px">
         <button class="act pri" id="mu-btn" onclick="toggleMusic()">暂停</button>
         <button class="act" onclick="nextTrack()">切歌</button>
-        <button class="act" onclick="addResonance()">✦ 留共鸣进回忆</button>
+        <button class="act" onclick="toggleLikeTrack()" id="mu-like-btn">♡ 红心</button>
+        <button class="act" onclick="addResonance()">✦ 留共鸣</button>
       </div>
-      <div class="muted" style="margin-top:8px;font-size:11px">
-        Android 原生壳支持锁屏后台；iOS PWA 切后台受系统挂起限制；通话接通自动让出焦点。
+      <div style="border-top:1px solid var(--line);padding-top:8px">
+        <div class="muted" style="font-size:11px;margin-bottom:4px">播放队列（含本地曲库 ch2muLocal 兼容）</div>
+        <div id="mu-queue"></div>
+      </div>
+      <div class="muted" style="margin-top:6px;font-size:11px">
+        Android 原生壳支持锁屏后台；iOS PWA 切后台受系统限制；通话自动暂停并恢复。
       </div>
     </div>
 
+    <!-- 独立语音 / 视频通话界面（支持切换视频与最小化浮窗） -->
     <div id="call-overlay" class="call-overlay hidden">
-      <div class="conv-av" style="width:62px;height:62px;font-size:22px;background:var(--accent);color:var(--accent-ink)">夏</div>
-      <div style="font-family:var(--hfont);font-size:20px;font-weight:700">正在与 林夏 语音通话</div>
+      <div id="call-video-box" class="video-frame hidden">
+        <span style="font-weight:700">林夏 · 视频画面（原画直通）</span>
+        <div class="video-pip">我（本地）</div>
+      </div>
+      <div id="call-voice-av" class="conv-av" style="width:66px;height:66px;font-size:24px;background:var(--accent);color:var(--accent-ink)">夏</div>
+      <div style="font-family:var(--hfont);font-size:19px;font-weight:700" id="call-title">正在与 林夏 语音通话</div>
       <div class="muted" id="call-note">音频焦点已切换至通话，音乐已自动暂停。</div>
-      <div style="display:flex;gap:10px;margin-top:6px">
-        <button class="act" onclick="minimizeCall()">最小化浮窗（继续浏览）</button>
-        <button class="act pri" style="background:var(--warm);border-color:var(--warm)" onclick="endCall()">挂断并恢复音乐</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
+        <button class="act" id="call-mode-btn" onclick="toggleVideoMode()">切到视频通话</button>
+        <button class="act" onclick="minimizeCall()">最小化浮窗</button>
+        <button class="act pri" style="background:var(--rose);border-color:var(--rose);color:#fff" onclick="endCall()">挂断并恢复音乐</button>
       </div>
     </div>
 
     <div id="call-float" class="call-float hidden" onclick="expandCall()">
-      <span>📞 林夏 通话中 00:24</span>
+      <span id="call-float-txt">📞 林夏 语音通话中</span>
       <button onclick="event.stopPropagation();endCall()">挂断</button>
     </div>
 
+    <!-- 个人设置与隐私独立浮层 -->
     <div id="settings-modal" class="settings-modal hidden">
       <div class="stage-head">
         <div class="stage-head-l">
           <button class="act" onclick="toggleSettings(false)">← 返回</button>
-          <span class="stage-title">个人设置、隐私与 Chatter 基因传承</span>
+          <span class="stage-title">个人设置、隐私与数据保护</span>
         </div>
       </div>
       <div class="stage-body">
-        <div class="table-felt">
+        <div class="card">
           <div style="font-weight:700;margin-bottom:4px">防窥与零毛玻璃保护</div>
-          <div class="muted" style="margin-bottom:8px">彻底移除强发光与毛玻璃，防窥遮罩保持纯色不透明遮挡。</div>
+          <div class="muted" style="margin-bottom:8px">全站移除毛玻璃光污染，防窥遮罩采用纯色暖纸/暮靛不透明层。</div>
           <button class="act pri" onclick="toggleSettings(false);toggleVeil(true)">立即预览防窥遮罩</button>
         </div>
-        <div class="table-felt">
-          <div style="font-weight:700;margin-bottom:4px">既有基因与 RC2 个性化兼容</div>
-          <div class="muted">完整保留 RC2 13 种字体、6 种气泡色、原图默认画质与本地曲库（ch2muLocal）；独立浏览器收藏与地图足迹无损归入「回忆」。</div>
+        <div class="card">
+          <div style="font-weight:700;margin-bottom:4px">历史功能与数据完整保留</div>
+          <div class="muted">保留 RC2 13 种字体、6 种气泡色、原图默认画质、本地曲库（ch2muLocal）、聊天内链接安全打开与位置足迹；独立浏览器与独立导航无损归档。</div>
         </div>
       </div>
     </div>
 
-    <!-- 顶栏：保留原版 Chatter 紫白对话气泡 Logo -->
+    <!-- 顶栏 -->
     <div class="app-top">
       <button class="brand-btn" onclick="toggleSettings(true)" title="点击打开个人设置与隐私">
         <svg class="logo-svg" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
@@ -272,7 +268,7 @@
           <g fill="#fff"><rect x="96" y="120" width="320" height="236" rx="96"/><path d="M158 340 L132 416 L236 350 Z"/></g>
           <circle cx="180" cy="238" r="20" fill="#6C4DF0" fill-opacity=".45"/>
           <circle cx="256" cy="238" r="27" fill="#6C4DF0" fill-opacity=".75"/>
-          <circle cx="342" cy="238" r="35" fill="#e06794"/>
+          <circle cx="342" cy="238" r="35" fill="#d95d89"/>
         </svg>
         <span>Chatter</span>
       </button>
@@ -282,6 +278,7 @@
       </div>
     </div>
 
+    <!-- 主体：手机单栏 / 电脑双栏（左372px + 右内容） -->
     <div class="main-grid">
       <div class="left-rail">
         <div class="rail-tabs">
@@ -290,12 +287,13 @@
           <button class="rail-tab" data-mode="memory" onclick="setMode('memory')">回忆</button>
         </div>
 
-        <div class="rail-scroll" id="rail-list"></div>
-
-        <div class="rail-foot">
-          <span>暖纸与暮靛 · 3 核心入口</span>
-          <button onclick="toggleSettings(true)">设置</button>
+        <div id="chat-sub-seg" class="sub-seg">
+          <button class="on" data-sub="msgs" onclick="setChatSub('msgs')">消息</button>
+          <button data-sub="contacts" onclick="setChatSub('contacts')">通讯录</button>
+          <button data-sub="moments" onclick="setChatSub('moments')">朋友圈</button>
         </div>
+
+        <div class="rail-scroll" id="rail-list"></div>
       </div>
 
       <div class="right-stage">
@@ -308,12 +306,13 @@
         </div>
         <div class="stage-body" id="stage-body"></div>
         <div class="compose-bar hidden" id="compose-bar">
-          <input id="chat-inp" placeholder="写一句话，或把动人瞬间收入回忆…" onkeydown="if(event.key==='Enter')sendMsg()">
+          <input id="chat-inp" placeholder="发一句轻松的话，或把开心瞬间收入回忆…" onkeydown="if(event.key==='Enter')sendMsg()">
           <button class="act pri" onclick="sendMsg()">发送</button>
         </div>
       </div>
     </div>
 
+    <!-- 手机端唯一底部导航（桌面端隐藏，左栏顶部切换在手机端隐藏，消除重复导航） -->
     <div class="bot-nav">
       <button class="on" data-mode="chat" onclick="setMode('chat')">聊天</button>
       <button data-mode="party" onclick="setMode('party')">相聚</button>
@@ -323,75 +322,73 @@
 </div>
 
 <script>
-const SCHEMES = {
-  classic: {
-    title: '方案一：经典暮靛（连发气泡 + 牌桌 + 时间轴）',
-    desc: '最接近原版 Chatter 气质的克制进化版：暖纸 #F7F4EF / 暮靛 #13121A + 品牌紫 #5248C2，保留连发气泡圆角合并与 3px 选中竖条。'
-  },
-  editorial: {
-    title: '方案二：信笺紫韵（头像圈 + 圆桌舞台 + 画廊）',
-    desc: '统一紫色品牌基因下改用衬线标题与 1px 细线秩序：左栏增加活跃头像圈，相聚是圆桌轮转舞台，回忆是封面+双列画廊。'
-  },
-  nocturne: {
-    title: '方案三：静夜胶片（细线标记 + 三卡盒 + 胶片灯箱）',
-    desc: '更深邃沉静的暮靛夜聊模式：消息带 3px 紫韵竖线，相聚是三款质感卡盒，回忆是横向胶片接触印相灯箱。'
-  }
-};
-
-function makePhotoSvg(bg1, bg2, accent, label) {
+function makePhotoSvg(bg1, bg2, sunColor, label) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200">
     <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${bg1}"/><stop offset="1" stop-color="${bg2}"/></linearGradient></defs>
     <rect width="400" height="200" fill="url(#g)"/>
-    <circle cx="310" cy="56" r="28" fill="${accent}" opacity="0.85"/>
-    <path d="M0 155 Q110 115 210 148 T400 135 L400 200 L0 200 Z" fill="rgba(19,18,26,0.34)"/>
-    <text x="18" y="182" fill="rgba(242,239,250,0.92)" font-size="14" font-family="sans-serif">${label}</text>
+    <circle cx="315" cy="54" r="30" fill="${sunColor}" opacity="0.9"/>
+    <path d="M0 155 Q110 118 210 148 T400 132 L400 200 L0 200 Z" fill="rgba(45,40,72,0.22)"/>
+    <text x="16" y="182" fill="#ffffff" font-size="14" font-family="sans-serif">${label}</text>
   </svg>`;
   return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
 }
 
 const PHOTOS = {
-  tokyo: makePhotoSvg('#7d6bb8', '#332c54', '#f7e5b7', '📍 东京站银杏道 · 17:18'),
-  picnic: makePhotoSvg('#685cb8', '#2a2647', '#ffd6e5', '🌿 公园野餐原图 · 15:40'),
-  night: makePhotoSvg('#2c2747', '#13121a', '#9b94ff', '🌙 末班车窗外 · 23:12')
+  morning: makePhotoSvg('#8f84d8', '#5248c2', '#ffe08a', '☕ 周末早安散步 · 10:15'),
+  picnic: makePhotoSvg('#729b85', '#4b52a8', '#fff0b3', '🌿 草地野餐原图 · 14:40'),
+  bakery: makePhotoSvg('#d98695', '#6859b8', '#ffe9c2', '🥐 新开的面包店 · 16:20')
 };
 
 const STATE = {
-  scheme: 'classic',
+  empty: false,
   mode: 'chat',
+  chatSub: 'msgs',
   activeChat: 'linxia',
   activeMemory: 0,
+  memFilter: '全部',
   device: 'desktop',
-  music: { playing: true, pausedByCall: false, idx: 0, tracks: ['《晴天》· 周杰伦', '《夜曲》· 周杰伦', '《慢慢喜欢你》· 莫文蔚'] },
-  call: { active: false, minimized: false },
+  music: {
+    playing: true, pausedByCall: false, idx: 0,
+    tracks: [
+      { title: '《晴天》· 周杰伦', src: '在线歌单', liked: true },
+      { title: '《好想爱这个世界啊》· 本地导入', src: 'ch2muLocal', liked: false },
+      { title: '《慢慢喜欢你》· 莫文蔚', src: '共同歌单', liked: true }
+    ]
+  },
+  call: { active: false, minimized: false, video: false },
   party: {
     game: 'truth', idx: 0, masked: false, seatIdx: 0,
     seats: ['林夏', '阿哲', '小雨', '我'],
     decks: {
-      truth: ['在场的人里，哪一次聚会让你回家后还会笑出来？', '手机里最近一张舍不得删的照片是什么故事？', '大冒险：给左手边的人唱两句你最近单曲循环的歌。'],
-      topic: ['最近半年让你觉得“生活真好”的一件小事是什么？', '如果明天有一张不限目的地的机票，你想带大家去哪？'],
-      secret: ['【秘密签】你的词是「手冲咖啡」——用一句话描述它，别太明显！', '【卧底签】你的词是「港式奶茶」——注意听大家怎么形容，别露馅！']
+      truth: ['在场的人里，哪一次聚会让你回家后还会笑出来？', '最近买到最让你觉得“买值了”的一件小东西是什么？', '大冒险：给左手边的人点播一首你最近单曲循环的歌。'],
+      topic: ['最近让你觉得“生活真好”的一件小事是什么？', '如果这周六突然多出半天自由时间，你想约大家去吃什么？'],
+      secret: ['【秘密签】你的词是「冰美式」——用一句话形容它，别太明显！', '【卧底签】你的词是「生椰拿铁」——注意听大家怎么描述，别露馅！']
     }
   },
+  contacts: [
+    { id: 'linxia', name: '林夏', av: '夏', note: '周末散步搭子 · 共同回忆 12 条' },
+    { id: 'azhe', name: '阿哲', av: '哲', note: '摄影爱好者 · 原图直出' },
+    { id: 'xiaoyu', name: '小雨', av: '雨', note: '共同歌单共创中' }
+  ],
+  moments: [
+    { who: '阿哲', av: '哲', time: '今天 14:40', text: '草地晒太阳，原图直出不压缩！周末继续聚。', photo: PHOTOS.picnic, likes: 4 },
+    { who: '林夏', av: '夏', time: '昨天 10:15', text: '发现一家超香的碱水面包店，下次一起去买。', photo: PHOTOS.bakery, likes: 6 }
+  ],
   threads: [
     { id: 'linxia', name: '林夏', av: '夏', badge: '2', preview: '这首《晴天》第 1 分 42 秒好听，已分享给你', time: '刚刚', msgs: [
-      { who: 'them', text: '刚下班，今天的风很舒服。' },
-      { who: 'them', text: '这首《晴天》你听第 1 分 42 秒，很有夏天的感觉。' },
-      { who: 'me', text: '听到了，已点“收入回忆”，不会再被新消息刷没。' },
-      { who: 'me', text: '周末聚会我们就用 Chatter 的离线牌桌玩吧！' }
+      { who: 'them', text: '刚买到刚出炉的肉桂卷，今天的阳光超级舒服！' },
+      { who: 'them', text: '这首《晴天》你听第 1 分 42 秒，听完心情直接亮起来。' },
+      { who: 'me', text: '收到！我点“收入回忆”啦，周末聚会带一部手机玩离线牌桌！' }
     ]},
-    { id: 'group', name: '周末露营四人组', av: '营', badge: '5', preview: '阿哲：野餐原图我放朋友圈和回忆里啦', time: '14:20', msgs: [
+    { id: 'group', name: '周末露营四人组', av: '营', badge: '5', preview: '阿哲：野餐原图我发朋友圈和回忆里啦', time: '14:20', msgs: [
       { who: 'them', text: '阿哲：这周六带一部手机玩「相聚模式」就行，不用带桌游牌！' },
       { who: 'me', text: '好！我把大家专属的问题先写进自定义牌堆里。' }
-    ]},
-    { id: 'moments', name: '朋友圈小圈动态', av: '圈', badge: '', preview: '阿哲发了 3 张野餐原图 · 小雨赞了你的歌单', time: '昨天', msgs: [
-      { who: 'them', text: '【朋友圈动态】阿哲：阳光正好，原图直出不压缩。' },
-      { who: 'them', text: '【朋友圈动态】小雨：把昨晚听的《夜曲》记进了共同足迹。' }
     ]}
   ],
   memories: [
-    { date: '12月08日', loc: '东京 · 银杏道', tag: '共同足迹', title: '买完热咖啡走过黄昏', story: '“在东京站买完咖啡，听着《晴天》走过银杏道，风刚好不冷。”', photo: PHOTOS.tokyo },
-    { date: '12月03日', loc: '世纪公园 · 草地', tag: '朋友原图', title: '冬日午后野餐', story: '“阿哲拍的三张原图，小雨把歌单接上了蓝牙音箱。”', photo: PHOTOS.picnic },
-    { date: '11月26日', loc: '归途末班车', tag: '歌曲共鸣', title: '《夜曲》02:15 的车窗', story: '“当时正在赶回家的末班车，车厢很空，突然很想记录下来。”', photo: PHOTOS.night }
+    { date: '12月08日', loc: '晴朗清晨', tag: '足迹', title: '买完热咖啡去公园晒太阳', story: '“在路口买完咖啡，听着轻快的歌一路聊天走过去，整天都精神满满。”', photo: PHOTOS.morning },
+    { date: '12月03日', loc: '世纪公园', tag: '照片墙', title: '草地野餐与原图直出', story: '“阿哲拍的原图色彩太鲜活了，小雨把歌单接上了蓝牙音箱。”', photo: PHOTOS.picnic },
+    { date: '11月28日', loc: '社区烘焙屋', tag: '聚会瞬间', title: '刚出炉的面包与大笑', story: '“聚会抽签输了的人负责跑腿买可颂，结果大家一致评选这是最开心的一局。”', photo: PHOTOS.bakery }
   ]
 };
 
@@ -401,13 +398,10 @@ function showToast(msg) {
   clearTimeout(window.__tt); window.__tt = setTimeout(() => el.classList.add('hidden'), 2000);
 }
 
-function setScheme(k, btn) {
-  STATE.scheme = k;
-  document.querySelectorAll('.toolbar .tbtn:not(.g)').forEach(b => b.classList.remove('on'));
-  if (btn) btn.classList.add('on');
-  document.getElementById('dev').setAttribute('data-scheme', k);
-  document.getElementById('idea-title').textContent = SCHEMES[k].title;
-  document.getElementById('idea-desc').textContent = SCHEMES[k].desc;
+function setEmptyState(on) {
+  STATE.empty = on;
+  document.getElementById('state-normal-btn').classList.toggle('on', !on);
+  document.getElementById('state-empty-btn').classList.toggle('on', on);
   renderAll();
 }
 
@@ -431,8 +425,16 @@ function exitDetail() { document.getElementById('dev').classList.remove('in-deta
 function setMode(m) {
   STATE.mode = m;
   document.querySelectorAll('[data-mode]').forEach(el => el.classList.toggle('on', el.getAttribute('data-mode') === m));
+  document.getElementById('chat-sub-seg').classList.toggle('hidden', m !== 'chat');
   if (STATE.device === 'mobile' && m !== 'chat') enterDetail();
   if (STATE.device === 'mobile' && m === 'chat') exitDetail();
+  renderAll();
+}
+
+function setChatSub(sub) {
+  STATE.chatSub = sub;
+  document.querySelectorAll('#chat-sub-seg button').forEach(b => b.classList.toggle('on', b.getAttribute('data-sub') === sub));
+  if (sub === 'moments') enterDetail();
   renderAll();
 }
 
@@ -446,12 +448,26 @@ function toggleMusicDrawer(force) {
 function syncAudio() {
   const tr = STATE.music.tracks[STATE.music.idx];
   const st = STATE.call.active ? '通话让位暂停中' : (STATE.music.playing ? '播放中' : '已暂停');
-  document.getElementById('mu-title').textContent = tr;
-  document.getElementById('mu-state').textContent = st + ' · 与林夏一起听';
+  document.getElementById('mu-title').textContent = tr.title;
+  document.getElementById('mu-state').textContent = `${st} · ${tr.src}`;
   document.getElementById('mu-btn').textContent = STATE.music.playing ? '暂停' : '恢复';
+  document.getElementById('mu-like-btn').textContent = tr.liked ? '♥ 已红心' : '♡ 红心';
   document.getElementById('vinyl-disc').classList.toggle('spin', STATE.music.playing && !STATE.call.active);
+
+  const qBox = document.getElementById('mu-queue');
+  qBox.innerHTML = '';
+  STATE.music.tracks.forEach((item, idx) => {
+    const r = document.createElement('div');
+    r.className = 'mu-track-row' + (idx === STATE.music.idx ? ' on' : '');
+    r.innerHTML = `<span></span><span class="muted"></span>`;
+    r.querySelector('span').textContent = item.title;
+    r.querySelector('.muted').textContent = item.src;
+    r.onclick = () => { STATE.music.idx = idx; STATE.music.playing = true; syncAudio(); };
+    qBox.appendChild(r);
+  });
+
   const pill = document.getElementById('music-pill');
-  pill.textContent = (STATE.music.playing && !STATE.call.active ? '🎵 ' : '⏸ ') + tr.split('·')[0].trim() + ' · ' + st;
+  pill.textContent = (STATE.music.playing && !STATE.call.active ? '🎵 ' : '⏸ ') + tr.title.split('·')[0].trim() + ' · ' + st;
   pill.classList.toggle('playing', STATE.music.playing && !STATE.call.active);
 }
 
@@ -460,29 +476,44 @@ function toggleMusic() {
   STATE.music.playing = !STATE.music.playing; STATE.music.pausedByCall = false; syncAudio();
 }
 function nextTrack() { STATE.music.idx = (STATE.music.idx + 1) % STATE.music.tracks.length; syncAudio(); }
+function toggleLikeTrack() {
+  const tr = STATE.music.tracks[STATE.music.idx];
+  tr.liked = !tr.liked; syncAudio(); showToast(tr.liked ? '已加入红心收藏' : '已取消红心');
+}
 function addResonance() {
+  STATE.empty = false;
   STATE.memories.unshift({
-    date: '12月09日', loc: '此刻听歌', tag: '歌曲共鸣',
-    title: STATE.music.tracks[STATE.music.idx],
-    story: '“收起全局播放器前，把这一刻的旋律留进回忆。”',
-    photo: PHOTOS.night
+    date: '12月09日', loc: '此刻听歌', tag: '音乐共鸣',
+    title: STATE.music.tracks[STATE.music.idx].title,
+    story: '“把此刻听到的好旋律留进回忆，下次再听还是好心情。”',
+    photo: PHOTOS.morning
   });
   STATE.activeMemory = 0;
   toggleMusicDrawer(false);
   showToast('已留存歌曲共鸣进「回忆」');
-  if (STATE.mode === 'memory') renderAll();
+  renderAll();
 }
 
-function startCall() {
+function startCall(video) {
   if (STATE.call.active) { expandCall(); return; }
-  STATE.call.active = true; STATE.call.minimized = false;
+  STATE.call.active = true; STATE.call.minimized = false; STATE.call.video = !!video;
   if (STATE.music.playing) { STATE.music.pausedByCall = true; STATE.music.playing = false; }
-  document.getElementById('call-note').textContent = STATE.music.pausedByCall
-    ? '音频焦点已切换至通话：后台音乐已自动暂停，挂断后自动恢复。'
-    : '通话已接通，独立音频通道工作中。';
+  syncCallUI();
   document.getElementById('call-overlay').classList.remove('hidden');
   document.getElementById('call-float').classList.add('hidden');
   syncAudio();
+}
+function toggleVideoMode() { STATE.call.video = !STATE.call.video; syncCallUI(); }
+function syncCallUI() {
+  const isV = STATE.call.video;
+  document.getElementById('call-video-box').classList.toggle('hidden', !isV);
+  document.getElementById('call-voice-av').classList.toggle('hidden', isV);
+  document.getElementById('call-title').textContent = isV ? '正在与 林夏 视频通话' : '正在与 林夏 语音通话';
+  document.getElementById('call-mode-btn').textContent = isV ? '切回纯语音' : '切到视频通话';
+  document.getElementById('call-float-txt').textContent = isV ? '📹 林夏 视频通话中' : '📞 林夏 语音通话中';
+  document.getElementById('call-note').textContent = STATE.music.pausedByCall
+    ? '音频焦点已切换至通话：后台音乐已自动暂停，挂断后自动恢复。'
+    : '通话已接通，独立音频通道工作中。';
 }
 function minimizeCall() {
   STATE.call.minimized = true;
@@ -506,40 +537,66 @@ function renderLeftRail() {
   const box = document.getElementById('rail-list');
   box.innerHTML = '';
 
-  if (STATE.mode === 'chat') {
-    const avRow = document.createElement('div');
-    avRow.className = 'story-avatars';
-    STATE.threads.forEach(t => {
-      const a = document.createElement('div');
-      a.className = 'st-av';
-      a.innerHTML = '<i></i><span></span>';
-      a.querySelector('i').textContent = t.av;
-      a.querySelector('span').textContent = t.name.slice(0, 3);
-      a.onclick = () => { STATE.activeChat = t.id; enterDetail(); renderAll(); };
-      avRow.appendChild(a);
-    });
-    box.appendChild(avRow);
+  if (STATE.empty && STATE.mode !== 'party') {
+    const eb = document.createElement('div');
+    eb.className = 'empty-box';
+    eb.innerHTML = `<div style="font-weight:700">${STATE.mode === 'chat' ? '欢迎来到 Chatter' : '回忆空间还是空的'}</div><div class="muted">${STATE.mode === 'chat' ? '先加一位熟悉的朋友，或者去「相聚」玩一局破冰游戏。' : '在聊天里点“收入回忆”，或去相聚拍下第一张开心瞬间。'}</div><button class="act pri" onclick="setEmptyState(false)">载入示例生活数据</button>`;
+    box.appendChild(eb);
+    return;
+  }
 
-    STATE.threads.forEach(t => {
-      const el = document.createElement('div');
-      el.className = 'conv-item' + (STATE.activeChat === t.id ? ' on' : '');
-      el.innerHTML = `<div class="conv-av"></div><div class="conv-meta"><div class="conv-top"><span></span><span class="muted"></span></div><div class="conv-sub"></div></div>`;
-      el.querySelector('.conv-av').textContent = t.av;
-      el.querySelector('.conv-top span').textContent = t.name;
-      el.querySelector('.conv-top .muted').textContent = t.time;
-      el.querySelector('.conv-sub').textContent = t.preview;
-      if (t.badge) {
-        const b = document.createElement('span'); b.className = 'badge'; b.textContent = t.badge;
-        el.appendChild(b);
-      }
-      el.onclick = () => { STATE.activeChat = t.id; enterDetail(); renderAll(); };
-      box.appendChild(el);
-    });
+  if (STATE.mode === 'chat') {
+    if (STATE.chatSub === 'msgs') {
+      const avRow = document.createElement('div');
+      avRow.className = 'story-avatars';
+      STATE.contacts.forEach((c, idx) => {
+        const a = document.createElement('div');
+        a.className = 'st-av' + (idx < 2 ? ' has-moment' : '');
+        a.innerHTML = '<i></i><span></span>';
+        a.querySelector('i').textContent = c.av;
+        a.querySelector('span').textContent = c.name;
+        a.onclick = () => { setChatSub('moments'); };
+        avRow.appendChild(a);
+      });
+      box.appendChild(avRow);
+
+      STATE.threads.forEach(t => {
+        const el = document.createElement('div');
+        el.className = 'conv-item' + (STATE.activeChat === t.id ? ' on' : '');
+        el.innerHTML = `<div class="conv-av"></div><div class="conv-meta"><div class="conv-top"><span></span><span class="muted"></span></div><div class="conv-sub"></div></div>`;
+        el.querySelector('.conv-av').textContent = t.av;
+        el.querySelector('.conv-top span').textContent = t.name;
+        el.querySelector('.conv-top .muted').textContent = t.time;
+        el.querySelector('.conv-sub').textContent = t.preview;
+        if (t.badge) {
+          const b = document.createElement('span'); b.className = 'badge'; b.textContent = t.badge;
+          el.appendChild(b);
+        }
+        el.onclick = () => { STATE.activeChat = t.id; enterDetail(); renderAll(); };
+        box.appendChild(el);
+      });
+    } else if (STATE.chatSub === 'contacts') {
+      STATE.contacts.forEach(c => {
+        const el = document.createElement('div');
+        el.className = 'conv-item';
+        el.innerHTML = `<div class="conv-av"></div><div class="conv-meta"><div class="conv-top"><span></span></div><div class="conv-sub"></div></div><button class="act">去聊天</button>`;
+        el.querySelector('.conv-av').textContent = c.av;
+        el.querySelector('.conv-top span').textContent = c.name;
+        el.querySelector('.conv-sub').textContent = c.note;
+        el.onclick = () => { STATE.chatSub = 'msgs'; STATE.activeChat = c.id === 'linxia' ? 'linxia' : 'group'; enterDetail(); renderAll(); };
+        box.appendChild(el);
+      });
+    } else {
+      const mInfo = document.createElement('div');
+      mInfo.className = 'card';
+      mInfo.innerHTML = `<div style="font-weight:700">朋友圈 · 原图小圈</div><div class="muted" style="margin-top:4px">只给信任的人看的日常碎片，默认保留原图画质。</div>`;
+      box.appendChild(mInfo);
+    }
   } else if (STATE.mode === 'party') {
     const games = [
-      { id: 'truth', name: '真心话大冒险（共鸣盲盒）', sub: '一部手机 · 安全跳过 · 自定义题目' },
-      { id: 'topic', name: '随机深聊话题', sub: '饭局 / 露营 / 车内破冰不冷场' },
-      { id: 'secret', name: '秘密抽签（防偷看）', sub: '长按或点击掀开，传给下一位自动盖上' }
+      { id: 'truth', name: '真心话大冒险（盲盒）', sub: '一部手机 · 安全跳过 · 自定义题目' },
+      { id: 'topic', name: '随机话题', sub: '饭局 / 露营 / 下午茶破冰不冷场' },
+      { id: 'secret', name: '秘密抽签（防偷看）', sub: '点击掀开/盖上，出局当裁判或点歌' }
     ];
     games.forEach(g => {
       const el = document.createElement('div');
@@ -551,11 +608,12 @@ function renderLeftRail() {
       box.appendChild(el);
     });
   } else {
+    const list = STATE.memFilter === '全部' ? STATE.memories : STATE.memories.filter(m => m.tag === STATE.memFilter);
     const summary = document.createElement('div');
-    summary.className = 'table-felt';
-    summary.innerHTML = `<div style="font-weight:700">回忆档案 · ${STATE.memories.length} 个瞬间</div><div class="muted" style="margin-top:4px">照片、足迹、聊天金句与历史浏览器收藏均保留在此，永不自动删除。</div>`;
+    summary.className = 'card';
+    summary.innerHTML = `<div style="font-weight:700">回忆档案 · ${list.length} 个瞬间</div><div class="muted" style="margin-top:3px">温暖的日常与足迹，永不自动删除。</div>`;
     box.appendChild(summary);
-    STATE.memories.forEach((m, idx) => {
+    list.forEach((m, idx) => {
       const el = document.createElement('div');
       el.className = 'conv-item' + (STATE.activeMemory === idx ? ' on' : '');
       el.innerHTML = `<div class="conv-meta"><div class="conv-top"><span></span><span class="muted"></span></div><div class="conv-sub"></div></div>`;
@@ -563,9 +621,7 @@ function renderLeftRail() {
       el.querySelector('.conv-top .muted').textContent = m.date;
       el.querySelector('.conv-sub').textContent = m.loc + ' · ' + m.tag;
       el.onclick = () => {
-        STATE.activeMemory = idx;
-        enterDetail();
-        renderAll();
+        STATE.activeMemory = idx; enterDetail(); renderAll();
         const target = document.querySelector('#stage-body [data-mem-idx="' + idx + '"]');
         if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       };
@@ -582,21 +638,51 @@ function renderRightStage() {
   actsEl.innerHTML = '';
   bodyEl.innerHTML = '';
 
+  if (STATE.empty && STATE.mode !== 'party') {
+    compEl.classList.add('hidden');
+    titleEl.textContent = STATE.mode === 'chat' ? '开始第一段对话' : '留下第一条生活瞬间';
+    const eb = document.createElement('div');
+    eb.className = 'empty-box';
+    eb.innerHTML = `<div style="font-size:28px">✨</div><div style="font-weight:700;font-size:15px">${titleEl.textContent}</div><div class="muted">这里不会有广告和打扰，只有你关心的人和共同记忆。</div><button class="act pri" onclick="setEmptyState(false)">体验完整示例</button>`;
+    bodyEl.appendChild(eb);
+    return;
+  }
+
   if (STATE.mode === 'chat') {
+    if (STATE.chatSub === 'moments') {
+      compEl.classList.add('hidden');
+      titleEl.textContent = '朋友圈 · 生活瞬间';
+      const postBtn = mkBtn('发一条动态', 'act pri', () => {
+        STATE.moments.unshift({ who: '我', av: '我', time: '刚刚', text: '今天天气很好，把这刻留下来！', photo: PHOTOS.morning, likes: 1 });
+        renderRightStage(); showToast('已发布原图动态');
+      });
+      actsEl.appendChild(postBtn);
+      STATE.moments.forEach(mo => {
+        const c = document.createElement('div'); c.className = 'card';
+        c.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><b></b><span class="muted"></span></div><div style="margin-bottom:8px"></div><img class="photo-svg" alt=""><div style="display:flex;gap:8px;margin-top:8px"><button class="act">♡ 赞 (${mo.likes})</button><button class="act">✦ 收入回忆</button></div>`;
+        c.querySelector('b').textContent = mo.who;
+        c.querySelector('.muted').textContent = mo.time;
+        c.querySelector('div[style*="8px"]').textContent = mo.text;
+        c.querySelector('img').src = mo.photo;
+        const btns = c.querySelectorAll('button');
+        btns[0].onclick = () => { mo.likes++; renderRightStage(); };
+        btns[1].onclick = () => {
+          STATE.memories.unshift({ date: '12月09日', loc: mo.who + '的朋友圈', tag: '照片墙', title: mo.text.slice(0, 12), story: mo.text, photo: mo.photo });
+          showToast('已收入「回忆」');
+        };
+        bodyEl.appendChild(c);
+      });
+      return;
+    }
+
     const th = STATE.threads.find(x => x.id === STATE.activeChat) || STATE.threads[0];
     titleEl.textContent = th.name;
     compEl.classList.remove('hidden');
+    actsEl.appendChild(mkBtn('语音', 'act', () => startCall(false)));
+    actsEl.appendChild(mkBtn('视频', 'act pri', () => startCall(true)));
 
-    const callBtn = document.createElement('button');
-    callBtn.className = 'act pri';
-    callBtn.textContent = STATE.call.active ? '查看通话' : '语音通话';
-    callBtn.onclick = startCall;
-    actsEl.appendChild(callBtn);
-
-    const stream = document.createElement('div');
-    stream.className = 'chat-stream';
-    const sep = document.createElement('div');
-    sep.className = 'day-sep'; sep.textContent = '今天 · ' + th.time;
+    const stream = document.createElement('div'); stream.className = 'chat-stream';
+    const sep = document.createElement('div'); sep.className = 'day-sep'; sep.textContent = '今天 · ' + th.time;
     stream.appendChild(sep);
 
     th.msgs.forEach((m, idx) => {
@@ -604,22 +690,16 @@ function renderRightStage() {
       const nextSame = idx < th.msgs.length - 1 && th.msgs[idx + 1].who === m.who;
       const row = document.createElement('div');
       row.className = 'msg-row ' + m.who + (prevSame ? ' same-prev' : '') + (nextSame ? ' same-next grouped' : '');
-      const bub = document.createElement('div');
-      bub.className = 'bub'; bub.textContent = m.text;
+      const bub = document.createElement('div'); bub.className = 'bub'; bub.textContent = m.text;
       row.appendChild(bub);
       if (!nextSame) {
-        const acts = document.createElement('div');
-        acts.className = 'msg-acts';
-        const b1 = document.createElement('button');
-        b1.textContent = '✦ 收入回忆';
+        const acts = document.createElement('div'); acts.className = 'msg-acts';
+        const b1 = document.createElement('button'); b1.textContent = '✦ 收入回忆';
         b1.onclick = () => {
-          STATE.memories.unshift({ date: '12月09日', loc: th.name, tag: '聊天金句', title: m.text.slice(0, 14), story: m.text, photo: PHOTOS.tokyo });
-          STATE.activeMemory = 0;
-          showToast('已收入「回忆」');
-          renderLeftRail();
+          STATE.memories.unshift({ date: '12月09日', loc: th.name, tag: '足迹', title: m.text.slice(0, 14), story: m.text, photo: PHOTOS.morning });
+          STATE.activeMemory = 0; showToast('已收入「回忆」'); renderLeftRail();
         };
-        acts.appendChild(b1);
-        row.appendChild(acts);
+        acts.appendChild(b1); row.appendChild(acts);
       }
       stream.appendChild(row);
     });
@@ -628,141 +708,105 @@ function renderRightStage() {
     compEl.classList.add('hidden');
     const gameTitles = { truth: '真心话大冒险', topic: '随机话题', secret: '秘密抽签' };
     titleEl.textContent = '相聚 · ' + gameTitles[STATE.party.game];
-
-    const collectBtn = document.createElement('button');
-    collectBtn.className = 'act pri';
-    collectBtn.textContent = '✦ 收藏本局瞬间';
-    collectBtn.onclick = () => {
+    actsEl.appendChild(mkBtn('✦ 收藏本局瞬间', 'act pri', () => {
       const deck = STATE.party.decks[STATE.party.game];
-      const txt = deck[STATE.party.idx % deck.length];
-      STATE.memories.unshift({ date: '12月09日', loc: '线下聚会', tag: '相聚瞬间', title: gameTitles[STATE.party.game], story: txt, photo: PHOTOS.picnic });
-      STATE.activeMemory = 0;
-      showToast('已将本局瞬间存入「回忆」');
-      renderLeftRail();
-    };
-    actsEl.appendChild(collectBtn);
+      STATE.memories.unshift({ date: '12月09日', loc: '线下聚会', tag: '聚会瞬间', title: gameTitles[STATE.party.game], story: deck[STATE.party.idx % deck.length], photo: PHOTOS.picnic });
+      STATE.activeMemory = 0; showToast('已收藏进「回忆」'); renderLeftRail();
+    }));
+
+    // 三卡盒快速切换 + 圆桌玩家轮转
+    const grid = document.createElement('div'); grid.className = 'box-grid';
+    [['truth','盲盒卡'],['topic','随机话题'],['secret','秘密抽签']].forEach(([id, lb]) => {
+      const b = document.createElement('div'); b.className = 'game-box' + (STATE.party.game === id ? ' on' : '');
+      b.textContent = lb;
+      b.onclick = () => { STATE.party.game = id; STATE.party.idx = 0; STATE.party.masked = false; renderAll(); };
+      grid.appendChild(b);
+    });
+    bodyEl.appendChild(grid);
+
+    const ring = document.createElement('div'); ring.className = 'seat-ring';
+    STATE.party.seats.forEach((s, idx) => {
+      const sp = document.createElement('button');
+      sp.className = 'seat-pill' + (STATE.party.seatIdx % STATE.party.seats.length === idx ? ' turn' : '');
+      sp.textContent = (STATE.party.seatIdx % STATE.party.seats.length === idx ? '👉 ' : '') + s;
+      sp.onclick = () => { STATE.party.seatIdx = idx; renderRightStage(); };
+      ring.appendChild(sp);
+    });
+    ring.appendChild(mkBtn('随机点人', 'act', () => { STATE.party.seatIdx = Math.floor(Math.random() * STATE.party.seats.length); renderRightStage(); }));
+    bodyEl.appendChild(ring);
 
     const deck = STATE.party.decks[STATE.party.game];
     const qTxt = (STATE.party.game === 'secret' && STATE.party.masked)
       ? '•••• 签面已盖上，请安全传给下一位 ••••'
       : deck[STATE.party.idx % deck.length];
+    const cur = document.createElement('div'); cur.className = 'curtain-card';
+    cur.innerHTML = `<div class="muted">一部手机离线可玩 · 不制造尴尬</div><div class="q"></div><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"></div>`;
+    cur.querySelector('.q').textContent = qTxt;
+    const row = cur.querySelector('div[style*="wrap"]');
+    row.append(
+      mkBtn('下一位抽卡', 'act pri', () => { STATE.party.seatIdx++; nextParty(); }),
+      mkBtn('安全跳过', 'act', skipParty)
+    );
+    if (STATE.party.game === 'secret') row.append(mkBtn('掀开 / 盖上', 'act', toggleSecretMask));
+    bodyEl.appendChild(cur);
 
-    if (STATE.scheme === 'classic') {
-      const felt = document.createElement('div');
-      felt.className = 'table-felt';
-      felt.innerHTML = `<div class="muted" style="text-align:center">暮靛实体牌桌 · 第 ${(STATE.party.idx % deck.length) + 1} 张 · 离线可用</div>`;
-      const stack = document.createElement('div'); stack.className = 'deck-stack';
-      stack.innerHTML = `<div class="deck-shadow"></div><div class="deck-card"><div class="muted">${gameTitles[STATE.party.game]}</div><div class="q"></div><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"></div></div>`;
-      stack.querySelector('.q').textContent = qTxt;
-      const row = stack.querySelector('div[style]');
-      row.append(mkBtn('抽下一张', 'act pri', nextParty), mkBtn('安全跳过', 'act', skipParty));
-      if (STATE.party.game === 'secret') row.append(mkBtn('掀开 / 盖上', 'act', toggleSecretMask));
-      felt.appendChild(stack);
-      bodyEl.appendChild(felt);
-    } else if (STATE.scheme === 'editorial') {
-      const ring = document.createElement('div'); ring.className = 'seat-ring';
-      STATE.party.seats.forEach((s, idx) => {
-        const sp = document.createElement('span');
-        sp.className = 'seat-pill' + (STATE.party.seatIdx % STATE.party.seats.length === idx ? ' turn' : '');
-        sp.textContent = (STATE.party.seatIdx % STATE.party.seats.length === idx ? '👉 ' : '') + s;
-        ring.appendChild(sp);
-      });
-      bodyEl.appendChild(ring);
-      const st = document.createElement('div'); st.className = 'stage-prompt';
-      st.innerHTML = `<div class="muted">圆桌传递舞台 · 不制造尴尬</div><div style="font-size:17px;font-weight:700;margin:12px 0 16px"></div><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"></div>`;
-      st.querySelector('div[style*="17px"]').textContent = qTxt;
-      const row = st.querySelector('div[style*="wrap"]');
-      row.append(mkBtn('下一位抽牌', 'act pri', () => { STATE.party.seatIdx++; nextParty(); }), mkBtn('安全跳过', 'act', skipParty));
-      if (STATE.party.game === 'secret') row.append(mkBtn('防窥遮挡', 'act', toggleSecretMask));
-      bodyEl.appendChild(st);
-    } else {
-      const grid = document.createElement('div'); grid.className = 'box-grid';
-      [['truth','盲盒卡'],['topic','深聊卡'],['secret','卧底签']].forEach(([id, lb]) => {
-        const b = document.createElement('div'); b.className = 'game-box' + (STATE.party.game === id ? ' on' : '');
-        b.textContent = lb;
-        b.onclick = () => { STATE.party.game = id; STATE.party.idx = 0; STATE.party.masked = false; renderAll(); };
-        grid.appendChild(b);
-      });
-      bodyEl.appendChild(grid);
-      const cur = document.createElement('div'); cur.className = 'curtain-card';
-      cur.innerHTML = `<div class="muted">静夜低光牌盒 · 支持离线</div><div style="font-size:16.5px;font-weight:700;margin:12px 0 16px"></div><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"></div>`;
-      cur.querySelector('div[style*="16.5px"]').textContent = qTxt;
-      const row = cur.querySelector('div[style*="wrap"]');
-      row.append(mkBtn('翻开下一张', 'act pri', nextParty), mkBtn('跳过这题', 'act', skipParty));
-      if (STATE.party.game === 'secret') row.append(mkBtn('拉上防偷看帘', 'act', toggleSecretMask));
-      bodyEl.appendChild(cur);
-    }
-
-    const custom = document.createElement('div'); custom.className = 'table-felt';
+    const custom = document.createElement('div'); custom.className = 'card';
     custom.innerHTML = `<div style="font-weight:700;margin-bottom:6px">自定义聚会题目（本地保存）</div><div style="display:flex;gap:8px"><input id="custom-q-inp" class="inp" placeholder="加一条只有你们懂的题目…"><button class="act pri" onclick="addCustomPrompt()">加入</button></div>`;
     bodyEl.appendChild(custom);
   } else {
     compEl.classList.add('hidden');
-    titleEl.textContent = '回忆 · 照片、时间与故事';
+    titleEl.textContent = '回忆 · 温暖日常与足迹';
 
-    if (STATE.scheme === 'classic') {
-      STATE.memories.forEach((m, idx) => {
-        const row = document.createElement('div'); row.className = 'tl-item';
-        row.setAttribute('data-mem-idx', String(idx));
-        row.innerHTML = `<div class="tl-date"><span></span><br><span style="font-weight:400;color:var(--muted)"></span></div><div class="tl-card"><img class="photo-svg" alt=""><div class="cap"></div><div class="muted"></div></div>`;
-        const dateSpans = row.querySelectorAll('.tl-date span');
-        dateSpans[0].textContent = m.date;
-        dateSpans[1].textContent = m.loc;
-        const card = row.querySelector('.tl-card');
-        if (STATE.activeMemory === idx) card.classList.add('mem-focus');
-        card.querySelector('img').src = m.photo;
-        card.querySelector('.cap').textContent = m.title;
-        card.querySelector('.muted').textContent = m.story;
-        bodyEl.appendChild(row);
-      });
-    } else if (STATE.scheme === 'editorial') {
-      const top = STATE.memories[0];
-      const hero = document.createElement('div');
-      hero.className = 'hero-story' + (STATE.activeMemory === 0 ? ' mem-focus' : '');
-      hero.setAttribute('data-mem-idx', '0');
-      hero.innerHTML = `<img class="photo-svg" style="height:150px" alt=""><div class="meta"><div style="font-weight:700;font-size:15px"></div><div class="muted" style="margin-top:3px"></div></div>`;
-      hero.querySelector('img').src = top.photo;
-      hero.querySelector('div[style*="15px"]').textContent = `${top.date} · ${top.title}`;
-      hero.querySelector('.muted').textContent = top.story;
-      bodyEl.appendChild(hero);
+    const fp = document.createElement('div'); fp.className = 'filter-pills';
+    ['全部', '照片墙', '足迹', '聚会瞬间', '音乐共鸣'].forEach(tag => {
+      const b = document.createElement('button');
+      b.className = 'fpill' + (STATE.memFilter === tag ? ' on' : '');
+      b.textContent = tag;
+      b.onclick = () => { STATE.memFilter = tag; STATE.activeMemory = 0; renderAll(); };
+      fp.appendChild(b);
+    });
+    bodyEl.appendChild(fp);
 
-      const grid = document.createElement('div'); grid.className = 'mosaic-grid';
-      STATE.memories.slice(1).forEach((m, i) => {
-        const idx = i + 1;
-        const it = document.createElement('div');
-        it.className = 'mosaic-item' + (STATE.activeMemory === idx ? ' mem-focus' : '');
-        it.setAttribute('data-mem-idx', String(idx));
-        it.innerHTML = `<img class="photo-svg" style="height:98px" alt=""><div class="p"><b></b><div class="muted" style="margin-top:2px"></div></div>`;
-        it.querySelector('img').src = m.photo;
-        it.querySelector('b').textContent = m.title;
-        it.querySelector('.muted').textContent = `${m.date} · ${m.loc}`;
-        grid.appendChild(it);
-      });
-      bodyEl.appendChild(grid);
-    } else {
-      const strip = document.createElement('div'); strip.className = 'film-strip';
-      STATE.memories.forEach((m, idx) => {
-        const f = document.createElement('div');
-        f.className = 'film-frame' + (STATE.activeMemory === idx ? ' mem-focus' : '');
-        f.innerHTML = `<div class="num"></div><img class="photo-svg" style="height:88px" alt=""><div style="font-size:12px;font-weight:700;margin-top:5px"></div>`;
-        f.querySelector('.num').textContent = `FRAME #0${idx + 1} · ${m.date}`;
-        f.querySelector('img').src = m.photo;
-        f.querySelector('div[style*="12px"]').textContent = m.title;
-        strip.appendChild(f);
-      });
-      bodyEl.appendChild(strip);
-
-      STATE.memories.forEach((m, idx) => {
-        const c = document.createElement('div');
-        c.className = 'table-felt' + (STATE.activeMemory === idx ? ' mem-focus' : '');
-        c.setAttribute('data-mem-idx', String(idx));
-        c.innerHTML = `<div style="display:flex;justify-content:space-between;font-weight:700"><span></span><span class="muted"></span></div><div class="muted" style="margin-top:4px"></div>`;
-        c.querySelector('span').textContent = m.title;
-        c.querySelectorAll('.muted')[0].textContent = `${m.date} · ${m.loc}`;
-        c.querySelectorAll('.muted')[1].textContent = m.story;
-        bodyEl.appendChild(c);
-      });
+    const list = STATE.memFilter === '全部' ? STATE.memories : STATE.memories.filter(m => m.tag === STATE.memFilter);
+    if (!list.length) {
+      const eb = document.createElement('div'); eb.className = 'empty-box';
+      eb.innerHTML = `<div style="font-weight:700">这个分类还没有记录</div><div class="muted">去聊天或音乐里顺手留一个共鸣吧。</div>`;
+      bodyEl.appendChild(eb);
+      return;
     }
+
+    // 胶片快速索引条（静夜胶片骨架）
+    const strip = document.createElement('div'); strip.className = 'film-strip';
+    list.forEach((m, idx) => {
+      const f = document.createElement('div');
+      f.className = 'film-frame' + (STATE.activeMemory === idx ? ' mem-focus' : '');
+      f.innerHTML = `<div class="num"></div><img class="photo-svg" style="height:74px" alt=""><div style="font-size:11.5px;font-weight:700;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>`;
+      f.querySelector('.num').textContent = `#0${idx + 1} · ${m.date}`;
+      f.querySelector('img').src = m.photo;
+      f.querySelector('div[style*="11.5px"]').textContent = m.title;
+      f.onclick = () => {
+        STATE.activeMemory = idx; renderAll();
+        const target = document.querySelector('#stage-body [data-mem-idx="' + idx + '"]');
+        if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      };
+      strip.appendChild(f);
+    });
+    bodyEl.appendChild(strip);
+
+    // 温暖双列生活画廊（信笺紫韵画廊）
+    const grid = document.createElement('div'); grid.className = 'mosaic-grid';
+    list.forEach((m, idx) => {
+      const it = document.createElement('div');
+      it.className = 'mosaic-item' + (STATE.activeMemory === idx ? ' mem-focus' : '');
+      it.setAttribute('data-mem-idx', String(idx));
+      it.innerHTML = `<img class="photo-svg" alt=""><div class="p"><b></b><div class="muted" style="margin:3px 0"></div><div style="font-size:12px"></div></div>`;
+      it.querySelector('img').src = m.photo;
+      it.querySelector('b').textContent = m.title;
+      it.querySelector('.muted').textContent = `${m.date} · ${m.loc} · ${m.tag}`;
+      it.querySelector('div[style*="12px"]').textContent = m.story;
+      grid.appendChild(it);
+    });
+    bodyEl.appendChild(grid);
   }
 }
 
