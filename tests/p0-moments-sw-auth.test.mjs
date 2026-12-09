@@ -309,7 +309,10 @@ await test('6. Chromium 真实 DOM：登录 429/500/503 不降级 @gmail.com，�
       srv500: fn({ status: 500, message: 'Internal Server Error' }),
       srv503: fn({ status: 503, message: 'Service Unavailable' }),
       badCred400: fn({ status: 400, message: 'Invalid login credentials' }),
-      rateMsg400: fn({ status: 400, message: 'Email rate limit exceeded' })
+      rateMsg400: fn({ status: 400, message: 'Email rate limit exceeded' }),
+      unconfirmed400: fn({ status: 400, message: 'Email not confirmed' }),
+      banned400: fn({ status: 400, message: 'User is banned' }),
+      codeCred: fn({ status: 400, code: 'invalid_credentials', message: 'fail' })
     };
   })()`);
   assert.equal(res.rate429, false);
@@ -317,21 +320,29 @@ await test('6. Chromium 真实 DOM：登录 429/500/503 不降级 @gmail.com，�
   assert.equal(res.srv503, false);
   assert.equal(res.rateMsg400, false);
   assert.equal(res.badCred400, true);
+  assert.equal(res.unconfirmed400, false, 'Email not confirmed must NOT fallback to @gmail.com');
+  assert.equal(res.banned400, false, 'User is banned must NOT fallback to @gmail.com');
+  assert.equal(res.codeCred, true);
 });
 
 await test('7. Chromium 真实 DOM：showUpdBar 立即可见且展示版本号与操作按钮 + RC2 视觉资产完整保留', async () => {
   const res = await evalJS(`(() => {
-    window.__T.showUpdBar('20261209z');
+    window.__T.showUpdBar('20261209z', false); const txtPre = document.getElementById('upd-bar-txt').textContent; const goPre = document.getElementById('upd-bar-go').textContent; window.__T.showUpdBar('20261209z', true);
     const bar = document.getElementById('upd-bar');
     const txt = document.getElementById('upd-bar-txt').textContent;
     const go = document.getElementById('upd-bar-go');
     const fonts = document.querySelectorAll('#font-list [data-font], .font-opt').length;
     const bubs = document.querySelectorAll('.bub-sw, [data-bub]').length;
-    return { hidden: bar.hidden, txt, hasGo: Boolean(go), fonts, bubs };
+    return { hidden: bar.hidden, txt, txtPre, goPre, goReady: go ? go.textContent : '', hasGo: Boolean(go), pngMime: window.__T.inferMediaMime(new File([], 'a.png', { type: '' }), 'image/jpeg'), movMime: window.__T.inferMediaMime(new File([], 'a.mov', { type: '' }), 'video/mp4') };
   })()`);
   assert.equal(res.hidden, false);
   assert.ok(res.txt.includes('20261209z'), `Unexpected upd-bar text: ${res.txt}`);
   assert.equal(res.hasGo, true);
+  assert.ok(res.txtPre.includes('正在准备'), 'Unstaged update bar should say 正在准备');
+  assert.equal(res.goPre, '检查并更新');
+  assert.equal(res.goReady, '立即更新');
+  assert.equal(res.pngMime, 'image/png');
+  assert.equal(res.movMime, 'video/quicktime');
 });
 
 

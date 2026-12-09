@@ -2194,22 +2194,40 @@ function isVideoFile(f) {
   if (!t || t === 'application/octet-stream') return /\.(?:mp4|mov|m4v|webm|3gp|mkv|avi)$/i.test(String(f.name || ''));
   return false;
 }
+function inferMediaMime(f, fallback) {
+  const t = String((f && f.type) || '').toLowerCase().split(';')[0].trim();
+  if (t && t !== 'application/octet-stream') return uploadContentType(t);
+  const name = String((f && f.name) || '').toLowerCase();
+  const extMap = {
+    '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif',
+    '.webp': 'image/webp', '.avif': 'image/avif', '.heic': 'image/heic', '.heif': 'image/heif',
+    '.bmp': 'image/bmp', '.tif': 'image/tiff', '.tiff': 'image/tiff', '.svg': 'image/svg+xml',
+    '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm',
+    '.3gp': 'video/3gpp', '.mkv': 'video/x-matroska', '.avi': 'video/x-msvideo'
+  };
+  const m = /(\.[a-z0-9]{2,5})$/.exec(name);
+  if (m && extMap[m[1]]) return uploadContentType(extMap[m[1]]);
+  return uploadContentType(fallback || 'application/octet-stream');
+}
 function isInvalidCredErr(err) {
   if (!err || isNetErr(err)) return false;
   const st = Number(err.status || 0);
   if (st === 429 || st >= 500) return false;
+  const code = String(err.code || '').toLowerCase();
+  if (code === 'invalid_credentials') return true;
   const msg = String(err.message || err.error_description || '').toLowerCase();
-  if (/rate|too many|limit|timeout|unavailable|service|internal|bad gateway|network/.test(msg)) return false;
-  return /invalid login credentials|invalid_credentials|invalid email or password/.test(msg) || st === 400;
+  if (/email not confirmed|banned|disabled|rate|too many|limit|timeout|unavailable|service|internal|bad gateway|network/.test(msg)) return false;
+  return /invalid login credentials|invalid_credentials|invalid email or password/.test(msg);
 }
 async function storageUploadWithTimeout(path, blob, opts, timeoutMs) {
+  if (!sb || !sb.storage) return { data: null, error: new Error('尚未连接服务器，请稍候重试') };
   const ms = timeoutMs || 45000;
   let lastErr = null;
   for (let attempt = 0; attempt < 2; attempt++) {
     let ut = 0;
     try {
       const res = await Promise.race([
-        sb.storage.from('chat-media').upload(path, blob, opts).finally(() => clearTimeout(ut)),
+        Promise.resolve().then(() => sb.storage.from('chat-media').upload(path, blob, opts)),
         new Promise((_, rej) => { ut = setTimeout(() => rej(new Error('上传超时，请检查网络后重试')), ms); })
       ]);
       if (res && res.error) {
@@ -2226,6 +2244,8 @@ async function storageUploadWithTimeout(path, blob, opts, timeoutMs) {
         continue;
       }
       return { data: null, error: lastErr };
+    } finally {
+      if (ut) clearTimeout(ut);
     }
   }
   return { data: null, error: lastErr || new Error('上传失败，请重试') };
@@ -2532,7 +2552,7 @@ function loadImgEl(file) {
 }
 async function compressImage(file) {
   const t = String((file && file.type) || '');
-  if (!/^image\//.test(t) || /gif|svg/i.test(t) || file.size < 250 * 1024) return file;
+  if (!isImageFile(file) || /gif|svg/i.test(t) || /\.(?:gif|svg)$/i.test(String((file && file.name) || '')) || file.size < 250 * 1024) return file;
   try {
     let src, w, h;
     if (window.createImageBitmap) {
@@ -2912,7 +2932,7 @@ function cancelMediaPreviews() {
   if (VPV.resolve) closeVideoPreview(null);
 }
 async function sendImage(file, direct) {
-  if (!file || !S.conv || !/^image\//.test(file.type)) return;
+  if (!isImageFile(file) || !S.conv) return;
   if (!canSendHere()) return;
   if (direct || !imgEditOn() || /gif|svg/i.test(file.type)) return sendImageNow(file, imgOrig());
   const generation = chatGeneration;
@@ -5245,7 +5265,7 @@ async function squareJpeg(file, size) {
   return await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.9));
 }
 async function setAvatar(file) {
-  if (!file || !/^image\//.test(file.type)) { toast('请选择图片'); return; }
+  if (!isImageFile(file)) { toast('请选择图片'); return; }
   const gen = accountGeneration, uid = S.uid, meAcc = ME();
   if (!uid || !meAcc) return;
   toast('正在上传头像…');
@@ -5253,7 +5273,7 @@ async function setAvatar(file) {
   if (gen !== accountGeneration || S.uid !== uid) return;
   if (!blob) { if (file.size > 5 * 1048576) { toast('这张图片无法处理，请换一张'); return; } blob = file; }
   const path = meAcc + '/avatar_' + now() + '.jpg';
-  const up = await storageUploadWithTimeout(path, blob, { contentType: uploadContentType(blob.type || 'image/jpeg'), cacheControl: '31536000' }, 45000);
+  const up = await storageUploadWithTimeout(path, blob, { contentType: inferMediaMime(blob, 'image/jpeg'), cacheControl: '31536000' }, 45000);
   if (gen !== accountGeneration || S.uid !== uid) return;
   if (up.error) throw up.error;
   const url = canon(sb.storage.from('chat-media').getPublicUrl(path).data.publicUrl);
@@ -5385,7 +5405,7 @@ function ensureChatBg() {
   }).catch(function () { if (gen === accountGeneration) hideBgUI(); });
 }
 async function setChatBg(file) {
-  if (!file || !/^image\//.test(file.type)) { toast('请选择图片'); return; }
+  if (!isImageFile(file)) { toast('请选择图片'); return; }
   const gen = accountGeneration, uid = S.uid, meAcc = ME();
   if (!uid || !meAcc) return;
   toast('正在上传背景…');
@@ -5393,7 +5413,7 @@ async function setChatBg(file) {
   if (gen !== accountGeneration || S.uid !== uid) return;
   if (!blob) { if (file.size > 8 * 1048576) { toast('图片太大，换一张'); return; } blob = file; }
   const path = meAcc + '/bg_' + now() + '.jpg';
-  const up = await storageUploadWithTimeout(path, blob, { contentType: uploadContentType(blob.type || 'image/jpeg'), cacheControl: '31536000' }, 45000);
+  const up = await storageUploadWithTimeout(path, blob, { contentType: inferMediaMime(blob, 'image/jpeg'), cacheControl: '31536000' }, 45000);
   if (gen !== accountGeneration || S.uid !== uid) return;
   if (up.error) throw up.error;
   const url = canon(sb.storage.from('chat-media').getPublicUrl(path).data.publicUrl);
@@ -5414,7 +5434,7 @@ async function setPersonalCover(file) {
   if (gen !== accountGeneration) return;
   if (!blob) blob = file;
   const path = meAcc + '/cover_' + now() + '.jpg';
-  const up = await storageUploadWithTimeout(path, blob, { contentType: uploadContentType(blob.type || 'image/jpeg'), cacheControl: '31536000' }, 45000);
+  const up = await storageUploadWithTimeout(path, blob, { contentType: inferMediaMime(blob, 'image/jpeg'), cacheControl: '31536000' }, 45000);
   if (gen !== accountGeneration) return;
   if (up.error) throw up.error;
   const url = canon(sb.storage.from('chat-media').getPublicUrl(path).data.publicUrl);
@@ -5435,7 +5455,7 @@ async function setFriendBg(file) {
   if (gen !== accountGeneration) return;
   if (!blob) blob = file;
   const path = meAcc + '/fbg_' + peer + '_' + now() + '.jpg';
-  const up = await storageUploadWithTimeout(path, blob, { contentType: uploadContentType(blob.type || 'image/jpeg'), cacheControl: '31536000' }, 45000);
+  const up = await storageUploadWithTimeout(path, blob, { contentType: inferMediaMime(blob, 'image/jpeg'), cacheControl: '31536000' }, 45000);
   if (gen !== accountGeneration) return;
   if (up.error) throw up.error;
   const url = canon(sb.storage.from('chat-media').getPublicUrl(path).data.publicUrl);
@@ -6181,7 +6201,7 @@ function copyGroupInviteLink(gid) {
   }, function () { toast('生成链接失败，检查网络'); });
 }
 async function uploadGroupIcon(gid, file) {
-  if (!file || !/^image\//.test(file.type)) { toast('请选择图片'); return; }
+  if (!isImageFile(file)) { toast('请选择图片'); return; }
   const gen = accountGeneration, meAcc = ME(); if (!meAcc) return;
   toast('正在上传群图标…');
   const old = (grpOf('g:' + gid) || {}).avatar_url || '';
@@ -6190,7 +6210,7 @@ async function uploadGroupIcon(gid, file) {
   if (gen !== accountGeneration) return;
   if (!blob) blob = file;
   const path = meAcc + '/g_' + gid + '_' + now() + '.jpg';
-  const up = await storageUploadWithTimeout(path, blob, { contentType: uploadContentType(blob.type || 'image/jpeg'), cacheControl: '31536000' }, 45000);
+  const up = await storageUploadWithTimeout(path, blob, { contentType: inferMediaMime(blob, 'image/jpeg'), cacheControl: '31536000' }, 45000);
   if (gen !== accountGeneration) return;
   if (up.error) throw up.error;
   const url = canon(sb.storage.from('chat-media').getPublicUrl(path).data.publicUrl);
@@ -6907,7 +6927,7 @@ async function postMoment() {
       let _iw = 0, _ih = 0;
       try { const _bm = await createImageBitmap(blob); _iw = _bm.width; _ih = _bm.height; if (_bm.close) _bm.close(); } catch (e) {}
       if (!current()) return;
-      const up = await storageUploadWithTimeout(path, blob, { contentType: uploadContentType(blob.type || 'image/jpeg'), cacheControl: '31536000' }, 45000);
+      const up = await storageUploadWithTimeout(path, blob, { contentType: inferMediaMime(blob, 'image/jpeg'), cacheControl: '31536000' }, 45000);
       if (up.error) throw up.error;
       uploadedPaths.push(path);
       const _fr = [(_iw && _ih) ? 'w=' + _iw + '&h=' + _ih : '', _tok ? 't=1' : ''].filter(Boolean).join('&');
@@ -6920,7 +6940,7 @@ async function postMoment() {
       toast('正在上传视频…');
       const mx = /\.([a-z0-9]{2,5})$/i.exec(video.name || '');
       const path = actor + '/moment_v_' + now() + (mx ? '.' + mx[1].toLowerCase() : '.mp4');
-      const upv = await storageUploadWithTimeout(path, video, { contentType: uploadContentType(video.type || 'video/mp4'), cacheControl: '31536000' }, 90000);
+      const upv = await storageUploadWithTimeout(path, video, { contentType: inferMediaMime(video, 'video/mp4'), cacheControl: '31536000' }, 90000);
       if (upv.error) throw upv.error;
       uploadedPaths.push(path);
       videoUrl = canon(sb.storage.from('chat-media').getPublicUrl(path).data.publicUrl);
@@ -7628,7 +7648,7 @@ async function insertSticker(url, kw, expectedGen) {
 }
 async function addStickerFiles(files) {
   const gen = accountGeneration;
-  const list = Array.from(files || []).filter(f => /^image\//.test(f.type));
+  const list = Array.from(files || []).filter(f => isImageFile(f));
   if (!list.length) { if (files && files.length) toast('请选择图片（GIF 动图也可以）'); return; }
   let ok = 0, big = 0, fail = 0, err = '';
   toast('正在添加 ' + list.length + ' 个表情…');
@@ -7979,7 +7999,7 @@ function sendDoc(file) {
   if (/html|xml|javascript|ecmascript|svg/i.test(ct)) ct = 'text/plain';      // 网页类文件按纯文本存，打开时不会被当成网页运行
   addLocal(newMsg('file', JSON.stringify({ u: lu, n, s: file.size }), null, { _blob: file, _ext: extOfName(n) || 'bin', _ct: ct, _fm: { n, s: file.size } }));
 }
-const kindOf = f => /^image\//.test((f && f.type) || '') ? 'image' : /^video\//.test((f && f.type) || '') ? 'video' : 'file';
+const kindOf = f => isImageFile(f) ? 'image' : isVideoFile(f) ? 'video' : 'file';
 async function sendFiles(files) {
   if (!S.conv || !canSendHere()) return;
   const generation = chatGeneration;
@@ -9831,7 +9851,7 @@ function bindSW() {
       }
       if (d.t === 'update-ready' && d.v && APP_V && verNewer(d.v, APP_V)) {
         verPend = d.v;
-        if (typeof showUpdBar === 'function') showUpdBar(d.v);
+        if (typeof showUpdBar === 'function') showUpdBar(d.v, true);
         if (typeof verScheduleResume === 'function') verScheduleResume();
         return;
       }
@@ -12493,18 +12513,23 @@ function verReasonLabel(reason) {
   if (String(reason || '').indexOf('input:') === 0) return '输入框还有未发送内容，已为您保留草稿';
   return '暂时无法更新（原因：' + String(reason || '未知状态') + '），稍后可重试';
 }
-let verBarDismissedV = '', verResumeT = 0;
-function showUpdBar(v) {
+let verBarDismissedV = '', verResumeT = 0, verStagedV = '';
+function showUpdBar(v, ready) {
   if (!v) return;
+  const isReady = ready === true || (ready === undefined && verStagedV === v);
+  if (ready === true) verStagedV = v;
   const verEl = $('app-ver');
-  if (verEl) verEl.textContent = '发现新版本（' + v + '）· 点这里立即更新';
+  if (verEl) verEl.textContent = isReady ? ('发现新版本（' + v + '）· 点这里立即更新') : ('发现新版本（' + v + '）· 点这里检查更新');
   const bar = $('upd-bar');
   if (!bar || verBarDismissedV === v) return;
   const txt = $('upd-bar-txt');
-  if (txt) txt.textContent = '发现新版本（' + v + '）';
+  if (txt) txt.textContent = isReady ? ('发现新版本（' + v + '）') : ('发现新版本（' + v + '），正在准备…');
   bar.hidden = false;
   const goBtn = $('upd-bar-go');
-  if (goBtn) goBtn.onclick = () => verGo(v, true, true);
+  if (goBtn) {
+    goBtn.textContent = isReady ? '立即更新' : '检查并更新';
+    goBtn.onclick = () => { if (verStagedV === v) verGo(v, true, true); else verCheck('manual'); };
+  }
   const clBtn = $('upd-bar-close');
   if (clBtn) clBtn.onclick = () => { verBarDismissedV = v; bar.hidden = true; };
 }
@@ -12802,7 +12827,7 @@ async function verCheck(why) {
     if (!m || !/<\/html>\s*$/i.test(html)) { verAt = 0; if (manual) toast('检查失败：网络不好，等会儿再试'); return; }
     v = m[1];
     if (!verNewer(v, APP_V)) { if (manual) toast('已经是最新版本（' + APP_V + '）'); return; }
-    showUpdBar(v);
+    showUpdBar(v, false);
     const scopeUrl = new URL('./', location.href).href;
     const staged = await stageHtmlUpdate(html, location.href, [scopeUrl]);
     if (!staged) { verAt = 0; if (manual) toast('新版本资源未下载完整，请稍后重试'); return; }
@@ -12810,7 +12835,7 @@ async function verCheck(why) {
     verBusy = false;
   }
   verPend = v;
-  showUpdBar(v);
+  showUpdBar(v, true);
   const fresh = now() - verFg < 8000 && !/[?&](?!v=)\w+=/.test(location.search);   // 刚打开不久（还没开始用），网址里也没有邀请链接之类的参数
   if (manual) {
     const crits = verCritReasons();
@@ -12874,7 +12899,7 @@ function boot() {
   try { verBoot(); } catch (e) {}
   window.__chBooted = true;   // 告诉页面里的白屏保护：程序已经正常启动
 }
-if (window.__TEST__) window.__T = { paintMeBgPreview, applyChatFor, applySyncError, resync, ensureSelfConv, saveOutQueue, bubInkMode, openSelfMemo, renderContacts, renderMoments, refreshReads, groupMsgs: () => _groupMsgsFn && _groupMsgsFn(), bubIsLight, chatRender, chatAppend, chatReplace, onInvite, get sb() { return sb; }, clearConv, renderList, renderRequests, renderApps, msgCacheClear, menuAct: (id, k) => { menuId = id; menuAction(k); }, momentsLoad, openVisPicker, applyVis, loadRemarks, setMomentPerm, openMomentPerm, postMoment, openMomentCompose, momentVisText, showA2HS, a2hsEnv, kickOthers, checkKick, firePushRetry, toggleMute, goLink, pushSync, firePush, PUSH, togglePlay, S, onAuth, onFastRecall, loadOlder, sendImage, sendFiles, declineRequest, openConv, sendText, onFastMsg, onSig, startCall, acceptCall, endCall, recStart, recEnd, recMove, encodeWav, msgHTML, closeChat, onIncoming, upsertMsg, bcast, deliver, runSearch, toggleMomentLike, MO, addLocal, newMsg, getSb: () => sb, getReady: () => ready, LOG, NSTATE, GRP, grpLoad, grpPoll, grpRow, grpCreate, grpNew, grpInfo, grpLeave, grpName, isGroupKey, grpInvitesLoad, grpInviteAccept, grpInviteDecline, grpOpenMeta, grpMembers, msgCacheGet, msgCacheSave, MSG, compressImage, TEXT_MAX, grpInvite, grpKick, rec, pickVoiceMime, exportChat, isExporting: () => exporting, openProfile, GC, gcStart, gcEnd, gcTick, gcToggleMute, gcTipPoll, loadMyCover, applyMomentCover, forceCover: () => { myCoverAt = 0; loadMyCover(); }, refreshMomentReact, momentReactHTML, momentNotifyCheck, spkLevel, gcMarkSpeaking, getAudio: () => audioEl, getPlaying: () => playingId, IE, pullRefresh, isImageFile, isVideoFile, isInvalidCredErr, storageUploadWithTimeout, addMomentFiles, addMomentVideo, showUpdBar };
+if (window.__TEST__) window.__T = { paintMeBgPreview, applyChatFor, applySyncError, resync, ensureSelfConv, saveOutQueue, bubInkMode, openSelfMemo, renderContacts, renderMoments, refreshReads, groupMsgs: () => _groupMsgsFn && _groupMsgsFn(), bubIsLight, chatRender, chatAppend, chatReplace, onInvite, get sb() { return sb; }, clearConv, renderList, renderRequests, renderApps, msgCacheClear, menuAct: (id, k) => { menuId = id; menuAction(k); }, momentsLoad, openVisPicker, applyVis, loadRemarks, setMomentPerm, openMomentPerm, postMoment, openMomentCompose, momentVisText, showA2HS, a2hsEnv, kickOthers, checkKick, firePushRetry, toggleMute, goLink, pushSync, firePush, PUSH, togglePlay, S, onAuth, onFastRecall, loadOlder, sendImage, sendFiles, declineRequest, openConv, sendText, onFastMsg, onSig, startCall, acceptCall, endCall, recStart, recEnd, recMove, encodeWav, msgHTML, closeChat, onIncoming, upsertMsg, bcast, deliver, runSearch, toggleMomentLike, MO, addLocal, newMsg, getSb: () => sb, getReady: () => ready, LOG, NSTATE, GRP, grpLoad, grpPoll, grpRow, grpCreate, grpNew, grpInfo, grpLeave, grpName, isGroupKey, grpInvitesLoad, grpInviteAccept, grpInviteDecline, grpOpenMeta, grpMembers, msgCacheGet, msgCacheSave, MSG, compressImage, TEXT_MAX, grpInvite, grpKick, rec, pickVoiceMime, exportChat, isExporting: () => exporting, openProfile, GC, gcStart, gcEnd, gcTick, gcToggleMute, gcTipPoll, loadMyCover, applyMomentCover, forceCover: () => { myCoverAt = 0; loadMyCover(); }, refreshMomentReact, momentReactHTML, momentNotifyCheck, spkLevel, gcMarkSpeaking, getAudio: () => audioEl, getPlaying: () => playingId, IE, pullRefresh, isImageFile, isVideoFile, inferMediaMime, isInvalidCredErr, storageUploadWithTimeout, addMomentFiles, addMomentVideo, showUpdBar };
 window.addEventListener('offline', function () { setBootConnState('offline'); });window.addEventListener('online', function () { setBootConnState('online'); try { if (S.conv) pollConv(S.conv); retryBadImgs(); } catch (e) {} });
 document.addEventListener('visibilitychange', function () { if (!document.hidden) { try { retryBadImgs(); } catch (e) {} } });
 // 表情面板：点面板外面任何地方都收起（以前只有点输入框/发送才关，点空白点不掉）
