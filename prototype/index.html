@@ -462,7 +462,7 @@ function syncAudio() {
     r.innerHTML = `<span></span><span class="muted"></span>`;
     r.querySelector('span').textContent = item.title;
     r.querySelector('.muted').textContent = item.src;
-    r.onclick = () => { STATE.music.idx = idx; STATE.music.playing = true; syncAudio(); };
+    r.onclick = () => { STATE.music.idx = idx; if (STATE.call.active) { STATE.music.pausedByCall = true; showToast('通话中，挂断后将自动播放所选歌曲'); } else { STATE.music.playing = true; } syncAudio(); };
     qBox.appendChild(r);
   });
 
@@ -481,7 +481,7 @@ function toggleLikeTrack() {
   tr.liked = !tr.liked; syncAudio(); showToast(tr.liked ? '已加入红心收藏' : '已取消红心');
 }
 function addResonance() {
-  STATE.empty = false;
+  if (STATE.empty) { STATE.empty = false; document.getElementById('state-normal-btn').classList.add('on'); document.getElementById('state-empty-btn').classList.remove('on'); }
   STATE.memories.unshift({
     date: '12月09日', loc: '此刻听歌', tag: '音乐共鸣',
     title: STATE.music.tracks[STATE.music.idx].title,
@@ -534,6 +534,7 @@ function endCall() {
 }
 
 function renderLeftRail() {
+  document.querySelectorAll('#chat-sub-seg button').forEach(b => b.classList.toggle('on', b.getAttribute('data-sub') === STATE.chatSub));
   const box = document.getElementById('rail-list');
   box.innerHTML = '';
 
@@ -583,7 +584,7 @@ function renderLeftRail() {
         el.querySelector('.conv-av').textContent = c.av;
         el.querySelector('.conv-top span').textContent = c.name;
         el.querySelector('.conv-sub').textContent = c.note;
-        el.onclick = () => { STATE.chatSub = 'msgs'; STATE.activeChat = c.id === 'linxia' ? 'linxia' : 'group'; enterDetail(); renderAll(); };
+        el.onclick = () => { STATE.activeChat = c.id === 'linxia' ? 'linxia' : 'group'; setChatSub('msgs'); enterDetail(); };
         box.appendChild(el);
       });
     } else {
