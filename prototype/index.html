@@ -185,6 +185,7 @@
   .veil { position: absolute; inset: 0; z-index: 60; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-weight: 700; cursor: pointer; }
   .toast-pop { position: absolute; left: 50%; top: 54px; transform: translateX(-50%); z-index: 55; background: var(--ink); color: var(--bg); padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 600; pointer-events: none; }
   .muted { color: var(--muted); font-size: 12px; }
+  .mem-focus { outline: 2px solid var(--accent); outline-offset: 2px; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -370,6 +371,7 @@ const STATE = {
   scheme: 'journal',
   mode: 'chat',
   activeChat: 'linxia',
+  activeMemory: 0,
   device: 'desktop',
   music: { playing: true, pausedByCall: false, idx: 0, tracks: ['《晴天》· 周杰伦', '《夜曲》· 周杰伦', '《慢慢喜欢你》· 莫文蔚'] },
   call: { active: false, minimized: false },
@@ -481,9 +483,10 @@ function addResonance() {
     story: '“收起全局播放器前，把这一刻的旋律留进回忆。”',
     photo: PHOTOS.night
   });
+  STATE.activeMemory = 0;
   toggleMusicDrawer(false);
   showToast('已留存歌曲共鸣进「回忆」');
-  if (STATE.mode === 'memory') renderRightStage();
+  if (STATE.mode === 'memory') renderAll();
 }
 
 function startCall() {
@@ -568,14 +571,20 @@ function renderLeftRail() {
     summary.className = 'table-felt';
     summary.innerHTML = `<div style="font-weight:700">回忆档案 · ${STATE.memories.length} 个瞬间</div><div class="muted" style="margin-top:4px">照片、足迹、聊天金句与历史浏览器收藏均保留在此，永不自动删除。</div>`;
     box.appendChild(summary);
-    STATE.memories.forEach(m => {
+    STATE.memories.forEach((m, idx) => {
       const el = document.createElement('div');
-      el.className = 'conv-item';
+      el.className = 'conv-item' + (STATE.activeMemory === idx ? ' on' : '');
       el.innerHTML = `<div class="conv-meta"><div class="conv-top"><span></span><span class="muted"></span></div><div class="conv-sub"></div></div>`;
       el.querySelector('.conv-top span').textContent = m.title;
       el.querySelector('.conv-top .muted').textContent = m.date;
       el.querySelector('.conv-sub').textContent = m.loc + ' · ' + m.tag;
-      el.onclick = () => enterDetail();
+      el.onclick = () => {
+        STATE.activeMemory = idx;
+        enterDetail();
+        renderAll();
+        const target = document.querySelector('#stage-body [data-mem-idx="' + idx + '"]');
+        if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      };
       box.appendChild(el);
     });
   }
@@ -703,18 +712,25 @@ function renderRightStage() {
 
     // 三套方案呈现完全不同的回忆结构
     if (STATE.scheme === 'journal') {
-      STATE.memories.forEach(m => {
+      STATE.memories.forEach((m, idx) => {
         const row = document.createElement('div'); row.className = 'tl-item';
-        row.innerHTML = `<div class="tl-date"></div><div class="tl-card"><img class="photo-svg" alt=""><div class="cap"></div><div class="muted"></div></div>`;
-        row.querySelector('.tl-date').innerHTML = `${m.date}<br><span style="font-weight:400;color:var(--muted)">${m.loc}</span>`;
-        row.querySelector('img').src = m.photo;
-        row.querySelector('.cap').textContent = m.title;
-        row.querySelector('.tl-card .muted').textContent = m.story;
+        row.setAttribute('data-mem-idx', String(idx));
+        row.innerHTML = `<div class="tl-date"><span></span><br><span style="font-weight:400;color:var(--muted)"></span></div><div class="tl-card"><img class="photo-svg" alt=""><div class="cap"></div><div class="muted"></div></div>`;
+        const dateSpans = row.querySelectorAll('.tl-date span');
+        dateSpans[0].textContent = m.date;
+        dateSpans[1].textContent = m.loc;
+        const card = row.querySelector('.tl-card');
+        if (STATE.activeMemory === idx) card.classList.add('mem-focus');
+        card.querySelector('img').src = m.photo;
+        card.querySelector('.cap').textContent = m.title;
+        card.querySelector('.muted').textContent = m.story;
         bodyEl.appendChild(row);
       });
     } else if (STATE.scheme === 'breeze') {
       const top = STATE.memories[0];
-      const hero = document.createElement('div'); hero.className = 'hero-story';
+      const hero = document.createElement('div');
+      hero.className = 'hero-story' + (STATE.activeMemory === 0 ? ' mem-focus' : '');
+      hero.setAttribute('data-mem-idx', '0');
       hero.innerHTML = `<img class="photo-svg" style="height:150px" alt=""><div class="meta"><div style="font-weight:700;font-size:15px"></div><div class="muted" style="margin-top:3px"></div></div>`;
       hero.querySelector('img').src = top.photo;
       hero.querySelector('div[style*="15px"]').textContent = `${top.date} · ${top.title}`;
@@ -722,8 +738,11 @@ function renderRightStage() {
       bodyEl.appendChild(hero);
 
       const grid = document.createElement('div'); grid.className = 'mosaic-grid';
-      STATE.memories.slice(1).forEach(m => {
-        const it = document.createElement('div'); it.className = 'mosaic-item';
+      STATE.memories.slice(1).forEach((m, i) => {
+        const idx = i + 1;
+        const it = document.createElement('div');
+        it.className = 'mosaic-item' + (STATE.activeMemory === idx ? ' mem-focus' : '');
+        it.setAttribute('data-mem-idx', String(idx));
         it.innerHTML = `<img class="photo-svg" style="height:98px" alt=""><div class="p"><b></b><div class="muted" style="margin-top:2px"></div></div>`;
         it.querySelector('img').src = m.photo;
         it.querySelector('b').textContent = m.title;
@@ -734,16 +753,20 @@ function renderRightStage() {
     } else {
       const strip = document.createElement('div'); strip.className = 'film-strip';
       STATE.memories.forEach((m, idx) => {
-        const f = document.createElement('div'); f.className = 'film-frame';
-        f.innerHTML = `<div class="num">FRAME #0${idx + 1} · ${m.date}</div><img class="photo-svg" style="height:88px" alt=""><div style="font-size:12px;font-weight:700;margin-top:5px"></div>`;
+        const f = document.createElement('div');
+        f.className = 'film-frame' + (STATE.activeMemory === idx ? ' mem-focus' : '');
+        f.innerHTML = `<div class="num"></div><img class="photo-svg" style="height:88px" alt=""><div style="font-size:12px;font-weight:700;margin-top:5px"></div>`;
+        f.querySelector('.num').textContent = `FRAME #0${idx + 1} · ${m.date}`;
         f.querySelector('img').src = m.photo;
         f.querySelector('div[style*="12px"]').textContent = m.title;
         strip.appendChild(f);
       });
       bodyEl.appendChild(strip);
 
-      STATE.memories.forEach(m => {
-        const c = document.createElement('div'); c.className = 'table-felt';
+      STATE.memories.forEach((m, idx) => {
+        const c = document.createElement('div');
+        c.className = 'table-felt' + (STATE.activeMemory === idx ? ' mem-focus' : '');
+        c.setAttribute('data-mem-idx', String(idx));
         c.innerHTML = `<div style="display:flex;justify-content:space-between;font-weight:700"><span></span><span class="muted"></span></div><div class="muted" style="margin-top:4px"></div>`;
         c.querySelector('span').textContent = m.title;
         c.querySelectorAll('.muted')[0].textContent = `${m.date} · ${m.loc}`;
