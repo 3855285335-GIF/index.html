@@ -2219,10 +2219,50 @@ function isInvalidCredErr(err) {
   if (/email not confirmed|banned|disabled|rate|too many|limit|timeout|unavailable|service|internal|bad gateway|network/.test(msg)) return false;
   return /invalid login credentials|invalid_credentials|invalid email or password/.test(msg);
 }
+function extForMime(ct, filename, fallbackExt) {
+  const map = {
+    'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp',
+    'image/avif': 'avif', 'image/heic': 'heic', 'image/heif': 'heif', 'image/bmp': 'bmp',
+    'image/tiff': 'tiff', 'image/svg+xml': 'svg', 'image/x-icon': 'ico', 'image/vnd.microsoft.icon': 'ico',
+    'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'video/3gpp': '3gp',
+    'video/x-matroska': 'mkv', 'video/x-msvideo': 'avi'
+  };
+  const key = String(ct || '').toLowerCase().split(';')[0].trim();
+  if (map[key]) return map[key];
+  const m = /\.([a-z0-9]{2,5})$/i.exec(String(filename || ''));
+  if (m) return m[1].toLowerCase();
+  return fallbackExt || 'bin';
+}
+async function withTimeout(fn, ms, errMsg) {
+  let tm = 0;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(fn),
+      new Promise((_, rej) => { tm = setTimeout(() => rej(new Error(errMsg || '请求超时，请检查网络后重试')), ms); })
+    ]);
+  } finally {
+    if (tm) clearTimeout(tm);
+  }
+}
+async function verifyUploadedSize(path, expectedSize) {
+  try {
+    if (!sb || !sb.storage || typeof fetch !== 'function') return false;
+    const store = sb.storage.from('chat-media');
+    const pub = store && store.getPublicUrl ? store.getPublicUrl(path) : null;
+    const url = pub && pub.data && pub.data.publicUrl;
+    if (!url) return false;
+    const r = await withTimeout(() => fetch(typeof disp === 'function' ? disp(canon(url)) : url, { method: 'HEAD', cache: 'no-store' }), 8000, 'HEAD timeout');
+    if (!r || !r.ok) return false;
+    const cl = r.headers && r.headers.get && r.headers.get('content-length');
+    if (cl == null || cl === '') return false;
+    return Number(cl) === Number(expectedSize);
+  } catch (e) { return false; }
+}
 async function storageUploadWithTimeout(path, blob, opts, timeoutMs) {
-  if (!sb || !sb.storage) return { data: null, error: new Error('尚未连接服务器，请稍候重试') };
+  if (!sb || !sb.storage) return { data: null, error: new Error('尚未连接服务器，请稍候重试'), ambiguous: false };
   const ms = timeoutMs || 45000;
-  let lastErr = null;
+  const expectedSize = blob && typeof blob.size === 'number' ? blob.size : -1;
+  let lastErr = null, ambiguous = false;
   for (let attempt = 0; attempt < 2; attempt++) {
     let ut = 0;
     try {
@@ -2231,24 +2271,35 @@ async function storageUploadWithTimeout(path, blob, opts, timeoutMs) {
         new Promise((_, rej) => { ut = setTimeout(() => rej(new Error('上传超时，请检查网络后重试')), ms); })
       ]);
       if (res && res.error) {
-        if (attempt > 0 && /already exists|duplicate/i.test(String(res.error.message || ''))) return { data: { path }, error: null };
+        if (attempt > 0 && /already exists|duplicate/i.test(String(res.error.message || ''))) {
+          if (expectedSize >= 0 && await verifyUploadedSize(path, expectedSize)) {
+            return { data: { path }, error: null, ambiguous: false };
+          }
+          return { data: null, error: new Error('上传结果不确定，请重试'), ambiguous: true };
+        }
         throw res.error;
       }
-      return res;
+      return Object.assign({ ambiguous: false }, res || { data: { path }, error: null });
     } catch (e) {
-      if (attempt > 0 && /already exists|duplicate/i.test(String((e && e.message) || ''))) return { data: { path }, error: null };
+      if (attempt > 0 && /already exists|duplicate/i.test(String((e && e.message) || ''))) {
+        if (expectedSize >= 0 && await verifyUploadedSize(path, expectedSize)) {
+          return { data: { path }, error: null, ambiguous: false };
+        }
+        return { data: null, error: new Error('上传结果不确定，请重试'), ambiguous: true };
+      }
       lastErr = e;
       const retryable = isNetErr(e) || /超时|timeout|aborted|load failed|failed to fetch/i.test(String((e && e.message) || ''));
+      if (retryable) ambiguous = true;
       if (attempt === 0 && retryable) {
         await new Promise(r => setTimeout(r, 800));
         continue;
       }
-      return { data: null, error: lastErr };
+      return { data: null, error: lastErr, ambiguous };
     } finally {
       if (ut) clearTimeout(ut);
     }
   }
-  return { data: null, error: lastErr || new Error('上传失败，请重试') };
+  return { data: null, error: lastErr || new Error('上传失败，请重试'), ambiguous };
 }
 const uncertainUploads = new WeakMap();
 async function upload(blob, ext, ct, pre, fixed, onPct) {
@@ -2901,8 +2952,9 @@ async function sendImageNow(file, orig) {
   let _w = 0, _h = 0;
   try { const bm = await createImageBitmap(out); _w = bm.width; _h = bm.height; if (bm.close) bm.close(); } catch (e) {}
   if (generation !== chatGeneration || !canSendHere()) return;
-  const ext = ((out.type.split('/')[1]) || 'jpg').replace('jpeg', 'jpg').replace('svg+xml', 'svg').replace(/[^a-z0-9]/gi, '').slice(0, 5) || 'jpg';
-  addLocal(newMsg('image', URL.createObjectURL(out), null, { _blob: out, _ext: ext, _ct: out.type, _w: _w, _h: _h }));
+  const ct = inferMediaMime(out, 'image/jpeg');
+  const ext = extForMime(ct, out.name, 'jpg');
+  addLocal(newMsg('image', URL.createObjectURL(out), null, { _blob: out, _ext: ext, _ct: ct, _w: _w, _h: _h }));
 }
 let IPV = { file: null, orig: false, resolve: null, url: '' };
 function openImgPreview(file) {
@@ -3461,6 +3513,10 @@ function closeChat() {
   S.conv = null; S.peer = null; S.msgs = []; S.hist = false; S.typingUntil = 0; clearReply();
   document.body.classList.remove('chat-open'); $('emoji-panel').classList.remove('active'); hideSuggest(); closeMenu();
   $('btn-voice-call').style.display = ''; $('btn-video-call').style.display = '';
+  try {
+    const hd = document.querySelector('#app-view .app-header');
+    if (hd) { hd.style.transform = 'translate3d(0,0,0)'; requestAnimationFrame(() => { try { hd.style.transform = ''; } catch (e) {} }); }
+  } catch (e) {}
   sched('list');
 }
 async function pollConv(conv) {
@@ -6850,10 +6906,11 @@ async function applyVis() {
 }
 function closeVis() { visTarget = null; $('vis-backdrop').classList.remove('active'); $('vis-sheet').classList.remove('active'); }
 function renderMomentsFiltered() { MO.sig = ''; if (sb && S.me) momentsLoad(true); }   // 改了“不看对方的朋友圈”：重新取一遍
+let criticalAsyncCount = 0;
 let momentComposeGeneration = 0;
 function openMomentCompose(presetText) {
   momentComposeGeneration++;
-  $('moment-post').disabled = false;
+  $('moment-post').disabled = false; $('moment-post').textContent = '发表';
   MO.imgs = []; MO.urls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} }); MO.urls = []; MO.vis = null; MO.mode = 'all'; paintVisLabel();
   try { if (MO.vurl) URL.revokeObjectURL(MO.vurl); } catch (e) {}
   MO.vid = null; MO.vurl = ''; paintMomentVideo();
@@ -6864,6 +6921,7 @@ function openMomentCompose(presetText) {
 }
 function closeMomentCompose() {
   momentComposeGeneration++;
+  if ($('moment-post')) { $('moment-post').disabled = false; $('moment-post').textContent = '发表'; }
   $('moment-backdrop').classList.remove('active'); $('moment-sheet').classList.remove('active');
   MO.urls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} });
   try { if (MO.vurl) URL.revokeObjectURL(MO.vurl); } catch (e) {}
@@ -6919,17 +6977,27 @@ async function postMoment() {
       const stepTxt = '上传图片 ' + (i + 1) + '/' + images.length + '…';
       setBtnLabel(stepTxt);
       if (images.length > 1) toast(stepTxt);
-      if (!imgOrig()) { try { blob = await compressImage(blob); } catch (e) { logErr('momentImg', e); } }   // 跟聊天图片一样：默认原图，“我”里选了压缩才压到长边 1600
+      if (!imgOrig()) { try { blob = await withTimeout(() => compressImage(blob), 15000, '图片处理超时'); } catch (e) { logErr('momentImg', e); } }   // 跟聊天图片一样：默认原图，“我”里选了压缩才压到长边 1600
       if (!current()) return;
-      const path = actor + '/moment_' + now() + '_' + i + '.jpg';
+      const ct = inferMediaMime(blob, 'image/jpeg');
+      const ext = extForMime(ct, blob && blob.name, 'jpg');
+      const path = actor + '/moment_' + now() + '_' + i + '.' + ext;
       let _tok = false;
-      try { const tb = await makeThumb(blob); if (tb && current()) { const ut = await storageUploadWithTimeout(path + '.t', tb, { contentType: 'image/jpeg', cacheControl: '31536000' }, 25000); _tok = !ut.error; if (_tok) uploadedPaths.push(path + '.t'); } } catch (e) { logErr('momentThumb', e); }
+      try {
+        const tb = await withTimeout(() => makeThumb(blob), 10000, '缩略图处理超时');
+        if (tb && current()) {
+          const ut = await storageUploadWithTimeout(path + '.t', tb, { contentType: 'image/jpeg', cacheControl: '31536000' }, 25000);
+          _tok = !ut.error;
+          if (_tok || ut.ambiguous) uploadedPaths.push(path + '.t');
+        }
+      } catch (e) { logErr('momentThumb', e); }
       let _iw = 0, _ih = 0;
-      try { const _bm = await createImageBitmap(blob); _iw = _bm.width; _ih = _bm.height; if (_bm.close) _bm.close(); } catch (e) {}
+      try { const _bm = await withTimeout(() => createImageBitmap(blob), 8000, '读取尺寸超时'); _iw = _bm.width; _ih = _bm.height; if (_bm.close) _bm.close(); } catch (e) {}
       if (!current()) return;
-      const up = await storageUploadWithTimeout(path, blob, { contentType: inferMediaMime(blob, 'image/jpeg'), cacheControl: '31536000' }, 45000);
+      const up = await storageUploadWithTimeout(path, blob, { contentType: ct, cacheControl: '31536000' }, 45000);
+      if (!up.error || up.ambiguous) uploadedPaths.push(path);
       if (up.error) throw up.error;
-      uploadedPaths.push(path);
+      if (!current()) return;
       const _fr = [(_iw && _ih) ? 'w=' + _iw + '&h=' + _ih : '', _tok ? 't=1' : ''].filter(Boolean).join('&');
       urls.push(canon(sb.storage.from('chat-media').getPublicUrl(path).data.publicUrl) + (_fr ? '#' + _fr : ''));
     }
@@ -6938,11 +7006,13 @@ async function postMoment() {
     if (video) {
       setBtnLabel('上传视频…');
       toast('正在上传视频…');
-      const mx = /\.([a-z0-9]{2,5})$/i.exec(video.name || '');
-      const path = actor + '/moment_v_' + now() + (mx ? '.' + mx[1].toLowerCase() : '.mp4');
-      const upv = await storageUploadWithTimeout(path, video, { contentType: inferMediaMime(video, 'video/mp4'), cacheControl: '31536000' }, 90000);
+      const vct = inferMediaMime(video, 'video/mp4');
+      const vext = extForMime(vct, video.name, 'mp4');
+      const path = actor + '/moment_v_' + now() + '.' + vext;
+      const upv = await storageUploadWithTimeout(path, video, { contentType: vct, cacheControl: '31536000' }, 90000);
+      if (!upv.error || upv.ambiguous) uploadedPaths.push(path);
       if (upv.error) throw upv.error;
-      uploadedPaths.push(path);
+      if (!current()) return;
       videoUrl = canon(sb.storage.from('chat-media').getPublicUrl(path).data.publicUrl);
     }
     if (!current()) return;
@@ -6950,9 +7020,9 @@ async function postMoment() {
     const row = { author_acc: actor, body, images: urls, visibility: privatePost ? 'private' : 'friends', visible_to: visible, video: videoUrl || null, cover: cover || null };
     if (hidden) row.hidden_from = hidden;   // 数据库会把名单挪进只有作者能读的表里
     insertAttempted = true;
-    const { data, error } = await sb.from('moments').insert(row).select('id,author_acc,body,images,visibility,created_at,visible_to,video,cover').single();
+    const { data, error } = await withTimeout(() => sb.from('moments').insert(row).select('id,author_acc,body,images,visibility,created_at,visible_to,video,cover').single(), 20000, '发表超时，请检查网络后重试');
     if (error) {
-      if (isNetErr(error)) insertAmbiguous = true;
+      if (isNetErr(error) || /超时|timeout/i.test(String(error.message || ''))) insertAmbiguous = true;
       if (hidden && /hidden_from/.test(error.message || '')) { S.v9 = false; throw new Error('“不给谁看”要先运行 11-19 的数据库更新（朋友圈权限），这条没发出去'); }
       throw error;
     }
@@ -6963,8 +7033,8 @@ async function postMoment() {
       if (visible || hidden) MO.aud[data.id] = { only: visible, hide: hidden };
       MO.list.unshift(data); MO.likes[data.id] = []; MO.comments[data.id] = []; renderMoments();
     }
-  } catch (e) { if (insertAttempted && isNetErr(e)) insertAmbiguous = true; if (!current()) return; logErr('momentPost', e); toast('发表失败：' + ((e && e.message) || '请重试')); }
-  finally { cleanupOrphans(); criticalAsyncCount = Math.max(0, criticalAsyncCount - 1); if (btn) { btn.textContent = '发表'; if (current()) btn.disabled = false; } }
+  } catch (e) { if (insertAttempted && (isNetErr(e) || /超时|timeout/i.test(String((e && e.message) || '')))) insertAmbiguous = true; if (!current()) return; logErr('momentPost', e); toast('发表失败：' + ((e && e.message) || '请重试')); }
+  finally { cleanupOrphans(); criticalAsyncCount = Math.max(0, criticalAsyncCount - 1); if (btn && current()) { btn.textContent = '发表'; btn.disabled = false; } }
 }
 const pendingMomentLikes = new Map();
 async function toggleMomentLike(id) {
@@ -11584,9 +11654,10 @@ function bindUI() {
   $('moment-cover-pick').onclick = function () { if (!MO.vid) { toast('先选一个视频'); return; } const i = $('moment-cover-file'); i.value = ''; i.click(); };
   $('moment-cover-file').onchange = async function (e) {
     const f = (e.target.files || [])[0]; e.target.value = '';
-    if (!f || !MO.vid) return;
+    if (!isImageFile(f) || !MO.vid) { if (f && !isImageFile(f)) toast('请选择图片作为封面'); return; }
     const gen = accountGeneration, comp = momentComposeGeneration;
-    try { toast('正在上传封面…'); const u = await upload(f, 'jpg', f.type || 'image/jpeg', 'mcover_'); if (gen !== accountGeneration || comp !== momentComposeGeneration || !MO.vid) return; MO.cover = u; toast('封面已设置'); }
+    const mct = inferMediaMime(f, 'image/jpeg'), mext = extForMime(mct, f.name, 'jpg');
+    try { toast('正在上传封面…'); const u = await upload(f, mext, mct, 'mcover_'); if (gen !== accountGeneration || comp !== momentComposeGeneration || !MO.vid) return; MO.cover = u; toast('封面已设置'); }
     catch (x) { if (gen !== accountGeneration) return; logErr('mcover', x); toast('封面上传失败'); }
   };
   $('moment-vis').onclick = function () { openVisPicker(); };
@@ -12243,7 +12314,6 @@ function openForgotPassword() {
     } catch (e) { return '重设失败：' + (e.message || e); }
   });
 }
-let criticalAsyncCount = 0;
 async function generateRecoveryCode() {
   openActs('生成新的 8 位恢复码后，旧恢复码将立即失效，且新恢复码只显示这一次。继续吗？', [
     {
@@ -12899,7 +12969,7 @@ function boot() {
   try { verBoot(); } catch (e) {}
   window.__chBooted = true;   // 告诉页面里的白屏保护：程序已经正常启动
 }
-if (window.__TEST__) window.__T = { paintMeBgPreview, applyChatFor, applySyncError, resync, ensureSelfConv, saveOutQueue, bubInkMode, openSelfMemo, renderContacts, renderMoments, refreshReads, groupMsgs: () => _groupMsgsFn && _groupMsgsFn(), bubIsLight, chatRender, chatAppend, chatReplace, onInvite, get sb() { return sb; }, clearConv, renderList, renderRequests, renderApps, msgCacheClear, menuAct: (id, k) => { menuId = id; menuAction(k); }, momentsLoad, openVisPicker, applyVis, loadRemarks, setMomentPerm, openMomentPerm, postMoment, openMomentCompose, momentVisText, showA2HS, a2hsEnv, kickOthers, checkKick, firePushRetry, toggleMute, goLink, pushSync, firePush, PUSH, togglePlay, S, onAuth, onFastRecall, loadOlder, sendImage, sendFiles, declineRequest, openConv, sendText, onFastMsg, onSig, startCall, acceptCall, endCall, recStart, recEnd, recMove, encodeWav, msgHTML, closeChat, onIncoming, upsertMsg, bcast, deliver, runSearch, toggleMomentLike, MO, addLocal, newMsg, getSb: () => sb, getReady: () => ready, LOG, NSTATE, GRP, grpLoad, grpPoll, grpRow, grpCreate, grpNew, grpInfo, grpLeave, grpName, isGroupKey, grpInvitesLoad, grpInviteAccept, grpInviteDecline, grpOpenMeta, grpMembers, msgCacheGet, msgCacheSave, MSG, compressImage, TEXT_MAX, grpInvite, grpKick, rec, pickVoiceMime, exportChat, isExporting: () => exporting, openProfile, GC, gcStart, gcEnd, gcTick, gcToggleMute, gcTipPoll, loadMyCover, applyMomentCover, forceCover: () => { myCoverAt = 0; loadMyCover(); }, refreshMomentReact, momentReactHTML, momentNotifyCheck, spkLevel, gcMarkSpeaking, getAudio: () => audioEl, getPlaying: () => playingId, IE, pullRefresh, isImageFile, isVideoFile, inferMediaMime, isInvalidCredErr, storageUploadWithTimeout, addMomentFiles, addMomentVideo, showUpdBar };
+if (window.__TEST__) window.__T = { paintMeBgPreview, applyChatFor, applySyncError, resync, ensureSelfConv, saveOutQueue, bubInkMode, openSelfMemo, renderContacts, renderMoments, refreshReads, groupMsgs: () => _groupMsgsFn && _groupMsgsFn(), bubIsLight, chatRender, chatAppend, chatReplace, onInvite, get sb() { return sb; }, clearConv, renderList, renderRequests, renderApps, msgCacheClear, menuAct: (id, k) => { menuId = id; menuAction(k); }, momentsLoad, openVisPicker, applyVis, loadRemarks, setMomentPerm, openMomentPerm, postMoment, openMomentCompose, momentVisText, showA2HS, a2hsEnv, kickOthers, checkKick, firePushRetry, toggleMute, goLink, pushSync, firePush, PUSH, togglePlay, S, onAuth, onFastRecall, loadOlder, sendImage, sendFiles, declineRequest, openConv, sendText, onFastMsg, onSig, startCall, acceptCall, endCall, recStart, recEnd, recMove, encodeWav, msgHTML, closeChat, onIncoming, upsertMsg, bcast, deliver, runSearch, toggleMomentLike, MO, addLocal, newMsg, getSb: () => sb, setSb: v => { sb = v; }, getReady: () => ready, setReady: v => { ready = v; }, getCritAsync: () => criticalAsyncCount, LOG, NSTATE, GRP, grpLoad, grpPoll, grpRow, grpCreate, grpNew, grpInfo, grpLeave, grpName, isGroupKey, grpInvitesLoad, grpInviteAccept, grpInviteDecline, grpOpenMeta, grpMembers, msgCacheGet, msgCacheSave, MSG, compressImage, TEXT_MAX, grpInvite, grpKick, rec, pickVoiceMime, exportChat, isExporting: () => exporting, openProfile, GC, gcStart, gcEnd, gcTick, gcToggleMute, gcTipPoll, loadMyCover, applyMomentCover, forceCover: () => { myCoverAt = 0; loadMyCover(); }, refreshMomentReact, momentReactHTML, momentNotifyCheck, spkLevel, gcMarkSpeaking, getAudio: () => audioEl, getPlaying: () => playingId, IE, pullRefresh, isImageFile, isVideoFile, inferMediaMime, extForMime, withTimeout, isInvalidCredErr, storageUploadWithTimeout, addMomentFiles, addMomentVideo, closeMomentCompose, showUpdBar };
 window.addEventListener('offline', function () { setBootConnState('offline'); });window.addEventListener('online', function () { setBootConnState('online'); try { if (S.conv) pollConv(S.conv); retryBadImgs(); } catch (e) {} });
 document.addEventListener('visibilitychange', function () { if (!document.hidden) { try { retryBadImgs(); } catch (e) {} } });
 // 表情面板：点面板外面任何地方都收起（以前只有点输入框/发送才关，点空白点不掉）

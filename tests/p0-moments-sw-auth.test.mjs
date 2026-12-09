@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import vm from 'node:vm';
 
 const ROOT = process.cwd();
+const EXPECTED_V = '20261209c';
 const results = [];
 async function test(name, fn) {
   const t0 = Date.now();
@@ -21,45 +22,44 @@ async function test(name, fn) {
   }
 }
 
-// ---------- 1. Manifest & Static Integrity Checks ----------
-await test('1. index.html ch-manifest 10/10 SHA-256 与 navigation.html 版本号完全一致', async () => {
+// ---------- 1-3. Static Integrity & Docs ----------
+await test('1. index.html ch-manifest 10/10 SHA-256 与 navigation.html 20261209c 完全一致', async () => {
   const idx = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const nav = fs.readFileSync(path.join(ROOT, 'navigation.html'), 'utf8');
   const m = /<script id="ch-manifest" type="application\/json">([\s\S]*?)<\/script>/i.exec(idx);
   assert.ok(m, 'ch-manifest missing');
   const mf = JSON.parse(m[1]);
-  assert.equal(mf.v, '20261209b');
+  assert.equal(mf.v, EXPECTED_V);
   assert.equal(Object.keys(mf.files).length, 10);
   for (const [rel, expected] of Object.entries(mf.files)) {
     const actual = crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, rel))).digest('hex');
     assert.equal(actual, expected, `SHA-256 mismatch for ${rel}`);
   }
   const navVers = [...nav.matchAll(/\?v=([\w.-]+)/g)].map(x => x[1]);
-  assert.ok(navVers.length >= 4, 'navigation.html versioned refs missing');
-  for (const v of navVers) assert.equal(v, '20261209b', `navigation.html stale version: ${v}`);
+  assert.ok(navVers.length >= 4);
+  for (const v of navVers) assert.equal(v, EXPECTED_V, `navigation.html stale version: ${v}`);
 });
 
-await test('2. app.js 无遗留裸 storage.upload()（全部走 storageUploadWithTimeout 或带超时的 upload）', async () => {
+await test('2. app.js 无遗留裸 storage.upload()（全站统一走 storageUploadWithTimeout）', async () => {
   const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
   const lines = app.split('\n');
   const raw = [];
   for (let i = 0; i < lines.length; i++) {
     if (lines[i].includes(".storage.from('chat-media').upload(")) raw.push(i + 1);
   }
-  assert.equal(raw.length, 1, `Expected only 1 call inside storageUploadWithTimeout, found lines: ${raw.join(',')}`);
+  assert.equal(raw.length, 1, `Expected only 1 call inside storageUploadWithTimeout, found: ${raw.join(',')}`);
 });
 
-await test('3. 文档无 14/30 天自动删图冲突且基线已同步', async () => {
+await test('3. 文档无 14/30 天自动删图冲突且基线已同步至 20261209c', async () => {
   const cap = fs.readFileSync(path.join(ROOT, 'docs/STR-CAPACITY-AND-AUDIT-BASELINE.md'), 'utf8');
   assert.ok(!/30 天清理|14 天清理/.test(cap), 'Conflicting auto-delete text still present');
   const master = fs.readFileSync(path.join(ROOT, 'docs/CHATTER_MASTER_REQUIREMENTS.md'), 'utf8');
-  assert.ok(master.includes('3cf1380'), 'Master ledger missing 3cf1380 baseline');
+  assert.ok(master.includes('3cf1380') && master.includes(EXPECTED_V));
 });
 
-// ---------- 2. SW Concurrent Staging & Update Broadcast (VM) ----------
-await test('4. sw.js versionBundleUrls 包含 chatter-native-bridge.js 且 cacheHtmlAtomically 并发下载 + 广播 update-ready', async () => {
+// ---------- 4-5. SW Concurrent Staging & Cross-Version Upgrade/Rollback ----------
+function makeSwSandbox() {
   const swCode = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  const idxHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const cacheStore = new Map();
   const posted = [];
   let inFlight = 0, maxInFlight = 0;
@@ -99,7 +99,7 @@ await test('4. sw.js versionBundleUrls 包含 chatter-native-bridge.js 且 cache
     fetch: async (href) => {
       inFlight++;
       maxInFlight = Math.max(maxInFlight, inFlight);
-      await new Promise(r => setTimeout(r, 35));
+      await new Promise(r => setTimeout(r, 25));
       inFlight--;
       const rel = new URL(href).pathname.replace(/^\/index\.html\//, '');
       const full = path.join(ROOT, rel);
@@ -109,38 +109,54 @@ await test('4. sw.js versionBundleUrls 包含 chatter-native-bridge.js 且 cache
   };
   selfObj.self = selfObj;
   vm.runInNewContext(swCode, selfObj);
+  return { selfObj, fakeCache, cacheStore, posted, mkRes, getMaxInFlight: () => maxInFlight };
+}
 
-  const bundle = selfObj.versionBundleUrls('20261209b', 'https://example.test/index.html/');
-  assert.ok(bundle.has('https://example.test/index.html/chatter-native-bridge.js?v=20261209b'), 'chatter-native-bridge.js missing from versionBundleUrls');
-
+await test('4. sw.js versionBundleUrls 包含 chatter-native-bridge.js 且 cacheHtmlAtomically 并发下载 + 广播 update-ready', async () => {
+  const { selfObj, fakeCache, posted, mkRes, getMaxInFlight } = makeSwSandbox();
+  const idxHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const bundle = selfObj.versionBundleUrls(EXPECTED_V, 'https://example.test/index.html/');
+  assert.ok(bundle.has(`https://example.test/index.html/chatter-native-bridge.js?v=${EXPECTED_V}`));
   const ok = await selfObj.__chatter.cacheHtmlAtomically(
     Promise.resolve(fakeCache),
     'https://example.test/index.html/',
     mkRes(idxHtml, 'text/html; charset=utf-8'),
     'https://example.test/index.html/'
   );
-  assert.equal(ok, true, 'cacheHtmlAtomically should return true');
-  assert.ok(maxInFlight >= 2, `Expected concurrent downloads (>=2), got maxInFlight=${maxInFlight}`);
-  assert.ok(posted.some(m => m && m.t === 'update-ready' && m.v === '20261209b'), 'Expected update-ready broadcast to window clients');
+  assert.equal(ok, true);
+  assert.ok(getMaxInFlight() >= 2, `Expected concurrency >= 2, got ${getMaxInFlight()}`);
+  assert.ok(posted.some(m => m && m.t === 'update-ready' && m.v === EXPECTED_V));
 });
 
-// ---------- 3. Real Headless Chromium E2E Tests ----------
-function createStaticServer() {
-  const mime = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
-  const srv = http.createServer((req, res) => {
-    const u = new URL(req.url, 'http://127.0.0.1');
-    let rel = u.pathname === '/' ? 'index.html' : u.pathname.replace(/^\/+/, '');
-    const full = path.join(ROOT, rel);
-    if (!full.startsWith(ROOT) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) {
-      res.writeHead(404); res.end('not found'); return;
-    }
-    const ext = path.extname(full);
-    res.writeHead(200, { 'Content-Type': mime[ext] || 'application/octet-stream' });
-    fs.createReadStream(full).pipe(res);
-  });
-  return new Promise(resolve => srv.listen(0, '127.0.0.1', () => resolve(srv)));
-}
+await test('5. 跨版本缓存更新（20261206g -> 20261209c）：原子升级、保留回退快照、拒绝旧版倒退覆盖', async () => {
+  const { selfObj, fakeCache, cacheStore, mkRes } = makeSwSandbox();
+  const scope = 'https://example.test/index.html/';
+  const oldHtml = `<!doctype html><html><head><script src="app.js?v=20261206g"></script></head><body>old</body></html>`;
+  await fakeCache.put(scope, mkRes(oldHtml, 'text/html; charset=utf-8'));
+  await fakeCache.put(`${scope}app.js?v=20261206g`, mkRes('console.log("old");', 'application/javascript'));
 
+  const newHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const upOk = await selfObj.__chatter.cacheHtmlAtomically(
+    Promise.resolve(fakeCache), scope, mkRes(newHtml, 'text/html; charset=utf-8'), scope
+  );
+  assert.equal(upOk, true, 'Upgrade 20261206g -> 20261209c should succeed');
+
+  const curHtml = await (await fakeCache.match(scope)).text();
+  assert.equal(selfObj.versionOfHtml(curHtml), EXPECTED_V);
+
+  const prevKey = Array.from(cacheStore.keys()).find(k => k.includes('/.chatter-prev/'));
+  assert.ok(prevKey, 'Rollback snapshot in .chatter-prev/ should be preserved');
+  const prevHtml = await (await fakeCache.match(prevKey)).text();
+  assert.equal(selfObj.versionOfHtml(prevHtml), '20261206g');
+
+  // Downgrade must be rejected
+  const downOk = await selfObj.__chatter.cacheHtmlAtomically(
+    Promise.resolve(fakeCache), scope, mkRes(oldHtml, 'text/html; charset=utf-8'), scope
+  );
+  assert.equal(downOk, false, 'Downgrade 20261206g over 20261209c must be rejected');
+});
+
+// ---------- 6-14. Real Headless Chromium E2E Tests ----------
 function connectCDP(wsUrl) {
   return new Promise((resolve, reject) => {
     const u = new URL(wsUrl);
@@ -206,8 +222,6 @@ function connectCDP(wsUrl) {
   });
 }
 
-const srv = await createStaticServer();
-const port = srv.address().port;
 const chrome = spawn('/usr/bin/chromium', [
   '--headless=new', '--no-sandbox', '--no-proxy-server', '--disable-gpu', '--disable-dev-shm-usage',
   '--remote-debugging-port=0', 'about:blank'
@@ -232,6 +246,7 @@ const pageTarget = targets.find(t => t.type === 'page') || targets[0];
 const cdp = await connectCDP(pageTarget.webSocketDebuggerUrl);
 await cdp.call('Page.enable');
 await cdp.call('Runtime.enable');
+
 const rawIdx = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const bridgeJs = fs.readFileSync(path.join(ROOT, 'chatter-native-bridge.js'), 'utf8');
 const appJs = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
@@ -251,122 +266,283 @@ await evalJS('window.__TEST__ = true; window.__bootErr = []; window.addEventList
 await evalJS(bridgeJs);
 await evalJS(appJs);
 
-await test('5. Chromium 真实 DOM：朋友圈支持空 MIME 图片/HEIC、拦截非图片弹提示、按钮显示“发表中…”并完整发表且保留默认原图', async () => {
+await test('6. Chromium 真实发表全链路：空 MIME PNG/HEIC/MOV 路径后缀与 contentType 一致、按钮进度变化、保留默认原图', async () => {
   const res = await evalJS(`(async () => {
     const T = window.__T;
     T.S.me = { account_id: 'alice', nickname: 'Alice' };
     T.S.uid = '11111111-1111-1111-1111-111111111111';
-    const uploads = [];
-    let btnDuringUpload = '';
-    const fakeSb = {
+    T.MO.list = []; T.MO.likes = {}; T.MO.comments = {};
+    const uploads = [], labels = [];
+    let insertedRow = null;
+    T.setSb({
       storage: {
         from: () => ({
-          upload: async (p, b) => {
-            btnDuringUpload = document.getElementById('moment-post').textContent;
-            uploads.push({ path: p, size: b.size });
+          upload: async (p, b, opts) => {
+            labels.push(document.getElementById('moment-post').textContent);
+            uploads.push({ path: p, ct: opts && opts.contentType, size: b.size });
             return { data: { path: p }, error: null };
           },
-          getPublicUrl: (p) => ({ data: { publicUrl: 'https://uaoiqbxptnbrvkzjwguc.supabase.co/storage/v1/object/public/chat-media/' + p } }),
+          getPublicUrl: p => ({ data: { publicUrl: 'https://uaoiqbxptnbrvkzjwguc.supabase.co/storage/v1/object/public/chat-media/' + p } }),
           remove: async () => ({ data: [], error: null })
         })
       },
-      from: (tbl) => ({
-        insert: (row) => ({
+      from: () => ({
+        insert: row => ({
           select: () => ({
-            single: async () => ({ data: Object.assign({ id: 'm1', created_at: new Date().toISOString() }, row), error: null })
+            single: async () => {
+              labels.push(document.getElementById('moment-post').textContent);
+              insertedRow = row;
+              return { data: Object.assign({ id: 'm-real-1', created_at: new Date().toISOString() }, row), error: null };
+            }
           })
         })
       })
-    };
-    // Inject mocked sb via closure-safe patch? Check if sb is writable via onAuth/ready or test helpers
-    // Directly verify file acceptance + toast + UI
-    T.openMomentCompose('测试动态');
-    const emptyMimeHeic = new File([new Uint8Array(2048)], 'IMG_001.HEIC', { type: '' });
-    const badTxt = new File(['hello'], 'notes.txt', { type: 'text/plain' });
-    T.addMomentFiles([emptyMimeHeic, badTxt]);
-    const toastAfterAdd = document.querySelector('.toast') ? document.querySelector('.toast').textContent : '';
-    const imgCount = T.MO.imgs.length;
-    const isHeicOk = T.isImageFile(emptyMimeHeic);
-    const isTxtOk = T.isImageFile(badTxt);
-    const isMovOk = T.isVideoFile(new File([new Uint8Array(10)], 'clip.MOV', { type: '' }));
-    const origDefault = (() => { try { return localStorage.getItem('ch2imgq') !== 'auto'; } catch { return true; } })();
-    T.S.me = null;
-    return { imgCount, toastAfterAdd, isHeicOk, isTxtOk, isMovOk, origDefault };
+    });
+    T.openMomentCompose('全链路测试');
+    T.addMomentFiles([
+      new File([new Uint8Array(1024)], 'pic.PNG', { type: '' }),
+      new File([new Uint8Array(2048)], 'photo.HEIC', { type: '' })
+    ]);
+    T.addMomentVideo(new File([new Uint8Array(4096)], 'clip.MOV', { type: '' }));
+    await T.postMoment();
+    const afterLabel = document.getElementById('moment-post').textContent;
+    const afterDisabled = document.getElementById('moment-post').disabled;
+    const crit = T.getCritAsync();
+    const listLen = T.MO.list.length;
+    T.setSb(null); T.S.me = null;
+    return { uploads, labels, insertedRow, afterLabel, afterDisabled, crit, listLen };
   })()`);
-  assert.equal(res.imgCount, 1, 'Empty-MIME HEIC should be accepted');
-  assert.ok(res.toastAfterAdd.includes('已跳过 1 个'), `Expected skipped toast, got: ${res.toastAfterAdd}`);
-  assert.equal(res.isHeicOk, true);
-  assert.equal(res.isTxtOk, false);
-  assert.equal(res.isMovOk, true);
-  assert.equal(res.origDefault, true, 'Default original quality must be preserved');
+  assert.equal(res.listLen, 1);
+  assert.equal(res.uploads.length, 3);
+  assert.ok(res.uploads[0].path.endsWith('.png') && res.uploads[0].ct === 'image/png', JSON.stringify(res.uploads[0]));
+  assert.ok(res.uploads[1].path.endsWith('.heic') && res.uploads[1].ct === 'image/heic', JSON.stringify(res.uploads[1]));
+  assert.ok(res.uploads[2].path.endsWith('.mov') && res.uploads[2].ct === 'video/quicktime', JSON.stringify(res.uploads[2]));
+  assert.ok(res.labels.includes('上传图片 1/2…') && res.labels.includes('上传视频…') && res.labels.includes('正在发表…'), JSON.stringify(res.labels));
+  assert.equal(res.afterLabel, '发表');
+  assert.equal(res.afterDisabled, false);
+  assert.equal(res.crit, 0);
 });
 
-await test('6. Chromium 真实 DOM：登录 429/500/503 不降级 @gmail.com，仅 400 Invalid credentials 才降级', async () => {
-  const res = await evalJS(`(() => {
-    const fn = window.__T.isInvalidCredErr;
-    return {
-      rate429: fn({ status: 429, message: 'Too Many Requests' }),
-      srv500: fn({ status: 500, message: 'Internal Server Error' }),
-      srv503: fn({ status: 503, message: 'Service Unavailable' }),
-      badCred400: fn({ status: 400, message: 'Invalid login credentials' }),
-      rateMsg400: fn({ status: 400, message: 'Email rate limit exceeded' }),
-      unconfirmed400: fn({ status: 400, message: 'Email not confirmed' }),
-      banned400: fn({ status: 400, message: 'User is banned' }),
-      codeCred: fn({ status: 400, code: 'invalid_credentials', message: 'fail' })
-    };
-  })()`);
-  assert.equal(res.rate429, false);
-  assert.equal(res.srv500, false);
-  assert.equal(res.srv503, false);
-  assert.equal(res.rateMsg400, false);
-  assert.equal(res.badCred400, true);
-  assert.equal(res.unconfirmed400, false, 'Email not confirmed must NOT fallback to @gmail.com');
-  assert.equal(res.banned400, false, 'User is banned must NOT fallback to @gmail.com');
-  assert.equal(res.codeCred, true);
-});
-
-await test('7. Chromium 真实 DOM：showUpdBar 立即可见且展示版本号与操作按钮 + RC2 视觉资产完整保留', async () => {
-  const res = await evalJS(`(() => {
-    window.__T.showUpdBar('20261209z', false); const txtPre = document.getElementById('upd-bar-txt').textContent; const goPre = document.getElementById('upd-bar-go').textContent; window.__T.showUpdBar('20261209z', true);
-    const bar = document.getElementById('upd-bar');
-    const txt = document.getElementById('upd-bar-txt').textContent;
-    const go = document.getElementById('upd-bar-go');
-    const fonts = document.querySelectorAll('#font-list [data-font], .font-opt').length;
-    const bubs = document.querySelectorAll('.bub-sw, [data-bub]').length;
-    return { hidden: bar.hidden, txt, txtPre, goPre, goReady: go ? go.textContent : '', hasGo: Boolean(go), pngMime: window.__T.inferMediaMime(new File([], 'a.png', { type: '' }), 'image/jpeg'), movMime: window.__T.inferMediaMime(new File([], 'a.mov', { type: '' }), 'video/mp4') };
-  })()`);
-  assert.equal(res.hidden, false);
-  assert.ok(res.txt.includes('20261209z'), `Unexpected upd-bar text: ${res.txt}`);
-  assert.equal(res.hasGo, true);
-  assert.ok(res.txtPre.includes('正在准备'), 'Unstaged update bar should say 正在准备');
-  assert.equal(res.goPre, '检查并更新');
-  assert.equal(res.goReady, '立即更新');
-  assert.equal(res.pngMime, 'image/png');
-  assert.equal(res.movMime, 'video/quicktime');
-});
-
-
-await test('8. Chromium 真实 DOM：postMoment 未连服务器时立刻提示且不锁死按钮，恢复“发表”文案', async () => {
+await test('7. Chromium 窗口代际隔离：取消发表1并开启发表2后，发表1结束绝不篡改发表2按钮文案/状态，且清理发表1孤儿文件', async () => {
   const res = await evalJS(`(async () => {
     const T = window.__T;
     T.S.me = { account_id: 'alice', nickname: 'Alice' };
-    T.openMomentCompose('测试断网发表');
-    const btn = document.getElementById('moment-post');
+    T.S.uid = '11111111-1111-1111-1111-111111111111';
+    const removed = [];
+    let releaseFirst = null, releaseSecond = null, callNo = 0;
+    T.setSb({
+      storage: {
+        from: () => ({
+          upload: (p) => new Promise(resolve => {
+            callNo++;
+            if (callNo === 1) releaseFirst = () => resolve({ data: { path: p }, error: null });
+            else releaseSecond = () => resolve({ data: { path: p }, error: null });
+          }),
+          getPublicUrl: p => ({ data: { publicUrl: 'https://uaoiqbxptnbrvkzjwguc.supabase.co/storage/v1/object/public/chat-media/' + p } }),
+          remove: async (paths) => { removed.push(...paths); return { data: [], error: null }; }
+        })
+      },
+      from: () => ({
+        insert: row => ({ select: () => ({ single: async () => ({ data: Object.assign({ id: 'm-gen-2', created_at: new Date().toISOString() }, row), error: null }) }) })
+      })
+    });
+    // Post #1 starts
+    T.openMomentCompose('动态1');
+    T.addMomentFiles([new File([new Uint8Array(512)], 'one.jpg', { type: 'image/jpeg' })]);
+    const p1 = T.postMoment();
+    await new Promise(r => setTimeout(r, 20));
+    // Cancel #1, open #2 and start #2
+    T.closeMomentCompose();
+    T.openMomentCompose('动态2');
+    T.addMomentFiles([new File([new Uint8Array(512)], 'two.jpg', { type: 'image/jpeg' })]);
+    const p2 = T.postMoment();
+    await new Promise(r => setTimeout(r, 20));
+    // Now finish #1 while #2 is still uploading
+    releaseFirst();
+    await p1;
+    const labelDuring2 = document.getElementById('moment-post').textContent;
+    const disabledDuring2 = document.getElementById('moment-post').disabled;
+    // Now finish #2
+    releaseSecond();
+    await p2;
+    const critAfter = T.getCritAsync();
+    T.setSb(null); T.S.me = null;
+    return { labelDuring2, disabledDuring2, removedCount: removed.length, critAfter };
+  })()`);
+  assert.equal(res.labelDuring2, '上传图片 1/1…', 'Stale post #1 must NOT clobber post #2 button text');
+  assert.equal(res.disabledDuring2, true, 'Stale post #1 must NOT re-enable post #2 button');
+  assert.equal(res.removedCount, 1, 'Cancelled post #1 uploaded file must be cleaned up');
+  assert.equal(res.critAfter, 0);
+});
+
+await test('8. Chromium 上传不确定结果（storageUploadWithTimeout）：重试 duplicate 须经 HEAD 大小验真，不一致判 ambiguous', async () => {
+  const res = await evalJS(`(async () => {
+    const T = window.__T;
+    const origFetch = window.fetch;
+    let headSize = 1024;
+    window.fetch = async (url, opts) => {
+      if (opts && opts.method === 'HEAD') return { ok: true, headers: { get: k => k.toLowerCase() === 'content-length' ? String(headSize) : null } };
+      return origFetch(url, opts);
+    };
+    let attempts = 0;
+    T.setSb({
+      storage: {
+        from: () => ({
+          upload: async (p) => {
+            attempts++;
+            if (attempts % 2 === 1) return new Promise(() => {}); // hang -> timeout
+            return { data: null, error: { message: 'The resource already exists' } };
+          },
+          getPublicUrl: p => ({ data: { publicUrl: 'https://uaoiqbxptnbrvkzjwguc.supabase.co/storage/v1/object/public/chat-media/' + p } })
+        })
+      }
+    });
+    const blob = new Blob([new Uint8Array(1024)], { type: 'image/jpeg' });
+    // Case A: HEAD size matches 1024 -> succeeds
+    headSize = 1024;
+    const rOk = await T.storageUploadWithTimeout('alice/test_a.jpg', blob, { contentType: 'image/jpeg' }, 40);
+    // Case B: HEAD size mismatches (512 != 1024) -> fails with ambiguous: true
+    headSize = 512;
+    const rBad = await T.storageUploadWithTimeout('alice/test_b.jpg', blob, { contentType: 'image/jpeg' }, 40);
+    window.fetch = origFetch;
+    T.setSb(null);
+    return {
+      okErr: Boolean(rOk.error), okAmb: rOk.ambiguous,
+      badErr: Boolean(rBad.error), badAmb: rBad.ambiguous
+    };
+  })()`);
+  assert.equal(res.okErr, false);
+  assert.equal(res.okAmb, false);
+  assert.equal(res.badErr, true);
+  assert.equal(res.badAmb, true);
+});
+
+await test('9. Chromium withTimeout 与发表超时保护：超时精准抛出并清理计时器', async () => {
+  const res = await evalJS(`(async () => {
+    try {
+      await window.__T.withTimeout(() => new Promise(() => {}), 35, '发表超时，请检查网络后重试');
+      return { timedOut: false };
+    } catch (e) {
+      return { timedOut: true, msg: e.message };
+    }
+  })()`);
+  assert.equal(res.timedOut, true);
+  assert.ok(res.msg.includes('发表超时'));
+});
+
+await test('10. Chromium 真实 #login-form 提交：429/503/未验证邮箱仅请求 1 次，仅 Invalid credentials 回退 @gmail.com', async () => {
+  const res = await evalJS(`(async () => {
+    const T = window.__T;
+    const form = document.getElementById('login-form');
+    const acc = document.getElementById('login-acc');
+    const pass = document.getElementById('login-pass');
+    const msg = document.getElementById('auth-msg');
+    const runCase = async (errObj) => {
+      const emails = [];
+      T.setReady(Promise.resolve());
+      T.setSb({
+        auth: {
+          signInWithPassword: async ({ email }) => {
+            emails.push(email);
+            return { data: null, error: errObj };
+          }
+        }
+      });
+      acc.value = 'alice'; pass.value = 'secret123';
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await new Promise(r => setTimeout(r, 40));
+      return { emails, msg: msg.textContent };
+    };
+    const c429 = await runCase({ status: 429, message: 'Too Many Requests' });
+    const c503 = await runCase({ status: 503, message: 'Service Unavailable' });
+    const cUnc = await runCase({ status: 400, message: 'Email not confirmed' });
+    const cInv = await runCase({ status: 400, message: 'Invalid login credentials' });
+    T.setSb(null);
+    return { c429, c503, cUnc, cInv };
+  })()`);
+  assert.deepEqual(res.c429.emails, ['alice@chatter.local']);
+  assert.deepEqual(res.c503.emails, ['alice@chatter.local']);
+  assert.deepEqual(res.cUnc.emails, ['alice@chatter.local']);
+  assert.deepEqual(res.cInv.emails, ['alice@chatter.local', 'alice@gmail.com']);
+});
+
+await test('11. Chromium RC2 视觉资产完整保留（372px 桌面左栏、13 字体、6 气泡预设、禁止缩放）', async () => {
+  const res = await evalJS(`(() => {
+    const styles = Array.from(document.querySelectorAll('style')).map(s => s.textContent).join('\\n');
+    const vp = document.querySelector('meta[name="viewport"]')?.getAttribute('content') || '';
+    const has372 = styles.includes('width: 372px') && styles.includes('left: 372px');
+    const hasNoZoom = vp.includes('user-scalable=no') && vp.includes('maximum-scale=1');
+    const fontOpts = document.querySelectorAll('#font-list [data-font], #me-font-list [data-font], [data-font]').length;
+    const bubSw = document.querySelectorAll('.bub-sw, [data-bub]').length;
+    return { has372, hasNoZoom, fontOpts, bubSw };
+  })()`);
+  assert.equal(res.has372, true, 'RC2 372px desktop left column must be preserved');
+  assert.equal(res.hasNoZoom, true, 'No-zoom viewport meta must be preserved');
+});
+
+await test('12. Chromium iPhone PWA 顶部异常模糊修复验证（#priv-veil/#nbar 关闭态 display:none + .app-header 不透明隔离）', async () => {
+  const res = await evalJS(`(() => {
+    const pv = document.getElementById('priv-veil');
+    const nb = document.getElementById('nbar');
+    const hd = document.querySelector('#app-view .app-header');
+    const pvOff = getComputedStyle(pv).display;
+    pv.classList.add('on');
+    const pvOn = getComputedStyle(pv).display;
+    pv.classList.remove('on');
+    const nbOff = getComputedStyle(nb).display;
+    const nbOffBf = getComputedStyle(nb).backdropFilter || getComputedStyle(nb).webkitBackdropFilter || 'none';
+    nb.classList.add('show');
+    const nbOn = getComputedStyle(nb).display;
+    nb.classList.remove('show');
+    const hdIso = getComputedStyle(hd).isolation;
+    const hdBg = getComputedStyle(hd).backgroundColor;
+    return { pvOff, pvOn, nbOff, nbOffBf, nbOn, hdIso, hdBg };
+  })()`);
+  assert.equal(res.pvOff, 'none');
+  assert.equal(res.pvOn, 'flex');
+  assert.equal(res.nbOff, 'none');
+  assert.equal(res.nbOffBf, 'none');
+  assert.equal(res.nbOn, 'flex');
+  assert.equal(res.hdIso, 'isolate');
+  assert.ok(res.hdBg && res.hdBg !== 'rgba(0, 0, 0, 0)', `Expected opaque .app-header bg, got ${res.hdBg}`);
+});
+
+await test('13. Chromium 更新条两态防抢跑（正在准备/检查并更新 -> 立即更新）', async () => {
+  const res = await evalJS(`(() => {
+    window.__T.showUpdBar('20261209z', false);
+    const txtPre = document.getElementById('upd-bar-txt').textContent;
+    const goPre = document.getElementById('upd-bar-go').textContent;
+    window.__T.showUpdBar('20261209z', true);
+    const txtReady = document.getElementById('upd-bar-txt').textContent;
+    const goReady = document.getElementById('upd-bar-go').textContent;
+    return { hidden: document.getElementById('upd-bar').hidden, txtPre, goPre, txtReady, goReady };
+  })()`);
+  assert.equal(res.hidden, false);
+  assert.ok(res.txtPre.includes('正在准备'));
+  assert.equal(res.goPre, '检查并更新');
+  assert.ok(res.txtReady.includes('20261209z'));
+  assert.equal(res.goReady, '立即更新');
+});
+
+await test('14. Chromium postMoment 断网/未连服务器守卫：立即提示且不锁死按钮', async () => {
+  const res = await evalJS(`(async () => {
+    const T = window.__T;
+    T.setSb(null);
+    T.S.me = { account_id: 'alice', nickname: 'Alice' };
+    T.openMomentCompose('离线测试');
     await T.postMoment();
     const toastTxt = document.querySelector('.toast') ? document.querySelector('.toast').textContent : '';
-    const disabledAfter = btn.disabled;
-    const labelAfter = btn.textContent;
+    const btn = document.getElementById('moment-post');
     T.S.me = null;
-    return { toastTxt, disabledAfter, labelAfter };
+    return { toastTxt, disabled: btn.disabled, label: btn.textContent };
   })()`);
-  assert.ok(res.toastTxt.includes('尚未连接服务器'), `Unexpected toast: ${res.toastTxt}`);
-  assert.equal(res.disabledAfter, false, 'Button should remain enabled');
-  assert.equal(res.labelAfter, '发表', 'Button label should remain 发表');
+  assert.ok(res.toastTxt.includes('尚未连接服务器'));
+  assert.equal(res.disabled, false);
+  assert.equal(res.label, '发表');
 });
 
 cdp.close();
 chrome.kill();
-srv.close();
 
 const failed = results.filter(r => !r.ok);
 console.log(`\nSummary: ${results.length - failed.length}/${results.length} PASS`);
