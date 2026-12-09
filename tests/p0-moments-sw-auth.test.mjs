@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import vm from 'node:vm';
 
 const ROOT = process.cwd();
-const EXPECTED_V = '20261209c';
+const EXPECTED_V = '20261209d';
 const results = [];
 async function test(name, fn) {
   const t0 = Date.now();
@@ -23,7 +23,7 @@ async function test(name, fn) {
 }
 
 // ---------- 1-3. Static Integrity & Docs ----------
-await test('1. index.html ch-manifest 10/10 SHA-256 与 navigation.html 20261209c 完全一致', async () => {
+await test('1. index.html ch-manifest 10/10 SHA-256 与 navigation.html 20261209d 完全一致', async () => {
   const idx = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const nav = fs.readFileSync(path.join(ROOT, 'navigation.html'), 'utf8');
   const m = /<script id="ch-manifest" type="application\/json">([\s\S]*?)<\/script>/i.exec(idx);
@@ -50,7 +50,7 @@ await test('2. app.js 无遗留裸 storage.upload()（全站统一走 storageUpl
   assert.equal(raw.length, 1, `Expected only 1 call inside storageUploadWithTimeout, found: ${raw.join(',')}`);
 });
 
-await test('3. 文档无 14/30 天自动删图冲突且基线已同步至 20261209c', async () => {
+await test('3. 文档无 14/30 天自动删图冲突且基线已同步至 20261209d', async () => {
   const cap = fs.readFileSync(path.join(ROOT, 'docs/STR-CAPACITY-AND-AUDIT-BASELINE.md'), 'utf8');
   assert.ok(!/30 天清理|14 天清理/.test(cap), 'Conflicting auto-delete text still present');
   const master = fs.readFileSync(path.join(ROOT, 'docs/CHATTER_MASTER_REQUIREMENTS.md'), 'utf8');
@@ -128,7 +128,7 @@ await test('4. sw.js versionBundleUrls 包含 chatter-native-bridge.js 且 cache
   assert.ok(posted.some(m => m && m.t === 'update-ready' && m.v === EXPECTED_V));
 });
 
-await test('5. 跨版本缓存更新（20261206g -> 20261209c）：原子升级、保留回退快照、拒绝旧版倒退覆盖', async () => {
+await test('5. 跨版本缓存更新（20261206g -> 20261209d）：原子升级、保留回退快照、拒绝旧版倒退覆盖', async () => {
   const { selfObj, fakeCache, cacheStore, mkRes } = makeSwSandbox();
   const scope = 'https://example.test/index.html/';
   const oldHtml = `<!doctype html><html><head><script src="app.js?v=20261206g"></script></head><body>old</body></html>`;
@@ -139,7 +139,7 @@ await test('5. 跨版本缓存更新（20261206g -> 20261209c）：原子升级�
   const upOk = await selfObj.__chatter.cacheHtmlAtomically(
     Promise.resolve(fakeCache), scope, mkRes(newHtml, 'text/html; charset=utf-8'), scope
   );
-  assert.equal(upOk, true, 'Upgrade 20261206g -> 20261209c should succeed');
+  assert.equal(upOk, true, 'Upgrade 20261206g -> 20261209d should succeed');
 
   const curHtml = await (await fakeCache.match(scope)).text();
   assert.equal(selfObj.versionOfHtml(curHtml), EXPECTED_V);
@@ -153,7 +153,7 @@ await test('5. 跨版本缓存更新（20261206g -> 20261209c）：原子升级�
   const downOk = await selfObj.__chatter.cacheHtmlAtomically(
     Promise.resolve(fakeCache), scope, mkRes(oldHtml, 'text/html; charset=utf-8'), scope
   );
-  assert.equal(downOk, false, 'Downgrade 20261206g over 20261209c must be rejected');
+  assert.equal(downOk, false, 'Downgrade 20261206g over 20261209d must be rejected');
 });
 
 // ---------- 6-14. Real Headless Chromium E2E Tests ----------
@@ -539,6 +539,320 @@ await test('14. Chromium postMoment 断网/未连服务器守卫：立即提示�
   assert.ok(res.toastTxt.includes('尚未连接服务器'));
   assert.equal(res.disabled, false);
   assert.equal(res.label, '发表');
+});
+
+await test('15. Chromium 发表操作幂等性：双击重入锁 + insert 超时后重试状态核对（已入库免重复 / 未入库复用已上传媒体）', async () => {
+  const res = await evalJS(`(async () => {
+    const T = window.__T;
+    T.S.me = { account_id: 'alice', nickname: 'Alice' };
+    T.S.uid = 'u-alice';
+    T.MO.list = []; T.MO.likes = {}; T.MO.comments = {}; T.MO.aud = {};
+
+    // Case A: rapid double-click while upload is in-flight -> only 1 upload & 1 insert
+    let upCountA = 0, insCountA = 0;
+    T.setSb({
+      storage: { from: () => ({
+        upload: async (p) => { upCountA++; await new Promise(r => setTimeout(r, 40)); return { data: { path: p }, error: null }; },
+        remove: async () => ({ data: [], error: null }),
+        getPublicUrl: (p) => ({ data: { publicUrl: 'https://cdn.example/storage/v1/object/public/chat-media/' + p } })
+      })},
+      from: () => ({
+        insert: (row) => ({ select: () => ({ single: async () => { insCountA++; return { data: Object.assign({ id: 'm-dbl', created_at: new Date().toISOString() }, row), error: null }; } }) })
+      })
+    });
+    T.openMomentCompose('双击幂等测试');
+    T.addMomentFiles([new File([new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])], 'a.png', { type: 'image/png' })]);
+    const p1 = T.postMoment();
+    const p2 = T.postMoment();
+    await Promise.all([p1, p2]);
+
+    // Case B: insert times out (ambiguous), row actually landed -> retry reconciles with 0 duplicate upload & 0 duplicate insert
+    let upCountB = 0, insCountB = 0, selectCountB = 0, storedRowsB = [];
+    T.setSb({
+      storage: { from: () => ({
+        upload: async (p) => { upCountB++; return { data: { path: p }, error: null }; },
+        remove: async () => ({ data: [], error: null }),
+        getPublicUrl: (p) => ({ data: { publicUrl: 'https://cdn.example/storage/v1/object/public/chat-media/' + p } })
+      })},
+      from: () => ({
+        insert: (row) => ({ select: () => ({ single: async () => {
+          insCountB++;
+          // Simulate server committed the row, but client received timeout error
+          storedRowsB.push(Object.assign({ id: 'm-amb-landed', created_at: new Date().toISOString() }, row));
+          return { data: null, error: new Error('发表超时，请检查网络后重试') };
+        } }) }),
+        select: () => ({ eq: () => ({ gte: () => ({ order: () => ({ limit: async () => {
+          selectCountB++;
+          return { data: storedRowsB, error: null };
+        } }) }) }) })
+      })
+    });
+    T.openMomentCompose('超时已落库幂等');
+    T.addMomentFiles([new File([new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])], 'b.png', { type: 'image/png' })]);
+    await T.postMoment(); // first try times out ambiguously
+    await T.postMoment(); // retry reconciles against server
+
+    // Case C: insert times out (ambiguous), row did NOT land -> retry reuses uploaded URL (0 re-uploads) and inserts once more
+    let upCountC = 0, insCountC = 0;
+    T.setSb({
+      storage: { from: () => ({
+        upload: async (p) => { upCountC++; return { data: { path: p }, error: null }; },
+        remove: async () => ({ data: [], error: null }),
+        getPublicUrl: (p) => ({ data: { publicUrl: 'https://cdn.example/storage/v1/object/public/chat-media/' + p } })
+      })},
+      from: () => ({
+        insert: (row) => ({ select: () => ({ single: async () => {
+          insCountC++;
+          if (insCountC === 1) return { data: null, error: new Error('发表超时，请检查网络后重试') };
+          return { data: Object.assign({ id: 'm-amb-retry-ok', created_at: new Date().toISOString() }, row), error: null };
+        } }) }),
+        select: () => ({ eq: () => ({ gte: () => ({ order: () => ({ limit: async () => ({ data: [], error: null }) }) }) }) })
+      })
+    });
+    T.openMomentCompose('超时未落库复用媒体');
+    T.addMomentFiles([new File([new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])], 'c.png', { type: 'image/png' })]);
+    await T.postMoment(); // times out
+    await T.postMoment(); // reconciles empty -> reuses uploaded URL -> inserts
+
+    const listIds = T.MO.list.map(x => x.id);
+    T.S.me = null;
+    return { upCountA, insCountA, upCountB, insCountB, selectCountB, upCountC, insCountC, listIds };
+  })()`);
+  assert.equal(res.upCountA, 1, 'Double click must upload once');
+  assert.equal(res.insCountA, 1, 'Double click must insert once');
+  assert.equal(res.upCountB, 1, 'Retry after landed timeout must not re-upload');
+  assert.equal(res.insCountB, 1, 'Retry after landed timeout must not double-insert');
+  assert.equal(res.selectCountB, 1, 'Retry must query server for reconciliation');
+  assert.equal(res.upCountC, 1, 'Retry after unlanded timeout must reuse uploaded media');
+  assert.equal(res.insCountC, 2, 'Retry after unlanded timeout inserts cleanly');
+  assert.ok(res.listIds.includes('m-amb-landed') && res.listIds.includes('m-amb-retry-ok'));
+});
+
+await test('16. Chromium 迟到上传结果处理：超时后迟到落盘 + 取消后迟到落盘均自动触发 storage.remove 清理', async () => {
+  const res = await evalJS(`(async () => {
+    const T = window.__T;
+    const removed = [];
+    // Case 1: upload resolves AFTER timeoutMs (late arrival)
+    T.setSb({
+      storage: { from: () => ({
+        upload: (p) => new Promise(resolve => setTimeout(() => resolve({ data: { path: p }, error: null }), 90)),
+        remove: async (paths) => { removed.push(...paths); return { data: paths, error: null }; },
+        getPublicUrl: (p) => ({ data: { publicUrl: 'https://cdn.example/' + p } })
+      })}
+    });
+    const rTimeout = await T.storageUploadWithTimeout('alice/late_timeout.png', new Blob(['x']), { contentType: 'image/png' }, 25);
+    await new Promise(r => setTimeout(r, 150));
+
+    // Case 2: caller becomes inactive while upload is in-flight
+    let active = true;
+    const pCancel = T.storageUploadWithTimeout('alice/late_cancel.png', new Blob(['y']), { contentType: 'image/png' }, 500, { isActive: () => active });
+    setTimeout(() => { active = false; }, 20);
+    const rCancel = await pCancel;
+    await new Promise(r => setTimeout(r, 120));
+
+    return {
+      timeoutHasErr: !!rTimeout.error,
+      timeoutAmbiguous: rTimeout.ambiguous,
+      cancelFlag: rCancel.cancelled,
+      removed
+    };
+  })()`);
+  assert.equal(res.timeoutHasErr, true);
+  assert.equal(res.timeoutAmbiguous, true);
+  assert.equal(res.cancelFlag, true);
+  assert.ok(res.removed.includes('alice/late_timeout.png'), 'Late-resolving timed-out upload must be auto-removed');
+  assert.ok(res.removed.includes('alice/late_cancel.png'), 'Late-resolving cancelled upload must be auto-removed');
+});
+
+await test('17. Chromium 媒体 MIME 全链路一致性 + 真实二进制媒体样本（PNG/JPEG/MP4/MOV/HEIC/WAV/安全文档降级）', async () => {
+  const res = await evalJS(`(async () => {
+    const T = window.__T;
+    // Real valid 1x1 PNG binary
+    const pngB64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+    const pngBytes = Uint8Array.from(atob(pngB64), c => c.charCodeAt(0));
+    // Real minimal JPEG SOI + APP0 + EOI
+    const jpgBytes = new Uint8Array([0xff,0xd8,0xff,0xe0,0x00,0x10,0x4a,0x46,0x49,0x46,0x00,0x01,0x01,0x00,0x00,0x01,0x00,0x01,0x00,0x00,0xff,0xd9]);
+    // Real ISO-BMFF ftyp headers for MP4, MOV, HEIC
+    const mp4Bytes = new Uint8Array([0,0,0,24,0x66,0x74,0x79,0x70,0x69,0x73,0x6f,0x6d,0,0,2,0,0x69,0x73,0x6f,0x6d,0x69,0x73,0x6f,0x32]);
+    const movBytes = new Uint8Array([0,0,0,20,0x66,0x74,0x79,0x70,0x71,0x74,0x20,0x20,0,0,0,0,0x71,0x74,0x20,0x20]);
+    const heicBytes = new Uint8Array([0,0,0,24,0x66,0x74,0x79,0x70,0x68,0x65,0x69,0x63,0,0,0,0,0x6d,0x69,0x66,0x31,0x68,0x65,0x69,0x63]);
+    // Real RIFF WAV header
+    const wavBytes = new Uint8Array([0x52,0x49,0x46,0x46,36,0,0,0,0x57,0x41,0x56,0x45,0x66,0x6d,0x74,0x20]);
+
+    const realPng = new File([pngBytes], 'real1x1.PNG', { type: '' });
+    const realJpgAlias = new File([jpgBytes], 'photo.JPG', { type: 'image/jpg' });
+    const realMp4 = new File([mp4Bytes], 'clip.MP4', { type: '' });
+    const realMov = new File([movBytes], 'iphone.MOV', { type: '' });
+    const realHeic = new File([heicBytes], 'live.HEIC', { type: '' });
+    const realWav = new File([wavBytes], 'voice.wav', { type: 'audio/x-wav' });
+    const activeHtml = new File(['<script>alert(1)</script>'], 'page.html', { type: '' });
+    const activeSvg = new File(['<svg onload="alert(1)"/>'], 'icon.svg', { type: '' });
+
+    const matrix = {
+      png: T.prepareMediaUpload(realPng, { fallbackMime: 'image/jpeg', fallbackExt: 'jpg' }),
+      jpgAlias: T.prepareMediaUpload(realJpgAlias, { fallbackMime: 'image/jpeg', fallbackExt: 'jpg' }),
+      mp4: T.prepareMediaUpload(realMp4, { fallbackMime: 'video/mp4', fallbackExt: 'mp4' }),
+      mov: T.prepareMediaUpload(realMov, { fallbackMime: 'video/mp4', fallbackExt: 'mp4' }),
+      heic: T.prepareMediaUpload(realHeic, { fallbackMime: 'image/jpeg', fallbackExt: 'jpg' }),
+      wav: T.prepareMediaUpload(realWav, { fallbackMime: 'audio/wav', fallbackExt: 'wav' }),
+      htmlSafe: T.prepareMediaUpload(activeHtml, { fallbackMime: 'application/octet-stream', fallbackExt: 'bin', safeDoc: true }),
+      svgSafe: T.prepareMediaUpload(activeSvg, { fallbackMime: 'application/octet-stream', fallbackExt: 'bin', safeDoc: true })
+    };
+
+    // Real Chromium call-site verification: setAvatar fallback (HEIC can't decode via canvas -> keeps .heic + image/heic, NOT .jpg!), uploadGroupFile (empty-MIME .html -> text/plain), postMoment (real 1x1 PNG -> real w=1&h=1 + .png + image/png)
+    const uploads = [];
+    T.S.me = { account_id: 'alice', nickname: 'Alice', avatar_url: '' };
+    T.S.uid = 'u-alice';
+    T.MO.list = []; T.MO.likes = {}; T.MO.comments = {}; T.MO.aud = {};
+    let insertedMoment = null;
+    T.setSb({
+      storage: { from: () => ({
+        upload: async (p, b, o) => { uploads.push({ path: p, ct: o && o.contentType, size: b && b.size }); return { data: { path: p }, error: null }; },
+        remove: async () => ({ data: [], error: null }),
+        getPublicUrl: (p) => ({ data: { publicUrl: 'https://cdn.example/storage/v1/object/public/chat-media/' + p } })
+      })},
+      from: (tbl) => ({
+        update: () => ({ eq: () => ({ select: async () => ({ data: [{ id: 'u-alice' }], error: null }) }) }),
+        insert: (row) => {
+          if (tbl === 'moments') {
+            insertedMoment = row;
+            return { select: () => ({ single: async () => ({ data: Object.assign({ id: 'm-real-png', created_at: new Date().toISOString() }, row), error: null }) }) };
+          }
+          return Promise.resolve({ data: [row], error: null });
+        }
+      })
+    });
+
+    await T.setAvatar(realHeic);
+    await T.uploadGroupFile('g1', activeHtml);
+    T.openMomentCompose('真实 1x1 PNG 样本');
+    T.addMomentFiles([realPng]);
+    await T.postMoment();
+
+    T.S.me = null;
+    return { matrix, uploads, insertedMoment };
+  })()`);
+  assert.deepEqual(res.matrix.png, { contentType: 'image/png', ext: 'png' });
+  assert.deepEqual(res.matrix.jpgAlias, { contentType: 'image/jpeg', ext: 'jpg' });
+  assert.deepEqual(res.matrix.mp4, { contentType: 'video/mp4', ext: 'mp4' });
+  assert.deepEqual(res.matrix.mov, { contentType: 'video/quicktime', ext: 'mov' });
+  assert.deepEqual(res.matrix.heic, { contentType: 'image/heic', ext: 'heic' });
+  assert.deepEqual(res.matrix.wav, { contentType: 'audio/wav', ext: 'wav' });
+  assert.equal(res.matrix.htmlSafe.contentType, 'text/plain');
+  assert.equal(res.matrix.svgSafe.contentType, 'text/plain');
+
+  const avUp = res.uploads.find(u => u.path.includes('/avatar_'));
+  assert.ok(avUp && avUp.path.endsWith('.heic') && avUp.ct === 'image/heic', `Avatar fallback must preserve .heic/image/heic, got ${JSON.stringify(avUp)}`);
+  const gfUp = res.uploads.find(u => u.path.includes('/gf_'));
+  assert.ok(gfUp && gfUp.ct === 'text/plain', `Group HTML file must downgrade to text/plain, got ${JSON.stringify(gfUp)}`);
+  const moUp = res.uploads.find(u => u.path.includes('/moment_') && !u.path.endsWith('.t'));
+  assert.ok(moUp && moUp.path.endsWith('.png') && moUp.ct === 'image/png', `Moment real PNG must upload as .png/image/png, got ${JSON.stringify(moUp)}`);
+  assert.ok(res.insertedMoment && res.insertedMoment.images[0].includes('#w=1&h=1'), `Real 1x1 PNG must decode real dimensions w=1&h=1, got ${JSON.stringify(res.insertedMoment && res.insertedMoment.images)}`);
+});
+
+await test('18. Chromium 视频封面切换完整链路：并发切封面防迟到覆盖 + 切封面清旧图 + 删视频清封面', async () => {
+  const res = await evalJS(`(async () => {
+    const T = window.__T;
+    T.S.me = { account_id: 'alice', nickname: 'Alice' };
+    T.S.uid = 'u-alice';
+    const uploads = [], removed = [];
+    let callIdx = 0;
+    T.setSb({
+      storage: { from: () => ({
+        upload: (p, b, o) => new Promise(resolve => {
+          const idx = ++callIdx;
+          uploads.push({ idx, path: p, ct: o && o.contentType });
+          // Cover 1 (slow 100ms), Cover 2 (fast 15ms), Cover 3 (fast 15ms)
+          const delay = idx === 1 ? 100 : 15;
+          setTimeout(() => resolve({ data: { path: p }, error: null }), delay);
+        }),
+        remove: async (paths) => { removed.push(...paths); return { data: paths, error: null }; },
+        getPublicUrl: (p) => ({ data: { publicUrl: 'https://cdn.example/storage/v1/object/public/chat-media/' + p } })
+      })}
+    });
+
+    T.openMomentCompose('视频封面测试');
+    const mp4 = new File([new Uint8Array([0,0,0,24,0x66,0x74,0x79,0x70,0x69,0x73,0x6f,0x6d])], 'v.mp4', { type: '' });
+    T.addMomentVideo(mp4);
+
+    const pickCover = (file) => {
+      const inp = document.getElementById('moment-cover-file');
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      inp.files = dt.files;
+      inp.dispatchEvent(new Event('change'));
+    };
+
+    const cov1 = new File([new Uint8Array([1,2,3])], 'c1.png', { type: '' });
+    const cov2 = new File([new Uint8Array([4,5,6])], 'c2.webp', { type: '' });
+    const cov3 = new File([new Uint8Array([7,8,9])], 'c3.heic', { type: '' });
+
+    // Pick Cover 1 (slow) then immediately switch to Cover 2 (fast)
+    pickCover(cov1);
+    await new Promise(r => setTimeout(r, 10));
+    pickCover(cov2);
+    await new Promise(r => setTimeout(r, 140)); // wait for both Cover 2 and late Cover 1 to settle
+
+    const coverAfterRace = T.MO.cover;
+    const posterAfterRace = document.querySelector('#moment-video-preview video')?.getAttribute('poster') || '';
+
+    // Switch Cover 2 -> Cover 3
+    pickCover(cov3);
+    await new Promise(r => setTimeout(r, 50));
+    const coverAfterSwitch = T.MO.cover;
+    const posterAfterSwitch = document.querySelector('#moment-video-preview video')?.getAttribute('poster') || '';
+
+    // Remove video via #moment-video-x -> must clear MO.cover and remove Cover 3
+    document.getElementById('moment-video-x').click();
+    await new Promise(r => setTimeout(r, 20));
+    const coverAfterRemove = T.MO.cover;
+
+    T.S.me = null;
+    return { uploads, removed, coverAfterRace, posterAfterRace, coverAfterSwitch, posterAfterSwitch, coverAfterRemove };
+  })()`);
+  assert.equal(res.uploads.length, 3);
+  assert.ok(res.uploads[0].path.endsWith('.png') && res.uploads[0].ct === 'image/png');
+  assert.ok(res.uploads[1].path.endsWith('.webp') && res.uploads[1].ct === 'image/webp');
+  assert.ok(res.uploads[2].path.endsWith('.heic') && res.uploads[2].ct === 'image/heic');
+  assert.ok(res.coverAfterRace.includes(res.uploads[1].path), 'Cover 2 must win over late Cover 1');
+  assert.ok(res.posterAfterRace.includes(res.uploads[1].path), '<video poster> must reflect Cover 2');
+  assert.ok(res.removed.includes(res.uploads[0].path), 'Late superseded Cover 1 must be removed');
+  assert.ok(res.coverAfterSwitch.includes(res.uploads[2].path), 'Cover 3 must replace Cover 2');
+  assert.ok(res.posterAfterSwitch.includes(res.uploads[2].path), '<video poster> must update to Cover 3');
+  assert.ok(res.removed.includes(res.uploads[1].path), 'Previous Cover 2 must be removed on switch');
+  assert.equal(res.coverAfterRemove, '', 'Removing video must clear MO.cover');
+  assert.ok(res.removed.includes(res.uploads[2].path), 'Cover 3 must be removed when video is removed');
+});
+
+await test('19. RC2 视觉资产完整断言：9个原版PNG图标/地图资源有效、13字体、6气泡预设、主题与设置页结构完好', async () => {
+  const pngAssets = [
+    'badge-96.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
+    'vendor/leaflet/images/layers-2x.png', 'vendor/leaflet/images/layers.png',
+    'vendor/leaflet/images/marker-icon-2x.png', 'vendor/leaflet/images/marker-icon.png',
+    'vendor/leaflet/images/marker-shadow.png'
+  ];
+  const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  for (const rel of pngAssets) {
+    const buf = fs.readFileSync(path.join(ROOT, rel));
+    assert.ok(buf.length > 64 && buf.subarray(0, 8).equals(pngMagic), `Invalid PNG asset: ${rel}`);
+  }
+  const res = await evalJS(`(() => {
+    const T = window.__T;
+    const fontKeys = [];
+    const bubKeys = Object.keys(T.BUB_CSS || {});
+    const meSecs = document.querySelectorAll('#tab-me .me-sec').length;
+    const cssText = Array.from(document.querySelectorAll('style')).map(s => s.textContent).join(' ');
+    const vp = document.querySelector('meta[name="viewport"]')?.getAttribute('content') || '';
+    return { fontCount: fontKeys.length, bubKeys, meSecs, hasLight: cssText.includes('data-theme="light"') || cssText.includes('data-theme=light'), hasDark: cssText.includes('data-theme="dark"') || cssText.includes('data-theme=dark'), vp };
+  })()`);
+  const fontBlock = (fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8').match(/const FONTS\s*=\s*\{([^}]+)\}/) || [])[1] || '';
+  const fontKeys = [...fontBlock.matchAll(/^\s*([a-zA-Z0-9_]+)\s*:/gm)].map(m => m[1]);
+  assert.equal(fontKeys.length, 12, 'Expected 12 custom fonts (+ system default = 13)');
+  assert.deepEqual(res.bubKeys, ['violet', 'blue', 'green', 'orange', 'pink', 'black']);
+  assert.ok(res.meSecs >= 7, `Expected >=7 settings groups in #tab-me, got ${res.meSecs}`);
+  assert.equal(res.hasLight, true);
+  assert.equal(res.hasDark, true);
+  assert.ok(res.vp.includes('user-scalable=no') && res.vp.includes('maximum-scale=1'));
 });
 
 cdp.close();
