@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import vm from 'node:vm';
 
 const ROOT = process.cwd();
-const EXPECTED_V = '20261209e';
+const EXPECTED_V = '20261209f';
 const results = [];
 async function test(name, fn) {
   const t0 = Date.now();
@@ -23,7 +23,7 @@ async function test(name, fn) {
 }
 
 // ---------- 1-3. Static Integrity & Docs ----------
-await test('1. index.html ch-manifest 10/10 SHA-256 与 navigation.html 20261209e 完全一致', async () => {
+await test('1. index.html ch-manifest 10/10 SHA-256 与 navigation.html 20261209f 完全一致', async () => {
   const idx = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const nav = fs.readFileSync(path.join(ROOT, 'navigation.html'), 'utf8');
   const m = /<script id="ch-manifest" type="application\/json">([\s\S]*?)<\/script>/i.exec(idx);
@@ -50,7 +50,7 @@ await test('2. app.js 无遗留裸 storage.upload()（全站统一走 storageUpl
   assert.equal(raw.length, 1, `Expected only 1 call inside storageUploadWithTimeout, found: ${raw.join(',')}`);
 });
 
-await test('3. 文档无 14/30 天自动删图冲突且基线已同步至 20261209e', async () => {
+await test('3. 文档无 14/30 天自动删图冲突且基线已同步至 20261209f', async () => {
   const cap = fs.readFileSync(path.join(ROOT, 'docs/STR-CAPACITY-AND-AUDIT-BASELINE.md'), 'utf8');
   assert.ok(!/30 天清理|14 天清理/.test(cap), 'Conflicting auto-delete text still present');
   const master = fs.readFileSync(path.join(ROOT, 'docs/CHATTER_MASTER_REQUIREMENTS.md'), 'utf8');
@@ -128,7 +128,7 @@ await test('4. sw.js versionBundleUrls 包含 chatter-native-bridge.js 且 cache
   assert.ok(posted.some(m => m && m.t === 'update-ready' && m.v === EXPECTED_V));
 });
 
-await test('5. 跨版本缓存更新（20261206g -> 20261209e）：原子升级、保留回退快照、拒绝旧版倒退覆盖', async () => {
+await test('5. 跨版本缓存更新（20261206g -> 20261209f）：原子升级、保留回退快照、拒绝旧版倒退覆盖', async () => {
   const { selfObj, fakeCache, cacheStore, mkRes } = makeSwSandbox();
   const scope = 'https://example.test/index.html/';
   const oldHtml = `<!doctype html><html><head><script src="app.js?v=20261206g"></script></head><body>old</body></html>`;
@@ -139,7 +139,7 @@ await test('5. 跨版本缓存更新（20261206g -> 20261209e）：原子升级�
   const upOk = await selfObj.__chatter.cacheHtmlAtomically(
     Promise.resolve(fakeCache), scope, mkRes(newHtml, 'text/html; charset=utf-8'), scope
   );
-  assert.equal(upOk, true, 'Upgrade 20261206g -> 20261209e should succeed');
+  assert.equal(upOk, true, 'Upgrade 20261206g -> 20261209f should succeed');
 
   const curHtml = await (await fakeCache.match(scope)).text();
   assert.equal(selfObj.versionOfHtml(curHtml), EXPECTED_V);
@@ -153,7 +153,7 @@ await test('5. 跨版本缓存更新（20261206g -> 20261209e）：原子升级�
   const downOk = await selfObj.__chatter.cacheHtmlAtomically(
     Promise.resolve(fakeCache), scope, mkRes(oldHtml, 'text/html; charset=utf-8'), scope
   );
-  assert.equal(downOk, false, 'Downgrade 20261206g over 20261209e must be rejected');
+  assert.equal(downOk, false, 'Downgrade 20261206g over 20261209f must be rejected');
 });
 
 // ---------- 6-14. Real Headless Chromium E2E Tests ----------
@@ -496,7 +496,11 @@ await test('12. Chromium iPhone PWA 顶部异常模糊修复验证（#priv-veil/
     nb.classList.remove('show');
     const hdIso = getComputedStyle(hd).isolation;
     const hdBg = getComputedStyle(hd).backgroundColor;
-    return { pvOff, pvOn, nbOff, nbOffBf, nbOn, hdIso, hdBg };
+    const chatHd = document.querySelector('.chat-view > header');
+    const chatHdBf = getComputedStyle(chatHd).backdropFilter || getComputedStyle(chatHd).webkitBackdropFilter || 'none';
+    const guard = document.getElementById('ios-top-guard');
+    const guardBg = guard ? getComputedStyle(guard).backgroundColor : '';
+    return { pvOff, pvOn, nbOff, nbOffBf, nbOn, hdIso, hdBg, chatHdBf, guardBg };
   })()`);
   assert.equal(res.pvOff, 'none');
   assert.equal(res.pvOn, 'flex');
@@ -505,6 +509,8 @@ await test('12. Chromium iPhone PWA 顶部异常模糊修复验证（#priv-veil/
   assert.equal(res.nbOn, 'flex');
   assert.equal(res.hdIso, 'isolate');
   assert.ok(res.hdBg && res.hdBg !== 'rgba(0, 0, 0, 0)', `Expected opaque .app-header bg, got ${res.hdBg}`);
+  assert.equal(res.chatHdBf, 'none');
+  assert.ok(res.guardBg && res.guardBg !== 'rgba(0, 0, 0, 0)', `Expected opaque #ios-top-guard bg, got ${res.guardBg}`);
 });
 
 await test('13. Chromium 更新条两态防抢跑（正在准备/检查并更新 -> 立即更新）', async () => {
