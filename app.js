@@ -5219,9 +5219,10 @@ async function onAuth(ev, session) {
   if (S.started && S.uid === session.user.id) return;
   await start(session.user);
 }
-const msgAuth = t => { $('auth-msg').textContent = t; };
+const msgAuth = t => { const el = $('auth-msg'); if (!el) return; const s = String(t || ''); el.textContent = s; el.classList.toggle('is-info', /^(?:正在|登录中|注册中|网络不稳定)/.test(s)); };
 let ready = null;
 function initClient() {
+  if (sb) return sb;
   // 登录/注册/续期这几个请求加 12 秒超时：国内网络偶尔会让请求一直卡着不回，界面就停在“登录中…”
   const authFetch = function (input, init) {
     const u = String((input && input.url) || input || '');
@@ -12268,6 +12269,7 @@ if ($('me-avatar')) $('me-avatar').onclick = function (e) { e.stopPropagation();
 if (document.querySelector('.me-card')) document.querySelector('.me-card').addEventListener('click', function (e) { if (e.target.closest('button')) return; showSelfCard(''); });
 if ($('btn-install')) $('btn-install').onclick = function () { showA2HS(false); };
 if ($('auth-install')) { $('auth-install').onclick = function () { showA2HS(false); }; if (isStandaloneApp()) $('auth-install').style.display = 'none'; }
+if ($('btn-me-ap-preview')) { $('btn-me-ap-preview').onclick = function () { var pv = $('me-ap-preview'), btn = $('btn-me-ap-preview'); if (!pv || !btn) return; var open = pv.hasAttribute('hidden'); if (open) pv.removeAttribute('hidden'); else pv.setAttribute('hidden', ''); btn.setAttribute('aria-expanded', open ? 'true' : 'false'); var st = btn.querySelector('.me-ap-toggle-st'); if (st) st.textContent = open ? '收起预览 ▴' : '点击展开 ▾'; }; }
 if ($('btn-exp')) $('btn-exp').onclick = exportSettingsCode;
 if ($('btn-imp')) $('btn-imp').onclick = importSettingsCode;
 if ($('btn-forgot')) $('btn-forgot').onclick = openForgotPassword;

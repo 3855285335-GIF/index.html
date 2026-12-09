@@ -61,7 +61,7 @@
 </script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" as="script" href="app.js?v=20261209f">
-<script id="ch-manifest" type="application/json">{"v":"20261209f","files":{"app.js":"bbbccd82857c3fcbb01dc4a403b3ae61be091a41f37fd4ea8b959789b383dad8","music.js":"de7f3c8cc1f5d67193d15db30ab5a80060203e863e475dcf781d6dabb0453a61","search.js":"191c0000a083892baa8122ce8f156d3fdd8797a9ed18d1b2ebc33138d4a8a2fa","navigation.html":"2b6b32f8465511f727c36e4ae8d84134c1073bb2d5c1fd678d3c2cb6c93e21ad","navigation.css":"1089e2505b3f50288601fcfe29f170f788a362ac4eb3262ebcbbd212af16add4","navigation.js":"6e6f9d75039e8727d4524cdacb134f340a2d5c40fb47eba4a4f7c241a20bf942","vendor/leaflet/leaflet.css":"a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6","vendor/leaflet/leaflet.js":"db49d009c841f5ca34a888c96511ae936fd9f5533e90d8b2c4d57596f4e5641a","vendor/supabase-2.45.4.js":"8596965fe918e656600a1b568d3a168f5c0d3d22a600886bb6f44a6555db01e7","chatter-native-bridge.js":"978289891696cea6afc29ec52ae8d41cfe84922e7976f34b4f4d004761454d1a"},"version":"20261209f"}</script>
+<script id="ch-manifest" type="application/json">{"v":"20261209f","files":{"app.js":"2e4518203ed2d8e54d3fb12c8e156fdd1e0bd723296595b6807d59da90042926","music.js":"de7f3c8cc1f5d67193d15db30ab5a80060203e863e475dcf781d6dabb0453a61","search.js":"191c0000a083892baa8122ce8f156d3fdd8797a9ed18d1b2ebc33138d4a8a2fa","navigation.html":"2b6b32f8465511f727c36e4ae8d84134c1073bb2d5c1fd678d3c2cb6c93e21ad","navigation.css":"1089e2505b3f50288601fcfe29f170f788a362ac4eb3262ebcbbd212af16add4","navigation.js":"6e6f9d75039e8727d4524cdacb134f340a2d5c40fb47eba4a4f7c241a20bf942","vendor/leaflet/leaflet.css":"a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6","vendor/leaflet/leaflet.js":"db49d009c841f5ca34a888c96511ae936fd9f5533e90d8b2c4d57596f4e5641a","vendor/supabase-2.45.4.js":"8596965fe918e656600a1b568d3a168f5c0d3d22a600886bb6f44a6555db01e7","chatter-native-bridge.js":"978289891696cea6afc29ec52ae8d41cfe84922e7976f34b4f4d004761454d1a"},"version":"20261209f"}</script>
 <link rel="preconnect" href="https://uaoiqbxptnbrvkzjwguc.supabase.co" crossorigin>
 <link rel="dns-prefetch" href="https://uaoiqbxptnbrvkzjwguc.supabase.co">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2264%22 height=%2264%22 viewBox=%220 0 512 512%22%3E%3Crect width=%22512%22 height=%22512%22 rx=%22115%22 fill=%22%235B3BD8%22/%3E%3Cg transform=%22translate%28256 256%29 scale%281.0%29 translate%28-256 -256%29%22%3E%0A%3Cg fill=%22%23fff%22%3E%3Crect x=%2296%22 y=%22120%22 width=%22320%22 height=%22236%22 rx=%2296%22/%3E%3Cpath d=%22M158 340 L132 416 L236 350 Z%22/%3E%3C/g%3E%0A%3Ccircle cx=%22180%22 cy=%22238%22 r=%2220%22 fill=%22%236C4DF0%22 fill-opacity=%22.45%22/%3E%3Ccircle cx=%22256%22 cy=%22238%22 r=%2227%22 fill=%22%236C4DF0%22 fill-opacity=%22.75%22/%3E%3Ccircle cx=%22342%22 cy=%22238%22 r=%2235%22 fill=%22%23FF4F8B%22/%3E%0A%3C/g%3E%3C/svg%3E">
@@ -185,11 +185,7 @@
   .view.active { display: flex; }
 
   /* ---------- 登录 ---------- */
-  #auth-view { align-items: center; justify-content: center; z-index: 10; overflow: hidden; background: linear-gradient(160deg, #1f1a5c 0%, #4a2fb8 45%, #c0467f 100%); }
-  #auth-view::before, #auth-view::after { content: ""; position: absolute; border-radius: 50%; filter: blur(50px); opacity: .55; pointer-events: none; }
-  #auth-view::before { width: 320px; height: 320px; left: -90px; top: -60px; background: #8b7cf6; animation: drift 14s ease-in-out infinite alternate; }
-  #auth-view::after { width: 300px; height: 300px; right: -100px; bottom: -70px; background: #ff7a90; animation: drift 17s ease-in-out infinite alternate-reverse; }
-  @keyframes drift { to { transform: translate(40px, 30px) scale(1.15); } }
+  #auth-view { align-items: center; justify-content: center; z-index: 10; overflow-y: auto; padding: 20px 16px; background: var(--bg); background-image: radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 62%); color: var(--ink); }
 
   /* ---------- 启动画面：只用渐变和图标，避免大滤镜拖慢首屏 ---------- */
   #splash { position: fixed; inset: 0; z-index: 7000; display: flex; align-items: center; justify-content: center; overflow: hidden; background: radial-gradient(circle at 28% 16%, rgba(123,92,255,.48), transparent 42%), radial-gradient(circle at 80% 86%, rgba(255,79,139,.34), transparent 46%), linear-gradient(160deg, #1b1548 0%, #14102e 56%, #0b0918 100%); transition: opacity .28s ease, visibility .28s ease; contain: layout paint style; }
@@ -210,21 +206,24 @@
   @keyframes spTwinkle { 0%, 100% { opacity: .25; } 50% { opacity: .9; } }
   @keyframes spSweep { 0% { transform: translateX(-115%); } 100% { transform: translateX(260%); } }
 
-  .auth-card { position: relative; z-index: 1; width: 350px; max-width: 90vw; background: rgba(255,255,255,.14); backdrop-filter: blur(22px) saturate(1.4); -webkit-backdrop-filter: blur(22px) saturate(1.4); border: 1px solid rgba(255,255,255,.28); padding: 30px 24px 22px; border-radius: 28px; box-shadow: 0 30px 80px rgba(10,0,50,.35); color: #fff; }
+  .auth-card { position: relative; z-index: 1; width: 356px; max-width: 92vw; background: var(--surface); border: 1px solid var(--line); padding: 30px 24px 22px; border-radius: 26px; box-shadow: var(--sh-2); color: var(--ink); }
   .auth-logo { display: flex; flex-direction: column; align-items: center; margin-bottom: 20px; }
-  .auth-logo .logo { width: 76px; height: 76px; border-radius: 18px; box-shadow: 0 12px 28px rgba(10,0,50,.38); animation: bob 4s ease-in-out infinite; }
+  .auth-logo .logo { width: 76px; height: 76px; border-radius: 20px; box-shadow: 0 10px 24px color-mix(in srgb, var(--accent) 24%, transparent); animation: bob 4s ease-in-out infinite; }
   @keyframes bob { 50% { transform: translateY(-5px) rotate(-2deg); } }
-  .auth-logo h1 { margin: 12px 0 0; font-size: 30px; letter-spacing: .5px; font-weight: 700; }
-  .auth-logo p { margin: 4px 0 0; font-size: 13px; opacity: .78; letter-spacing: 2px; }
-  .tabs { display: flex; margin-bottom: 14px; background: rgba(0,0,0,.2); border-radius: 14px; padding: 3px; }
-  .tabs .tab { flex: 1; background: transparent; padding: 9px; border-radius: 11px; color: rgba(255,255,255,.75); }
-  .tabs .tab.active { background: rgba(255,255,255,.95); color: #3b2a95; font-weight: 600; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+  .auth-logo h1 { margin: 12px 0 0; font-size: 30px; letter-spacing: .5px; font-weight: 800; color: var(--ink); }
+  .auth-logo p { margin: 4px 0 0; font-size: 13px; color: var(--muted); letter-spacing: 2px; }
+  .tabs { display: flex; margin-bottom: 14px; background: var(--surface2); border: 1px solid var(--line); border-radius: 14px; padding: 3px; }
+  .tabs .tab { flex: 1; background: transparent; padding: 9px; border-radius: 11px; color: var(--muted); font-weight: 500; }
+  .tabs .tab.active { background: var(--surface); color: var(--accent); font-weight: 700; box-shadow: var(--sh-1); }
   .auth-card form { display: flex; flex-direction: column; gap: 10px; }
-  .auth-card input { background: rgba(255,255,255,.92); color: #1d1b2e; border-color: transparent; }
-  .auth-card input::placeholder { color: #8a8799; }
-  .auth-card button[type=submit] { background: linear-gradient(135deg, #ff8a5c, #ff4f8b); color: #fff; padding: 13px; font-weight: 700; font-size: 16px; border-radius: 14px; box-shadow: 0 10px 24px rgba(255,79,139,.45); }
-  .auth-message { margin-top: 12px; font-size: 13px; color: #ffe3e8; min-height: 18px; text-align: center; line-height: 1.5; word-break: break-all; }
-  .build { text-align: center; font-size: 11px; color: rgba(255,255,255,.45); margin-top: 6px; }
+  .auth-card input { background: var(--surface2); color: var(--ink); border: 1.5px solid var(--line); }
+  .auth-card input:focus { background: var(--surface); border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent); }
+  .auth-card input::placeholder { color: var(--muted); }
+  .auth-card button[type=submit] { background: var(--brand); color: var(--btn-pri-ink); padding: 13px; font-weight: 700; font-size: 16px; border-radius: 14px; box-shadow: 0 8px 20px color-mix(in srgb, var(--accent) 28%, transparent); }
+  .auth-forgot { background: transparent; color: var(--accent); font-size: 13px; padding: 6px 0 0; font-weight: 500; }
+  .auth-message { margin-top: 12px; font-size: 13px; color: var(--danger); min-height: 18px; text-align: center; line-height: 1.5; word-break: break-word; font-weight: 500; }
+  .auth-message.is-info { color: var(--muted); font-weight: 400; }
+  .build { text-align: center; font-size: 11px; color: var(--muted); margin-top: 8px; opacity: .82; }
 
   /* ---------- 主界面 ---------- */
   #app-view { z-index: 5; background: var(--bg); }
@@ -844,7 +843,7 @@
   .bubble .quote .q-who, .bubble .quote b { display: block; font-weight: 600; font-size: 11.5px; line-height: 1.3; color: var(--ink); }
   .bubble .quote .q-text { font-size: 12.5px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; overflow-wrap: anywhere; }
   /* 添加到桌面的指引 */
-  .auth-install { display: block; margin: 14px auto 0; padding: 8px 16px; border: 1px solid rgba(255,255,255,.35); border-radius: 999px; background: rgba(255,255,255,.14); color: #fff; font-size: 14px; }
+  .auth-install { display: block; margin: 14px auto 0; padding: 8px 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface2); color: var(--ink); font-size: 13.5px; font-weight: 500; }
   #a2hs { position: fixed; inset: 0; z-index: 9500; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 16px; }
   .a2hs-card { width: 100%; max-width: 380px; background: var(--surface, #fff); color: var(--ink, #222); border-radius: 18px; padding: 18px 18px 14px; box-shadow: 0 12px 40px rgba(0,0,0,.3); }
   .a2hs-t { font-size: 17px; font-weight: 600; margin-bottom: 8px; }
@@ -891,7 +890,10 @@
   html[data-theme="dark"] .state-strip.err { background: rgba(234,120,120,.14); color: #ea7878; }
   .state-strip b { font-size: 14px; }
   .state-strip button { align-self: flex-start; margin-top: 2px; }
+  .me-ap-toggle { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; margin: 0 0 8px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); color: var(--ink); font-size: 13.5px; font-weight: 600; }
+  .me-ap-toggle-st { font-size: 12px; color: var(--accent); font-weight: 500; }
   .me-ap-preview { background: var(--bg); background-image: var(--doodle); background-size: 180px 180px; border: 1px solid var(--line); border-radius: 16px; padding: 12px 12px 10px; margin: 0 0 10px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+  .me-ap-preview[hidden] { display: none; }
   .me-ap-preview .msg-body { max-width: 86%; }
   .me-ap-preview .bubble { font-size: 14px; padding: 7px 11px; }
   .me-ap-preview .bubble .quote { padding: 5px 8px 6px 12px; }
@@ -1308,13 +1310,13 @@
   }
 </style>
 <script>
-/* 依赖库加载：先读本地缓存（二次打开零网络）；没有缓存则同时请求多个来源，谁先到用谁，并缓存下来。
-   来源包含 esm.sh（上一版就是用它，你的网络能通），失败原因会记录并显示在登录框下面。 */
+/* 依赖库加载：优先读取通过 SHA-256 校验的本地缓存或本地托管依赖，失败后再按顺序安全回退 CDN，杜绝首屏多源并发抢占连接。 */
 (function () {
+  if (window.__lib) return;
   var VER = '2.45.4', KEY = 'ch2lib4:' + VER, ERR = window.__libErr = [];
   var isSafariLike = /iP(hone|ad|od)|Macintosh/.test(navigator.userAgent) && !/Chrome|CriOS|Edg|OPR/.test(navigator.userAgent);
-  var TXT = [
-    new URL('vendor/supabase-' + VER + '.js', location.href).href,
+  var LOCAL_URL = new URL('vendor/supabase-' + VER + '.js', location.href).href;
+  var FALLBACK_TXT = [
     'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@' + VER + '/dist/umd/supabase.js',
     'https://fastly.jsdelivr.net/npm/@supabase/supabase-js@' + VER + '/dist/umd/supabase.js',
     'https://unpkg.com/@supabase/supabase-js@' + VER + '/dist/umd/supabase.js',
@@ -1324,12 +1326,39 @@
     'https://esm.sh/@supabase/supabase-js@' + VER + '?bundle',
     'https://esm.run/@supabase/supabase-js@' + VER
   ];
-  function host(u) { return u.split('/')[2]; }
-  function anchor() { /* webpack 打包的库需要页面里至少有一个带 src 的 script 才能确定路径，否则会报 Automatic publicPath is not supported */ if (window.__anchor) return; window.__anchor = 1; try { var d = document.createElement('script'); d.src = 'data:text/javascript,'; (document.head || document.documentElement).appendChild(d); } catch (e) {} }
+  var EXPECTED_HASH = '';
+  try {
+    var mfEl = document.getElementById('ch-manifest');
+    if (mfEl) {
+      var mf = JSON.parse(mfEl.textContent || '{}');
+      if (mf && mf.files && mf.files['vendor/supabase-' + VER + '.js']) {
+        EXPECTED_HASH = String(mf.files['vendor/supabase-' + VER + '.js']);
+      }
+    }
+  } catch (e) {}
+  try {
+    Object.keys(localStorage).forEach(function (k) {
+      if (k.indexOf('ch2lib4:') === 0 && k !== KEY) localStorage.removeItem(k);
+    });
+  } catch (e) {}
+  function host(u) { try { return new URL(u, location.href).host; } catch (e) { return String(u).split('/')[2] || 'local'; } }
+  function anchor() { if (window.__anchor) return; window.__anchor = 1; try { var d = document.createElement('script'); d.src = 'data:text/javascript,'; (document.head || document.documentElement).appendChild(d); } catch (e) {} }
   function inject(src) { anchor(); var el = document.createElement('script'); el.text = src; (document.head || document.documentElement).appendChild(el); }
   function ok() { return !!(window.supabase && window.supabase.createClient); }
-  /* 你的浏览器环境里可能存在 module / exports / define 等全局对象，会让库把自己"导出"到别处而不是挂到 window.supabase。
-     所以执行时先屏蔽这些全局（强制挂 window），不行再从 module.exports 里取。 */
+  function verifyHash(text) {
+    if (!text || text.indexOf('createClient') < 0 || text.length < 20000) return Promise.reject(new Error('bad body'));
+    if (!EXPECTED_HASH || !window.crypto || !crypto.subtle || !crypto.subtle.digest || !window.TextEncoder) {
+      return Promise.resolve(text);
+    }
+    try {
+      var bytes = new TextEncoder().encode(text);
+      return crypto.subtle.digest('SHA-256', bytes).then(function (buf) {
+        var hex = Array.from(new Uint8Array(buf)).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+        if (hex !== EXPECTED_HASH) throw new Error('hash mismatch');
+        return text;
+      });
+    } catch (e) { return Promise.reject(e); }
+  }
   function run(code) {
     var errs = [], onerr = function (e) { errs.push(String(e && e.message || e).slice(0, 80)); };
     window.addEventListener('error', onerr);
@@ -1346,20 +1375,36 @@
       throw new Error('库内容无效 len=' + code.length + ' head=' + code.slice(0, 50).replace(/\s+/g, ' ') + (errs.length ? ' err=' + errs[0] : ''));
     } finally { window.removeEventListener('error', onerr); }
   }
-  function fetchOne(u) {
+  function execText(code) {
+    if (window.Blob && window.URL && URL.createObjectURL) {
+      var blobUrl = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+      return scriptOne(blobUrl, 8000).then(function (r) {
+        try { URL.revokeObjectURL(blobUrl); } catch (e) {}
+        return r;
+      }, function (e) {
+        try { URL.revokeObjectURL(blobUrl); } catch (x) {}
+        if (!isSafariLike) { run(code); return; }
+        throw e;
+      });
+    }
+    run(code);
+    return Promise.resolve();
+  }
+  function fetchOne(u, ms) {
     return new Promise(function (res, rej) {
       var settled = false, ctl = window.AbortController ? new AbortController() : null;
       var done = function (ok2, val) { if (settled) return; settled = true; clearTimeout(t); if (ok2) res(val); else rej(val); };
-      var t = setTimeout(function () { if (ctl) { try { ctl.abort(); } catch (e) {} } done(false, new Error('timeout')); }, 25000);
+      var t = setTimeout(function () { if (ctl) { try { ctl.abort(); } catch (e) {} } done(false, new Error('timeout')); }, ms || 10000);
       fetch(u, ctl ? { signal: ctl.signal } : {})
         .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.text(); })
-        .then(function (txt) { if (txt.indexOf('createClient') < 0 || txt.length < 20000) { done(false, new Error('bad body')); return; } done(true, { text: txt }); })
+        .then(function (txt) { return verifyHash(txt); })
+        .then(function (txt) { done(true, { text: txt }); })
         .catch(function (e) { done(false, e); });
     });
   }
-  function scriptOne(u) {
+  function scriptOne(u, ms) {
     return new Promise(function (res, rej) {
-      var el = document.createElement('script'), t = setTimeout(function () { rej(new Error('timeout')); }, 25000);
+      var el = document.createElement('script'), t = setTimeout(function () { rej(new Error('timeout')); }, ms || 12000);
       el.src = u; el.async = true;
       el.onload = function () { clearTimeout(t); if (window.supabase && window.supabase.createClient) res({ global: true }); else rej(new Error('no global')); };
       el.onerror = function () { clearTimeout(t); rej(new Error('script error')); };
@@ -1368,7 +1413,7 @@
   }
   function importOne(u) {
     return new Promise(function (res, rej) {
-      var t = setTimeout(function () { rej(new Error('timeout')); }, 30000);
+      var t = setTimeout(function () { rej(new Error('timeout')); }, 15000);
       try {
         import(u).then(function (m) {
           clearTimeout(t); var c = m.createClient || (m.default && m.default.createClient);
@@ -1377,48 +1422,61 @@
       } catch (e) { clearTimeout(t); rej(e); }
     });
   }
-  var won = false;
-  function race() {
-    var jobs = [];
-    if (!isSafariLike) TXT.forEach(function (u, i) { jobs.push({ u: u, d: i * 120, f: function (x) { return fetchOne(x).then(function (r) { if (won) throw new Error('skip'); run(r.text); return r; }); } }); });   // iOS 不内联执行：webpack 的 publicPath 会崩
-    TXT.slice(0, 5).forEach(function (u, i) { jobs.push({ u: u, d: 200 + i * 300, f: scriptOne }); });
-    ESM.forEach(function (u, i) { jobs.push({ u: u, d: 300 + i * 400, f: importOne }); });
-    return new Promise(function (res, rej) {
-      var left = jobs.length;
-      jobs.forEach(function (j) {
-        setTimeout(function () {
-          if (won) return;
-          j.f(j.u).then(function (r) { if (won) return; won = true; res(r); }, function (e) {
-            if (!won && !(e && e.message === 'skip')) ERR.push(host(j.u) + ': ' + ((e && e.message) || e));
-            if (--left === 0 && !won) rej(new Error('all failed'));
-          });
-        }, j.d);
-      });
-    });
-  }
-  function finishRace(r) {
+  function finish(r) {
     if (r && r.text) { try { localStorage.setItem(KEY, r.text); } catch (e) {} }
     else if (r && r.create) window.supabase = { createClient: r.create };
   }
+  function seq(tasks) {
+    var i = 0;
+    function next() {
+      if (i >= tasks.length) return Promise.reject(new Error('all failed'));
+      var task = tasks[i++];
+      return task.fn().catch(function (e) {
+        ERR.push(task.label + ': ' + ((e && e.message) || e));
+        return next();
+      });
+    }
+    return next();
+  }
+  function loadLocalThenFallback() {
+    var tasks = [{
+      label: 'local',
+      fn: function () {
+        return fetchOne(LOCAL_URL, 8000).then(function (r) {
+          return execText(r.text).then(function () { return r; });
+        });
+      }
+    }];
+    if (isSafariLike) {
+      tasks.push({ label: 'local-script', fn: function () { return scriptOne(LOCAL_URL, 8000); } });
+    }
+    FALLBACK_TXT.forEach(function (u) {
+      tasks.push({
+        label: host(u),
+        fn: function () {
+          return fetchOne(u, 10000).then(function (r) {
+            return execText(r.text).then(function () { return r; });
+          });
+        }
+      });
+    });
+    ESM.forEach(function (u) {
+      tasks.push({ label: host(u), fn: function () { return importOne(u); } });
+    });
+    return seq(tasks).then(finish);
+  }
   var cached = null; try { cached = localStorage.getItem(KEY); } catch (e) {}
   if (cached) {
-    try {
-      if (isSafariLike) {
-        var _u = URL.createObjectURL(new Blob([cached], { type: 'text/javascript' }));
-        window.__lib = scriptOne(_u).then(function () {
-          try { URL.revokeObjectURL(_u); } catch (e) {}
-        }, function (e) {
-          try { URL.revokeObjectURL(_u); } catch (x) {}
-          try { localStorage.removeItem(KEY); } catch (x) {}
-          ERR.push('cached-lib: ' + ((e && e.message) || e));
-          return race().then(finishRace);
-        });
-        return;
-      }
-      run(cached); window.__lib = Promise.resolve(); return;
-    } catch (e) { try { localStorage.removeItem(KEY); } catch (x) {} }
+    window.__lib = verifyHash(cached).then(function (validCode) {
+      return execText(validCode);
+    }).catch(function (e) {
+      try { localStorage.removeItem(KEY); } catch (x) {}
+      ERR.push('cached-lib: ' + ((e && e.message) || e));
+      return loadLocalThenFallback();
+    });
+    return;
   }
-  window.__lib = race().then(finishRace);
+  window.__lib = loadLocalThenFallback();
 })();
 </script>
 <style>.navigation-dialog{position:fixed;z-index:2500;inset:0;padding:0;border:0;width:100%;height:100%;max-width:none;max-height:none;background:var(--surface)}.navigation-dialog iframe{display:block;width:100%;height:100%;border:0}</style>
@@ -1559,7 +1617,7 @@
         <input id="login-acc" type="text" placeholder="账号" autocomplete="username" autocapitalize="none" required>
         <input id="login-pass" type="password" placeholder="密码" autocomplete="current-password" required>
         <button type="submit">登录</button>
-        <button id="btn-forgot" type="button" style="background:transparent;color:rgba(255,255,255,.82);font-size:13px;padding:6px 0 0;font-weight:500">忘记密码？用 8 位恢复码重设</button>
+        <button id="btn-forgot" type="button" class="auth-forgot">忘记密码？用 8 位恢复码重设</button>
       </form>
       <form id="register-form" style="display:none">
         <input id="reg-acc" type="text" placeholder="账号（英文/数字/_/-，3-20位）" autocapitalize="none" required>
@@ -1665,7 +1723,8 @@
 
           <div class="me-sec">
             <div class="section-title">外观与阅读体验</div>
-            <div class="me-ap-preview" id="me-ap-preview" aria-label="气泡与阅读样式实时预览">
+            <button id="btn-me-ap-preview" type="button" class="me-ap-toggle" aria-controls="me-ap-preview" aria-expanded="false"><span>气泡与阅读样式预览</span><span class="me-ap-toggle-st">点击展开 ▾</span></button>
+            <div class="me-ap-preview" id="me-ap-preview" aria-label="气泡与阅读样式实时预览" hidden>
               <div class="msg theirs"><div class="msg-body"><div class="row"><div class="bubble"><div class="m-body">周末三点半老地方见？</div></div></div></div></div>
               <div class="msg mine"><div class="msg-body"><div class="row"><div class="bubble hasq"><div class="quote"><span class="q-who">阿明</span><span class="q-text">周末三点半老地方见？</span></div><div class="m-body">好，我带三脚架过来。</div></div></div></div></div>
             </div>
