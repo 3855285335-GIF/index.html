@@ -1322,10 +1322,7 @@
     'https://unpkg.com/@supabase/supabase-js@' + VER + '/dist/umd/supabase.js',
     'https://registry.npmmirror.com/@supabase/supabase-js/' + VER + '/files/dist/umd/supabase.js'
   ];
-  var ESM = [
-    'https://esm.sh/@supabase/supabase-js@' + VER + '?bundle',
-    'https://esm.run/@supabase/supabase-js@' + VER
-  ];
+
   var EXPECTED_HASH = '';
   try {
     var mfEl = document.getElementById('ch-manifest');
@@ -1411,17 +1408,7 @@
       (document.head || document.documentElement).appendChild(el);
     });
   }
-  function importOne(u) {
-    return new Promise(function (res, rej) {
-      var t = setTimeout(function () { rej(new Error('timeout')); }, 15000);
-      try {
-        import(u).then(function (m) {
-          clearTimeout(t); var c = m.createClient || (m.default && m.default.createClient);
-          if (!c) throw new Error('no createClient'); res({ create: c });
-        }).catch(function (e) { clearTimeout(t); rej(e); });
-      } catch (e) { clearTimeout(t); rej(e); }
-    });
-  }
+
   function finish(r) {
     if (r && r.text) { try { localStorage.setItem(KEY, r.text); } catch (e) {} }
     else if (r && r.create) window.supabase = { createClient: r.create };
@@ -1447,9 +1434,6 @@
         });
       }
     }];
-    if (isSafariLike) {
-      tasks.push({ label: 'local-script', fn: function () { return scriptOne(LOCAL_URL, 8000); } });
-    }
     FALLBACK_TXT.forEach(function (u) {
       tasks.push({
         label: host(u),
@@ -1459,9 +1443,6 @@
           });
         }
       });
-    });
-    ESM.forEach(function (u) {
-      tasks.push({ label: host(u), fn: function () { return importOne(u); } });
     });
     return seq(tasks).then(finish);
   }
