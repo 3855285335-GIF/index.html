@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chatter 产品重塑 · 三套完整交互方案</title>
+<style>
+  :root { --ui-bg: #0f1117; --ui-card: #171a23; --ui-ink: #eef1f7; --ui-muted: #939bb0; --ui-line: rgba(255,255,255,.09); }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.55 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; background: var(--ui-bg); color: var(--ui-ink); padding: 16px 12px 36px; }
+  .wrap { max-width: 1240px; margin: 0 auto; }
+  .top-meta { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--ui-line); margin-bottom: 14px; }
+  .top-meta h1 { margin: 0; font-size: 18px; }
+  .top-meta p { margin: 3px 0 0; font-size: 12px; color: var(--ui-muted); }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+  .tbtn { border: 1px solid var(--ui-line); background: var(--ui-card); color: var(--ui-muted); padding: 7px 12px; border-radius: 10px; cursor: pointer; font-size: 12.5px; font-weight: 600; transition: all .15s ease; }
+  .tbtn.on { background: #5a52d5; color: #fff; border-color: #5a52d5; }
+  .tbtn.g.on { background: #2c6e58; border-color: #2c6e58; }
+
+  .workspace { display: grid; grid-template-columns: 270px 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 900px) { .workspace { grid-template-columns: 1fr; } }
+  .concept-panel { background: var(--ui-card); border: 1px solid var(--ui-line); border-radius: 16px; padding: 14px; }
+  .concept-panel h2 { margin: 0 0 4px; font-size: 15.5px; }
+  .concept-panel p { margin: 0 0 10px; font-size: 12px; color: var(--ui-muted); line-height: 1.6; }
+  .spec-list { display: flex; flex-direction: column; gap: 7px; font-size: 11.5px; }
+  .spec-item { padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,.03); border: 1px solid var(--ui-line); }
+  .spec-item b { display: block; color: var(--ui-ink); margin-bottom: 2px; }
+  .spec-item span { color: var(--ui-muted); }
+
+  /* ===== 三套明显差异的视觉系统 ===== */
+  .device {
+    --bg: #f5f0e6; --surface: #fcfaf4; --surface2: #ebe4d6; --ink: #1d1c19; --muted: #6c665c; --line: rgba(29,28,25,.12);
+    --accent: #3a6b58; --accent-ink: #ffffff; --warm: #b85d3b; --me-bg: #3a6b58; --me-ink: #ffffff; --them-bg: #fcfaf4;
+    --r: 10px; --bw: 1px; --sh: none; --hfont: "Songti SC", "Noto Serif SC", Georgia, serif;
+    background: var(--bg); color: var(--ink); border-radius: 26px; border: 4px solid #2a2e3b; overflow: hidden;
+    display: flex; flex-direction: column; min-height: 650px; position: relative; transition: background .2s ease, color .2s ease;
+  }
+  .device.dark {
+    --bg: #171614; --surface: #21201c; --surface2: #2c2a24; --ink: #ede8de; --muted: #9c9588; --line: rgba(237,232,222,.11);
+    --accent: #67a58e; --accent-ink: #101412; --warm: #d47e5c; --me-bg: #345b4c; --me-ink: #f4f1ea; --them-bg: #21201c;
+  }
+  /* 方案二：松间客厅 */
+  .device[data-scheme="mist"] {
+    --bg: #edf2f6; --surface: #ffffff; --surface2: #e1e8f0; --ink: #16202a; --muted: #5d6c7c; --line: rgba(22,32,42,.06);
+    --accent: #1e6d74; --accent-ink: #ffffff; --warm: #c77b30; --me-bg: #1e6d74; --me-ink: #ffffff; --them-bg: #ffffff;
+    --r: 20px; --bw: 0px; --sh: 0 3px 12px rgba(15,23,42,.05); --hfont: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  }
+  .device[data-scheme="mist"].dark {
+    --bg: #11161d; --surface: #1a212c; --surface2: #242e3d; --ink: #e8eef5; --muted: #8b99ab; --line: rgba(232,238,245,.07);
+    --accent: #4aa3ab; --accent-ink: #0b1214; --warm: #df9448; --me-bg: #225960; --me-ink: #edf6f7; --them-bg: #1a212c;
+    --sh: 0 4px 16px rgba(0,0,0,.28);
+  }
+  /* 方案三：暗房胶片 */
+  .device[data-scheme="vinyl"] {
+    --bg: #f6f2ec; --surface: #fffdfa; --surface2: #eae1d6; --ink: #221c18; --muted: #766860; --line: rgba(34,28,24,.1);
+    --accent: #b86238; --accent-ink: #ffffff; --warm: #6d5c91; --me-bg: #2a2320; --me-ink: #faf5ef; --them-bg: #fffdfa;
+    --r: 14px; --bw: 1px; --sh: 0 2px 10px rgba(34,28,24,.06); --hfont: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  }
+  .device[data-scheme="vinyl"].dark {
+    --bg: #131015; --surface: #1d1821; --surface2: #28212e; --ink: #f3ece3; --muted: #a3958b; --line: rgba(243,236,227,.1);
+    --accent: #d48255; --accent-ink: #171210; --warm: #9f8dc9; --me-bg: #483329; --me-ink: #faefe8; --them-bg: #1d1821;
+    --sh: 0 4px 16px rgba(0,0,0,.35);
+  }
+
+  .device.mobile { max-width: 400px; width: 100%; margin: 0 auto; }
+  .device.desktop { width: 100%; }
+
+  .dev-head { padding: 13px 16px 10px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); background: var(--bg); }
+  .dev-head h3 { margin: 0; font-family: var(--hfont); font-size: 18px; }
+  .head-acts { display: flex; gap: 6px; align-items: center; }
+  .chip-btn { border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 5px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+  .chip-btn.pri { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+
+  .audio-strip { padding: 6px 14px; background: var(--surface2); font-size: 11.5px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--line); }
+  .audio-strip button { border: 0; background: var(--accent); color: var(--accent-ink); border-radius: 8px; padding: 3px 9px; font-size: 11px; font-weight: 600; cursor: pointer; }
+
+  .dev-body { flex: 1; display: flex; min-height: 0; }
+  .desk-nav { display: none; width: 196px; border-right: 1px solid var(--line); background: var(--surface); padding: 12px 10px; flex-direction: column; gap: 5px; }
+  .desk-companion { display: none; width: 240px; border-left: 1px solid var(--line); background: var(--surface); padding: 12px; flex-direction: column; gap: 10px; }
+  .device.desktop .desk-nav { display: flex; }
+  .device.desktop[data-scheme="mist"] .desk-companion,
+  .device.desktop[data-scheme="vinyl"] .desk-companion { display: flex; }
+  .device.desktop .bot-nav { display: none; }
+
+  .nav-item { padding: 8px 10px; border-radius: 10px; font-size: 12.5px; font-weight: 600; color: var(--muted); cursor: pointer; display: flex; justify-content: space-between; }
+  .nav-item.on { background: var(--surface2); color: var(--ink); }
+
+  .stage-col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .screen { flex: 1; padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+  .card { background: var(--surface); border: var(--bw) solid var(--line); border-radius: var(--r); padding: 12px 14px; box-shadow: var(--sh); }
+  .card-h { font-family: var(--hfont); font-weight: 700; font-size: 14.5px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+  .muted { color: var(--muted); font-size: 12px; }
+
+  .chat-list { display: flex; flex-direction: column; gap: 8px; flex: 1; }
+  .msg-row { display: flex; flex-direction: column; max-width: 82%; gap: 4px; }
+  .msg-row.me { align-self: flex-end; align-items: flex-end; }
+  .msg-row.them { align-self: flex-start; align-items: flex-start; }
+  .bub { padding: 9px 13px; border-radius: var(--r); font-size: 13px; line-height: 1.5; border: var(--bw) solid var(--line); box-shadow: var(--sh); }
+  .msg-row.me .bub { background: var(--me-bg); color: var(--me-ink); border-color: transparent; }
+  .msg-row.them .bub { background: var(--them-bg); }
+  .msg-acts { display: flex; gap: 6px; font-size: 11px; }
+  .msg-acts button { border: 1px solid var(--line); background: var(--surface); color: var(--muted); border-radius: 7px; padding: 2px 7px; cursor: pointer; font-size: 10.5px; }
+  .chat-compose { display: flex; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .chat-compose input, .inp { flex: 1; min-width: 0; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 10px; padding: 8px 11px; font-size: 13px; outline: none; }
+
+  .party-box { border: 1.5px dashed var(--accent); border-radius: var(--r); background: var(--surface); padding: 18px 14px; text-align: center; }
+  .party-q { font-family: var(--hfont); font-size: 16.5px; font-weight: 700; margin: 10px 0 14px; line-height: 1.5; }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 7px; justify-content: center; }
+  .act { border: 1px solid var(--line); background: var(--surface2); color: var(--ink); padding: 7px 12px; border-radius: 9px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .act.pri { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+
+  .vinyl-disc { width: 56px; height: 56px; border-radius: 50%; background: radial-gradient(circle, var(--surface) 22%, #2b272c 24%, #1a171b 60%, #3a343d 62%, #1a171b 100%); flex-shrink: 0; border: 2px solid var(--line); }
+  .vinyl-disc.spin { animation: spin 6s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .bot-nav { display: flex; justify-content: space-around; padding: 7px 6px; border-top: 1px solid var(--line); background: var(--surface); font-size: 11px; font-weight: 600; color: var(--muted); }
+  .bot-nav span { cursor: pointer; padding: 4px 8px; border-radius: 8px; }
+  .bot-nav span.on { color: var(--accent); background: var(--surface2); }
+
+  .veil { position: absolute; inset: 0; z-index: 50; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-weight: 700; cursor: pointer; }
+  .toast-pop { position: absolute; left: 50%; top: 54px; transform: translateX(-50%); z-index: 40; background: var(--ink); color: var(--bg); padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 600; pointer-events: none; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top-meta">
+    <div>
+      <h1>Chatter 产品重塑 · 三套完整视觉与交互方案</h1>
+      <p>相聚时创造快乐 · 独处时重温回忆 · 分开时保持联系（所有模块数据实时联动，支持发消息、收进回忆、聚会抽卡、音乐/通话音频焦点切换）</p>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <button class="tbtn on" onclick="setScheme('paper',this)">方案一：纸墨信笺</button>
+    <button class="tbtn" onclick="setScheme('mist',this)">方案二：松间客厅</button>
+    <button class="tbtn" onclick="setScheme('vinyl',this)">方案三：暗房胶片</button>
+    <button class="tbtn g" onclick="toggleDark(this)" style="margin-left:auto">浅色 / 深色</button>
+    <button class="tbtn g" onclick="toggleDesktop(this)">手机 / 电脑</button>
+    <button class="tbtn g on" id="snd-btn" onclick="toggleSound(this)">轻提示音：开</button>
+  </div>
+
+  <div class="workspace">
+    <div class="concept-panel">
+      <h2 id="c-title">方案一：纸墨信笺</h2>
+      <p id="c-desc">把聊天、回忆与歌单做成一本安静的手写信笺集。暖宣纸底色与 1px 细线替代浑浊阴影与发光渐变，久看毫无视觉疲劳。</p>
+      <div class="spec-list">
+        <div class="spec-item"><b>色彩与质感</b><span id="c-color">暖宣纸 #F5F0E6 · 松烟墨 #181715 · 鼠尾草绿 + 陶土点缀</span></div>
+        <div class="spec-item"><b>版式与留白</b><span id="c-layout">1px 细线 + 10px 稳重圆角 + 衬线标题，零毛玻璃</span></div>
+        <div class="spec-item"><b>最适合场景</b><span id="c-fit">喜欢安静书信感、长期耐看、把聚会与回忆印成实体卡片</span></div>
+        <div class="spec-item"><b>跨模块联动（可实操）</b><span>聊天点「收入回忆」→ 回忆实时+1；音乐播放时发起通话 → 自动暂停并可挂断恢复；聚会收藏瞬间 → 同步上首页。</span></div>
+      </div>
+    </div>
+
+    <div id="dev" class="device mobile" data-scheme="paper">
+      <div id="toast-pop" class="toast-pop hidden"></div>
+      <div id="priv-veil" class="veil hidden" onclick="toggleVeil(false)">
+        <div>🔒 Chatter 防窥保护中</div>
+        <div class="muted">纯色不透明遮挡，零毛玻璃泄露 · 点击恢复</div>
+      </div>
+
+      <div class="dev-head">
+        <h3 id="dev-title">Chatter</h3>
+        <div class="head-acts">
+          <button class="chip-btn" onclick="go('party')">🎉 相聚</button>
+          <button class="chip-btn pri" onclick="go('memory')">回忆 (<span id="mem-count">3</span>)</button>
+        </div>
+      </div>
+
+      <div class="audio-strip">
+        <span id="audio-bar-txt">🎵 一起听歌：《晴天》· 播放中</span>
+        <div style="display:flex;gap:5px">
+          <button onclick="toggleMusic()" id="audio-bar-btn">暂停</button>
+          <button onclick="go('call')">通话</button>
+        </div>
+      </div>
+
+      <div class="dev-body">
+        <div class="desk-nav">
+          <div class="nav-item on" data-s="home" onclick="go('home')"><span>首页</span><span class="muted">独处</span></div>
+          <div class="nav-item" data-s="chat" onclick="go('chat')"><span>聊天与动态</span><span class="muted">2</span></div>
+          <div class="nav-item" data-s="party" onclick="go('party')"><span>相聚模式</span><span class="muted">离线</span></div>
+          <div class="nav-item" data-s="memory" onclick="go('memory')"><span>回忆空间</span><span id="nav-mem-c" class="muted">3</span></div>
+          <div class="nav-item" data-s="music" onclick="go('music')"><span>音乐</span><span class="muted">焦点</span></div>
+          <div class="nav-item" data-s="call" onclick="go('call')"><span>语音 / 视频</span></div>
+          <div class="nav-item" data-s="settings" onclick="go('settings')"><span>设置与隐私</span></div>
+        </div>
+
+        <div class="stage-col">
+          <!-- 首页 -->
+          <div class="screen" id="sc-home">
+            <div class="card">
+              <div class="card-h"><span>今日重温 · 独处也有理由打开</span><span class="muted" id="home-mem-tag">最新回忆</span></div>
+              <div id="home-mem-body" class="muted">“在东京站买完咖啡，听着《晴天》走过银杏道。”</div>
+            </div>
+            <div class="card" onclick="go('chat')" style="cursor:pointer">
+              <div class="card-h"><span>林夏 · 私聊</span><span class="muted">刚刚</span></div>
+              <div class="muted">分享了一首《晴天》与一段语音给你 → 点进聊天</div>
+            </div>
+            <div class="card" onclick="go('party')" style="cursor:pointer">
+              <div class="card-h"><span>相聚模式 · 3 种离线玩法</span><span class="muted">一部手机</span></div>
+              <div class="muted">真心话大冒险 / 随机深聊 / 秘密抽签挑战（无需注册，可跳过）</div>
+            </div>
+            <div class="card">
+              <div class="card-h"><span>朋友小圈动态</span><span class="muted">2 条新动态</span></div>
+              <div class="muted">阿哲发了 3 张野餐原图 · 小雨赞了你的共同歌单</div>
+            </div>
+          </div>
+
+          <!-- 聊天 -->
+          <div class="screen hidden" id="sc-chat">
+            <div class="chat-list" id="chat-list"></div>
+            <div class="chat-compose">
+              <input id="chat-inp" placeholder="发一句消息，或点上面“收入回忆”…" onkeydown="if(event.key==='Enter')sendMsg()">
+              <button class="act pri" onclick="sendMsg()">发送</button>
+            </div>
+          </div>
+
+          <!-- 相聚模式 -->
+          <div class="screen hidden" id="sc-party">
+            <div class="btn-row" style="justify-content:flex-start">
+              <button class="act pri" onclick="setPartyGame('truth',this)">真心话大冒险</button>
+              <button class="act" onclick="setPartyGame('topic',this)">随机话题</button>
+              <button class="act" onclick="setPartyGame('secret',this)">秘密抽签（防偷看）</button>
+            </div>
+            <div class="party-box">
+              <div class="muted" id="party-sub">一部手机轮流传阅 · 离线可用 · 不制造尴尬</div>
+              <div class="party-q" id="party-q"></div>
+              <div class="btn-row">
+                <button class="act pri" onclick="nextPartyCard()">抽下一张</button>
+                <button class="act" onclick="skipPartyCard()">跳过这题</button>
+                <button class="act" onclick="collectPartyMoment()">✦ 收藏进回忆</button>
+              </div>
+              <div id="secret-reveal-wrap" class="hidden" style="margin-top:10px">
+                <button class="act pri" onclick="toggleSecretMask()">点击掀开 / 盖上我的签</button>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-h"><span>自定义聚会题目（本地保存）</span></div>
+              <div style="display:flex;gap:8px;margin-top:6px">
+                <input id="custom-q-inp" class="inp" placeholder="写一条你们圈子专属的问题或挑战…">
+                <button class="act pri" onclick="addCustomPrompt()">加入</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 回忆空间 -->
+          <div class="screen hidden" id="sc-memory">
+            <div class="card">
+              <div class="card-h"><span>共同空间与独处回忆</span><span class="muted">永不自动删除</span></div>
+              <div class="muted">串联聊天金句、聚会瞬间、歌单共鸣与地点足迹（含原独立浏览器书签与足迹兼容导入）。</div>
+            </div>
+            <div id="mem-list" style="display:flex;flex-direction:column;gap:8px"></div>
+          </div>
+
+          <!-- 音乐 -->
+          <div class="screen hidden" id="sc-music">
+            <div class="card" style="display:flex;gap:12px;align-items:center">
+              <div id="vinyl-disc" class="vinyl-disc spin"></div>
+              <div style="flex:1;min-width:0">
+                <div class="card-h" style="margin:0"><span id="mu-title">《晴天》· 一起听歌</span><span class="muted" id="mu-state">播放中</span></div>
+                <div class="muted" style="margin:4px 0 8px">正在与林夏同步收听 · 01:42 / 04:29</div>
+                <div class="btn-row" style="justify-content:flex-start">
+                  <button class="act pri" onclick="toggleMusic()" id="mu-btn">暂停</button>
+                  <button class="act" onclick="nextTrack()">切歌</button>
+                  <button class="act" onclick="addResonance()">✦ 留下一句共鸣</button>
+                </div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-h"><span>系统后台与音频焦点策略</span></div>
+              <div class="muted">Android 原生壳支持锁屏媒体控制与后台播放；iOS PWA 受系统策略限制切后台可能挂起；来电/语音通话时自动暂停音乐并在挂断后恢复。</div>
+            </div>
+          </div>
+
+          <!-- 通话 -->
+          <div class="screen hidden" id="sc-call">
+            <div class="party-box" style="border-style:solid">
+              <div class="card-h" style="justify-content:center" id="call-title">语音通话未接通</div>
+              <div class="muted" id="call-note">点击“接通通话”可现场体验音乐自动暂停；挂断后自动恢复音乐。</div>
+              <div class="btn-row" style="margin-top:14px">
+                <button class="act pri" id="call-toggle-btn" onclick="toggleCall()">接通语音通话</button>
+                <button class="act" onclick="go('music')">查看音乐焦点</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 设置 -->
+          <div class="screen hidden" id="sc-settings">
+            <div class="card">
+              <div class="card-h"><span>隐私与防窥</span></div>
+              <div class="muted" style="margin-bottom:8px">全站零毛玻璃，防窥遮罩采用纯色不透明层，杜绝 iPhone 顶部模糊。</div>
+              <button class="act pri" onclick="toggleVeil(true)">立即预览防窥遮罩</button>
+            </div>
+            <div class="card">
+              <div class="card-h"><span>既有数据兼容与保护</span></div>
+              <div class="muted">完整保留 RC2 13 字体、6 气泡色、原图默认画质与全部历史回忆；原独立浏览器收藏与导航足迹已无损归档进「回忆空间」。</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="desk-companion">
+          <div class="card">
+            <div class="card-h"><span>此刻客厅 · 伴随栏</span></div>
+            <div class="muted" id="comp-music">🎵 《晴天》播放中</div>
+            <div class="btn-row" style="justify-content:flex-start;margin-top:8px">
+              <button class="act" onclick="toggleMusic()">播放/暂停</button>
+              <button class="act" onclick="toggleCall()">音频焦点测试</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-h"><span>最新收藏的回忆</span></div>
+            <div class="muted" id="comp-mem">“在东京站买完咖啡，听着《晴天》走过银杏道。”</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bot-nav">
+        <span class="on" data-s="home" onclick="go('home')">首页</span>
+        <span data-s="chat" onclick="go('chat')">聊天</span>
+        <span data-s="party" onclick="go('party')">相聚</span>
+        <span data-s="memory" onclick="go('memory')">回忆</span>
+        <span data-s="music" onclick="go('music')">音乐</span>
+        <span data-s="settings" onclick="go('settings')">我</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const SCHEMES = {
+  paper: {
+    title: '方案一：纸墨信笺',
+    desc: '把聊天、回忆与歌单做成一本安静的手写信笺集。暖宣纸底色与 1px 细线替代浑浊阴影与发光渐变，久看毫无视觉疲劳。',
+    color: '暖宣纸 #F5F0E6 · 松烟墨 #181715 · 鼠尾草绿 + 陶土点缀',
+    layout: '1px 细线 + 10px 稳重圆角 + 衬线标题，零毛玻璃',
+    fit: '喜欢安静书信感、长期耐看、把聚会与回忆印成实体卡片'
+  },
+  mist: {
+    title: '方案二：松间客厅',
+    desc: '以“熟人围坐”的桌面与手机双端伴随感为核心：无边框明度层阶、大留白与右侧“此刻客厅”伴随栏，音乐、通话与回忆同屏互通。',
+    color: '雾石白 #EDF2F6 · 峡湾青 #1E6D74 · 暖琥珀 #C77B30',
+    layout: '零边框明度分层 + 20px 亲和胶囊 + 桌面三栏伴随布局',
+    fit: '喜欢通透轻盈、现代克制、桌面端边聊边看共同记忆'
+  },
+  vinyl: {
+    title: '方案三：暗房胶片',
+    desc: '为夜晚深聊、一起听歌与线下聚会而生：把语音、照片和歌曲做成黑胶唱片与胶片时间轴，克制暗夜微光而不刺眼。',
+    color: '亚麻白 #F6F2EC / 暗房黑 #131015 · 焦糖铜 #B86238 + 暮梅紫',
+    layout: '胶片圆角 + 旋转黑胶唱片动效 + 夜间护眼对比度',
+    fit: '高频夜间聊天、一起听歌、看重情感故事氛围与聚会节奏'
+  }
+};
+
+const STATE = {
+  sound: true,
+  screen: 'home',
+  music: { playing: true, pausedByCall: false, idx: 0, tracks: ['《晴天》· 周杰伦', '《夜曲》· 周杰伦', '《慢慢喜欢你》· 莫文蔚'] },
+  call: { active: false },
+  party: {
+    game: 'truth', idx: 0, masked: false,
+    decks: {
+      truth: ['在场的人里，哪一次聚会让你回家后还会笑出来？', '手机里最近一张舍不得删的照片是什么故事？', '大冒险：给左手边的人唱两句你最近单曲循环的歌。'],
+      topic: ['最近半年让你觉得“生活真好”的一件小事是什么？', '如果明天有一张不限目的地的机票，你想带大家去哪？'],
+      secret: ['【秘密签】你的词是「咖啡」——用一句话描述它，别太明显！', '【卧底签】你的词是「奶茶」——注意听大家怎么形容，别露馅！']
+    }
+  },
+  chats: [
+    { id: 1, who: 'them', text: '刚下班，今天的风很舒服。这首《晴天》你听第 1 分 42 秒。' },
+    { id: 2, who: 'me', text: '听到了，已点“收入回忆”，不会再被新消息刷没。' },
+    { id: 3, who: 'them', text: '🔗 链接卡片：《静安咖啡散步路线》（点击用系统浏览器打开或收藏）' }
+  ],
+  memories: [
+    { tag: '📍 东京 · 共同足迹', text: '“在东京站买完咖啡，听着《晴天》走过银杏道。”' },
+    { tag: '🎵 共鸣标记 · 02:15', text: '《夜曲》· “当时正在赶回家的末班车。”' },
+    { tag: '🔗 历史浏览器收藏迁移', text: '原独立浏览器里的 12 条网页收藏已无损保留在此。' }
+  ]
+};
+
+let audioCtx = null;
+function cue(freq) {
+  if (!STATE.sound) return;
+  try {
+    if (navigator.vibrate) navigator.vibrate(10);
+    const C = window.AudioContext || window.webkitAudioContext;
+    if (!C) return;
+    if (!audioCtx) audioCtx = new C();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = 'sine'; o.frequency.value = freq || 520;
+    g.gain.setValueAtTime(0.03, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.08);
+    o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.08);
+  } catch (e) {}
+}
+
+let toastT = 0;
+function showToast(msg) {
+  const el = document.getElementById('toast-pop');
+  el.textContent = msg; el.classList.remove('hidden');
+  clearTimeout(toastT); toastT = setTimeout(() => el.classList.add('hidden'), 2000);
+}
+
+function setScheme(k, btn) {
+  cue(480);
+  document.querySelectorAll('.toolbar .tbtn:not(.g)').forEach(b => b.classList.remove('on'));
+  btn.classList.add('on');
+  document.getElementById('dev').setAttribute('data-scheme', k);
+  const s = SCHEMES[k];
+  document.getElementById('c-title').textContent = s.title;
+  document.getElementById('c-desc').textContent = s.desc;
+  document.getElementById('c-color').textContent = s.color;
+  document.getElementById('c-layout').textContent = s.layout;
+  document.getElementById('c-fit').textContent = s.fit;
+}
+function toggleDark(btn) { cue(420); btn.classList.toggle('on', document.getElementById('dev').classList.toggle('dark')); }
+function toggleDesktop(btn) {
+  cue(460);
+  const d = document.getElementById('dev'), isDesk = d.classList.contains('desktop');
+  d.classList.toggle('desktop', !isDesk); d.classList.toggle('mobile', isDesk);
+  btn.classList.toggle('on', !isDesk);
+}
+function toggleSound(btn) {
+  STATE.sound = !STATE.sound;
+  btn.classList.toggle('on', STATE.sound);
+  btn.textContent = STATE.sound ? '轻提示音：开' : '轻提示音：关';
+}
+function toggleVeil(on) { cue(360); document.getElementById('priv-veil').classList.toggle('hidden', !on); }
+
+function go(s) {
+  cue(520); STATE.screen = s;
+  document.querySelectorAll('.screen').forEach(el => el.classList.add('hidden'));
+  document.getElementById('sc-' + s).classList.remove('hidden');
+  document.querySelectorAll('[data-s]').forEach(el => el.classList.toggle('on', el.getAttribute('data-s') === s));
+  const titles = { home: 'Chatter', chat: '林夏', party: '相聚模式', memory: '回忆空间', music: '一起听歌', call: '语音通话', settings: '设置与隐私' };
+  document.getElementById('dev-title').textContent = titles[s] || 'Chatter';
+}
+
+function renderChats() {
+  const box = document.getElementById('chat-list');
+  box.innerHTML = '';
+  STATE.chats.forEach(m => {
+    const row = document.createElement('div');
+    row.className = 'msg-row ' + m.who;
+    const bub = document.createElement('div');
+    bub.className = 'bub'; bub.textContent = m.text;
+    const acts = document.createElement('div');
+    acts.className = 'msg-acts';
+    const b1 = document.createElement('button');
+    b1.textContent = '✦ 收入回忆';
+    b1.onclick = () => addMemory('💬 聊天金句', m.text);
+    const b2 = document.createElement('button');
+    b2.textContent = '🎵 一起听歌';
+    b2.onclick = () => { STATE.music.playing = true; STATE.music.pausedByCall = false; syncAudio(); go('music'); showToast('已切到一起听歌'); };
+    acts.append(b1, b2);
+    row.append(bub, acts);
+    box.appendChild(row);
+  });
+}
+
+function sendMsg() {
+  const inp = document.getElementById('chat-inp'), txt = inp.value.trim();
+  if (!txt) return;
+  cue(580);
+  STATE.chats.push({ id: Date.now(), who: 'me', text: txt });
+  inp.value = '';
+  renderChats();
+}
+
+function addMemory(tag, text) {
+  cue(640);
+  STATE.memories.unshift({ tag, text });
+  renderMemories();
+  showToast('已收藏进「回忆空间」');
+}
+
+function renderMemories() {
+  document.getElementById('mem-count').textContent = STATE.memories.length;
+  document.getElementById('nav-mem-c').textContent = STATE.memories.length;
+  const top = STATE.memories[0];
+  document.getElementById('home-mem-tag').textContent = top.tag;
+  document.getElementById('home-mem-body').textContent = top.text;
+  document.getElementById('comp-mem').textContent = top.text;
+  const box = document.getElementById('mem-list');
+  box.innerHTML = '';
+  STATE.memories.forEach(item => {
+    const c = document.createElement('div');
+    c.className = 'card';
+    c.innerHTML = '<div class="card-h"><span></span><span class="muted">已保留</span></div><div class="muted"></div>';
+    c.querySelector('.card-h span').textContent = item.tag;
+    c.querySelectorAll('.muted')[1].textContent = item.text;
+    box.appendChild(c);
+  });
+}
+
+function renderParty() {
+  const deck = STATE.party.decks[STATE.party.game];
+  const txt = deck[STATE.party.idx % deck.length];
+  const isSec = STATE.party.game === 'secret';
+  document.getElementById('secret-reveal-wrap').classList.toggle('hidden', !isSec);
+  document.getElementById('party-q').textContent = (isSec && STATE.party.masked) ? '•••• 签面已隐藏（传给下一位前请先盖上） ••••' : txt;
+}
+function setPartyGame(g, btn) {
+  cue(500); STATE.party.game = g; STATE.party.idx = 0; STATE.party.masked = false;
+  document.querySelectorAll('#sc-party .btn-row:first-child .act').forEach(b => b.classList.remove('pri'));
+  btn.classList.add('pri');
+  renderParty();
+}
+function nextPartyCard() { cue(560); STATE.party.idx++; STATE.party.masked = false; renderParty(); }
+function skipPartyCard() { cue(400); STATE.party.idx++; STATE.party.masked = false; renderParty(); showToast('已跳过上一题，完全不尴尬'); }
+function toggleSecretMask() { cue(440); STATE.party.masked = !STATE.party.masked; renderParty(); }
+function addCustomPrompt() {
+  const inp = document.getElementById('custom-q-inp'), v = inp.value.trim();
+  if (!v) return;
+  STATE.party.decks[STATE.party.game].unshift(v);
+  STATE.party.idx = 0; inp.value = ''; renderParty(); showToast('已加入当前牌组');
+}
+function collectPartyMoment() {
+  const deck = STATE.party.decks[STATE.party.game];
+  addMemory('🎉 聚会瞬间', deck[STATE.party.idx % deck.length]);
+}
+
+function syncAudio() {
+  const tr = STATE.music.tracks[STATE.music.idx];
+  const stateTxt = STATE.call.active ? '通话让位暂停中' : (STATE.music.playing ? '播放中' : '已暂停');
+  document.getElementById('mu-title').textContent = tr + ' · 一起听歌';
+  document.getElementById('mu-state').textContent = stateTxt;
+  document.getElementById('mu-btn').textContent = STATE.music.playing ? '暂停' : '播放';
+  document.getElementById('vinyl-disc').classList.toggle('spin', STATE.music.playing && !STATE.call.active);
+  document.getElementById('audio-bar-txt').textContent = (STATE.music.playing && !STATE.call.active ? '🎵 ' : '⏸ ') + tr + ' · ' + stateTxt;
+  document.getElementById('audio-bar-btn').textContent = STATE.music.playing ? '暂停' : '恢复';
+  document.getElementById('comp-music').textContent = (STATE.music.playing && !STATE.call.active ? '🎵 ' : '⏸ ') + tr + '（' + stateTxt + '）';
+}
+function toggleMusic() {
+  if (STATE.call.active) { showToast('通话进行中，挂断后将自动恢复音乐'); return; }
+  cue(500); STATE.music.playing = !STATE.music.playing; STATE.music.pausedByCall = false; syncAudio();
+}
+function nextTrack() { cue(540); STATE.music.idx = (STATE.music.idx + 1) % STATE.music.tracks.length; syncAudio(); }
+function addResonance() { addMemory('🎵 歌曲共鸣', STATE.music.tracks[STATE.music.idx] + ' · “此时此刻，想把这句留下来。”'); }
+
+function toggleCall() {
+  cue(460);
+  STATE.call.active = !STATE.call.active;
+  if (STATE.call.active) {
+    if (STATE.music.playing) { STATE.music.pausedByCall = true; STATE.music.playing = false; }
+    document.getElementById('call-title').textContent = '语音通话中 · 林夏（00:18）';
+    document.getElementById('call-note').textContent = STATE.music.pausedByCall ? '音频焦点已切换至通话：音乐已自动暂停，挂断后自动恢复' : '通话进行中，独立音频通道已激活';
+    document.getElementById('call-toggle-btn').textContent = '挂断通话';
+  } else {
+    if (STATE.music.pausedByCall) { STATE.music.playing = true; STATE.music.pausedByCall = false; showToast('通话结束，音乐已自动恢复播放'); }
+    document.getElementById('call-title').textContent = '语音通话未接通';
+    document.getElementById('call-note').textContent = '点击“接通语音通话”可现场体验音乐自动暂停；挂断后自动恢复音乐。';
+    document.getElementById('call-toggle-btn').textContent = '接通语音通话';
+  }
+  syncAudio();
+}
+
+renderChats(); renderMemories(); renderParty(); syncAudio();
+</script>
+</body>
+</html>
