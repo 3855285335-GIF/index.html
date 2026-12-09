@@ -3,7 +3,7 @@
    2) 加速打开：带版本号的程序文件（app.js?v=…）和依赖库存在手机里，第二次打开不用再下载；
       页面本身先联网取，2.5 秒取不到才用手机里存的（所以新版本照样第一次打开就生效，网不好时也能秒开）；
    3) 聊天和朋友圈的图片存在手机里（最多 300 张），看过的图再打开不用重新下载。 */
-const SW_BUILD = '8.6.8';
+const SW_BUILD = '8.6.9';
 const SHELL = 'chatter-shell-v1', IMG_MAX = 300;
 const IMG_PREFIX = 'https://uaoiqbxptnbrvkzjwguc.supabase.co/storage/v1/object/public/chat-media/';
 
@@ -340,7 +340,7 @@ function versionBundleUrls(v, baseHref) {
   const out = new Set();
   if (!v) return out;
   const scopeBase = (self.registration && self.registration.scope) || baseHref;
-  const names = ['app.js', 'music.js', 'search.js', 'navigation.html', 'navigation.js', 'navigation.css', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css'];
+  const names = ['app.js', 'music.js', 'search.js', 'navigation.html', 'navigation.js', 'navigation.css', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'chatter-native-bridge.js'];
   for (const name of names) {
     try {
       const u = new URL(name + '?v=' + encodeURIComponent(v), scopeBase);
@@ -374,33 +374,51 @@ function cacheHtmlAtomically(cacheP, key, htmlRes, baseHref, extraKeys) {
       const queue = Array.from(reqs.entries());
       const visited = new Set(reqs.keys());
       const fetched = [];
-      while (queue.length) {
-        const [href, expectedHash] = queue.shift();
-        let assetRes = await c.match(href);
-        if (assetRes && await isValidAssetResponse(href, assetRes, expectedHash)) {
-          fetched.push(href);
-        } else {
-          if (assetRes) { try { await c.delete(href); } catch (e) {} }
+      let failed = false;
+      const fetchAssetOnce = async (href, expectedHash) => {
+        for (let attempt = 0; attempt < 2; attempt++) {
           const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-          let tm = 0, ar;
+          let tm = 0;
           try {
-            if (ctl) tm = setTimeout(() => { try { ctl.abort(); } catch (e) {} }, 8000);
-            ar = await fetch(href, ctl ? { cache: 'no-cache', signal: ctl.signal } : { cache: 'no-cache' });
-          } finally { if (tm) clearTimeout(tm); }
-          if (!await isValidAssetResponse(href, ar, expectedHash)) return false;
-          await c.put(href, ar.clone());
-          assetRes = ar;
-          fetched.push(href);
+            if (ctl) tm = setTimeout(() => { try { ctl.abort(); } catch (e) {} }, 15000);
+            const ar = await fetch(href, ctl ? { cache: 'no-cache', signal: ctl.signal } : { cache: 'no-cache' });
+            if (await isValidAssetResponse(href, ar, expectedHash)) return ar;
+          } catch (e) {}
+          finally { if (tm) clearTimeout(tm); }
         }
-        try {
-          if (new URL(href).pathname.endsWith('.html')) {
-            const subHtml = await assetRes.clone().text();
-            for (const subHref of extractVersionedRefs(subHtml, href)) {
-              if (!visited.has(subHref)) { visited.add(subHref); queue.push([subHref, '']); }
-            }
+        return null;
+      };
+      const worker = async () => {
+        while (!failed && queue.length) {
+          const item = queue.shift();
+          if (!item) break;
+          const [href, expectedHash] = item;
+          let assetRes = await c.match(href);
+          if (assetRes && await isValidAssetResponse(href, assetRes, expectedHash)) {
+            fetched.push(href);
+          } else {
+            if (assetRes) { try { await c.delete(href); } catch (e) {} }
+            const ar = await fetchAssetOnce(href, expectedHash);
+            if (!ar) { failed = true; return; }
+            await c.put(href, ar.clone());
+            assetRes = ar;
+            fetched.push(href);
           }
-        } catch (e) {}
-      }
+          try {
+            if (new URL(href).pathname.endsWith('.html')) {
+              const subHtml = await assetRes.clone().text();
+              for (const subHref of extractVersionedRefs(subHtml, href)) {
+                if (!visited.has(subHref)) { visited.add(subHref); queue.push([subHref, '']); }
+              }
+            }
+          } catch (e) {}
+        }
+      };
+      const workers = [];
+      const concurrency = Math.min(4, Math.max(1, queue.length));
+      for (let wi = 0; wi < concurrency; wi++) workers.push(worker());
+      await Promise.all(workers);
+      if (failed) return false;
       // 升级到新版本前，把上一份完整稳定 HTML 存为回退快照，确保始终保留 1 份完整稳定回退版本
       if (prevRes && curVer && nextVer && verCmp(nextVer, curVer) > 0 && await isReleaseReady(c, prevRes, baseHref)) {
         const pk = prevStableKeyOf(key);
@@ -419,6 +437,14 @@ function cacheHtmlAtomically(cacheP, key, htmlRes, baseHref, extraKeys) {
         if (sc && seenKeys.has(sc) && !seenKeys.has(sc + 'index.html')) await c.delete(sc + 'index.html');
       } catch (e) {}
       await pruneUnreferencedVersioned(c, fetched);
+      if (nextVer && (!curVer || verCmp(nextVer, curVer) > 0)) {
+        try {
+          if (self.clients && self.clients.matchAll) {
+            const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+            wins.forEach(w => { try { w.postMessage({ t: 'update-ready', v: nextVer }); } catch (e) {} });
+          }
+        } catch (e) {}
+      }
       return true;
     } catch (x) { return false; }
   };
@@ -649,7 +675,7 @@ self.addEventListener('message', e => {
     const cv = String(d.v);
     clientVersions.set(e.source.id, cv);
     // 旧客户端（如卡在 20261205u 的设备）上报旧版本号时，复用既有 verCmp / versionOfHtml / cacheHtmlAtomically 后台预落盘，绝不强制刷新正在操作中的页面
-    if (verCmp('20261209a', cv) > 0) {
+    if (verCmp('20261209b', cv) > 0) {
       const preJob = (async () => {
         try {
           const scopeUrl = new URL('./', self.registration.scope).href;
@@ -659,7 +685,10 @@ self.addEventListener('message', e => {
             const nv = versionOfHtml(html);
             if (nv && verCmp(nv, cv) > 0) {
               const res = new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } });
-              await cacheHtmlAtomically(caches.open(SHELL), scopeUrl, res, scopeUrl, []);
+              const ok = await cacheHtmlAtomically(caches.open(SHELL), scopeUrl, res, scopeUrl, []);
+              if (ok && e.source && typeof e.source.postMessage === 'function') {
+                try { e.source.postMessage({ t: 'update-ready', v: nv }); } catch (pe) {}
+              }
             }
           }
         } catch (err) {}
