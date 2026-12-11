@@ -965,7 +965,6 @@ function renderList() {
     if (S._listErr) return '<div class="state-strip ' + (hasCache ? 'warn' : 'err') + '" id="list-state-bar"><b>' + (hasCache ? '部分内容更新失败' : '加载失败') + '</b><span>未能拉取最新内容（不影响本地已保存记录与草稿）。</span><button type="button" class="btn-primary" id="st-retry-list">' + (hasCache ? '重试同步' : '重新加载') + '</button></div>';
     if (offlineNow) return '<div class="state-strip warn" id="list-state-bar"><b>当前未连接网络</b><span>' + offlineDesc + '</span><button type="button" class="btn-soft" id="st-retry-net">重试连接</button></div>';
     return '';
-    return '';
   };
   const bindStateBar = () => {
     const rl = $('st-relogin'); if (rl) rl.onclick = () => { try { showAuth(); } catch (e) {} };
@@ -3287,8 +3286,8 @@ function showMsgMenu(id) {
   if ($('msg-menu-zoom')) $('msg-menu-zoom').style.display = isPlainText ? '' : 'none';
   if ($('msg-menu-search')) $('msg-menu-search').style.display = 'none';
   if ($('msg-menu-trans')) $('msg-menu-trans').style.display = isPlainText ? '' : 'none';
-  if ($('msg-menu-space')) $('msg-menu-space').style.display = (plain && p2SpaceOn() && (isPlainText || m.type === 'image' || !!parseMusicMsg(m.body) || !!parseWebMsg(m.body))) ? '' : 'none';
-  if ($('msg-menu-plan')) $('msg-menu-plan').style.display = (isPlainText && p2PlansOn()) ? '' : 'none';
+  if ($('msg-menu-space')) $('msg-menu-space').style.display = 'none';
+  if ($('msg-menu-plan')) $('msg-menu-plan').style.display = 'none';
   if ($('msg-menu-reacts')) {
     $('msg-menu-reacts').style.display = plain ? 'flex' : 'none';
     const rm = S._reacts && S._reacts.get(m.id);
@@ -8609,7 +8608,7 @@ function onConvChange(row) {
         if (typeof row.unread === 'number' && row.unread > 0) markReadSoon(row.conv_key);
         c.unread = 0;
       } else if (typeof row.unread === 'number') {
-        c.unread = row.unread;
+        c.unread = clampReadUnread(row.conv_key, row.last_ts || c.last_ts, row.last_read_ts || c.last_read_ts, row.unread);
       }
       if (!curTs || incomingTs >= curTs) {
         if (row.last_body != null) c.last_body = row.last_body;
@@ -11654,7 +11653,7 @@ function bindUI() {
   $('msg-menu-fwd').onclick = () => menuAction('fwd'); $('msg-menu-stk').onclick = () => menuAction('stk'); $('msg-menu-save').onclick = () => menuAction('save');
   $('msg-menu-edit').onclick = () => menuAction('edit');
   if ($('msg-menu-zoom')) $('msg-menu-zoom').onclick = () => menuAction('zoom');
-  if ($('msg-menu-search')) $('msg-menu-search').onclick = () => menuAction('search');
+  if ($('msg-menu-search')) if ($('msg-menu-search')) $('msg-menu-search').onclick = () => {};
   if ($('msg-menu-trans')) $('msg-menu-trans').onclick = () => menuAction('trans');
   if ($('msg-menu-space')) $('msg-menu-space').onclick = () => menuAction('space');
   if ($('msg-menu-plan')) $('msg-menu-plan').onclick = () => menuAction('plan');
