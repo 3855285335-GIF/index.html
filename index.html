@@ -60,8 +60,8 @@
 })();
 </script>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="preload" as="script" href="app.js?v=20261209f">
-<script id="ch-manifest" type="application/json">{"v":"20261209f","files":{"app.js":"bbbccd82857c3fcbb01dc4a403b3ae61be091a41f37fd4ea8b959789b383dad8","music.js":"de7f3c8cc1f5d67193d15db30ab5a80060203e863e475dcf781d6dabb0453a61","search.js":"191c0000a083892baa8122ce8f156d3fdd8797a9ed18d1b2ebc33138d4a8a2fa","navigation.html":"2b6b32f8465511f727c36e4ae8d84134c1073bb2d5c1fd678d3c2cb6c93e21ad","navigation.css":"1089e2505b3f50288601fcfe29f170f788a362ac4eb3262ebcbbd212af16add4","navigation.js":"6e6f9d75039e8727d4524cdacb134f340a2d5c40fb47eba4a4f7c241a20bf942","vendor/leaflet/leaflet.css":"a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6","vendor/leaflet/leaflet.js":"db49d009c841f5ca34a888c96511ae936fd9f5533e90d8b2c4d57596f4e5641a","vendor/supabase-2.45.4.js":"8596965fe918e656600a1b568d3a168f5c0d3d22a600886bb6f44a6555db01e7","chatter-native-bridge.js":"978289891696cea6afc29ec52ae8d41cfe84922e7976f34b4f4d004761454d1a"},"version":"20261209f"}</script>
+<link rel="preload" as="script" href="app.js?v=20261211a">
+<script id="ch-manifest" type="application/json">{"v":"20261211a","files":{"app.js":"11d096fb1609488888ef103e6f09366a946cf6cf8e88ff6280da4368e7c9869c","music.js":"de7f3c8cc1f5d67193d15db30ab5a80060203e863e475dcf781d6dabb0453a61","search.js":"191c0000a083892baa8122ce8f156d3fdd8797a9ed18d1b2ebc33138d4a8a2fa","navigation.html":"efcbc7b6ace79aef62d0df06ca6f06788b48a8c85fdee7b3eafb6515c26c9b7e","navigation.css":"1089e2505b3f50288601fcfe29f170f788a362ac4eb3262ebcbbd212af16add4","navigation.js":"6e6f9d75039e8727d4524cdacb134f340a2d5c40fb47eba4a4f7c241a20bf942","vendor/leaflet/leaflet.css":"a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6","vendor/leaflet/leaflet.js":"db49d009c841f5ca34a888c96511ae936fd9f5533e90d8b2c4d57596f4e5641a","vendor/supabase-2.45.4.js":"8596965fe918e656600a1b568d3a168f5c0d3d22a600886bb6f44a6555db01e7","chatter-native-bridge.js":"978289891696cea6afc29ec52ae8d41cfe84922e7976f34b4f4d004761454d1a"},"version":"20261211a"}</script>
 <link rel="preconnect" href="https://uaoiqbxptnbrvkzjwguc.supabase.co" crossorigin>
 <link rel="dns-prefetch" href="https://uaoiqbxptnbrvkzjwguc.supabase.co">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2264%22 height=%2264%22 viewBox=%220 0 512 512%22%3E%3Crect width=%22512%22 height=%22512%22 rx=%22115%22 fill=%22%235B3BD8%22/%3E%3Cg transform=%22translate%28256 256%29 scale%281.0%29 translate%28-256 -256%29%22%3E%0A%3Cg fill=%22%23fff%22%3E%3Crect x=%2296%22 y=%22120%22 width=%22320%22 height=%22236%22 rx=%2296%22/%3E%3Cpath d=%22M158 340 L132 416 L236 350 Z%22/%3E%3C/g%3E%0A%3Ccircle cx=%22180%22 cy=%22238%22 r=%2220%22 fill=%22%236C4DF0%22 fill-opacity=%22.45%22/%3E%3Ccircle cx=%22256%22 cy=%22238%22 r=%2227%22 fill=%22%236C4DF0%22 fill-opacity=%22.75%22/%3E%3Ccircle cx=%22342%22 cy=%22238%22 r=%2235%22 fill=%22%23FF4F8B%22/%3E%0A%3C/g%3E%3C/svg%3E">
@@ -1279,7 +1279,33 @@
   @keyframes chSheetUp { from { transform: translateY(28px); opacity: .55; } to { transform: none; opacity: 1; } }
   button:disabled { opacity: .45; }
   .sp-empty { border-radius: var(--r-md); border: 1px solid var(--line); }
-  #auth-view { background: var(--bg); }
+  #auth-view { background: linear-gradient(155deg, #271e63 0%, #5437c6 48%, #d44d82 100%); }
+  [data-theme="dark"] #auth-view { background: linear-gradient(155deg, #131029 0%, #2b1d63 50%, #6a244c 100%); }
+  #auth-view .auth-card { background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.32); color: #ffffff; }
+  [data-theme="dark"] #auth-view .auth-card { background: rgba(19,18,30,.56); border-color: rgba(255,255,255,.18); color: #f8f7fc; }
+  #auth-view .auth-logo h1 { color: #ffffff; text-shadow: 0 2px 14px rgba(18,12,48,.28); }
+  #auth-view .auth-logo p { color: rgba(255,255,255,.92); opacity: 1; }
+  #auth-view #btn-forgot { color: rgba(255,255,255,.94) !important; text-shadow: 0 1px 6px rgba(18,12,48,.24); }
+  #auth-view .auth-install { background: rgba(255,255,255,.18); border-color: rgba(255,255,255,.42); color: #ffffff; font-weight: 500; }
+  #auth-view .build { color: rgba(255,255,255,.84); }
+  #auth-view .auth-message { color: #fff0f4; font-weight: 500; }
+  .upd-modal { position: fixed; inset: 0; z-index: 4200; background: rgba(14,12,24,.56); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .upd-modal[hidden] { display: none; }
+  .upd-m-card { width: min(420px, 100%); max-height: 84vh; overflow-y: auto; background: var(--surface, #fffdf9); color: var(--ink, #1f1b16); border: 1px solid var(--line, rgba(28,25,23,.1)); border-radius: 22px; padding: 20px; box-shadow: 0 24px 64px rgba(12,10,28,.34); display: flex; flex-direction: column; gap: 12px; }
+  .upd-m-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .upd-m-hd h3 { margin: 0; font-size: 17px; font-weight: 700; }
+  .upd-m-ver { font-size: 12.5px; color: var(--muted); }
+  .upd-m-status { font-size: 13px; line-height: 1.5; padding: 10px 12px; border-radius: 12px; background: var(--surface2); color: var(--ink); }
+  .upd-m-status.is-ready { background: color-mix(in srgb, #2e9d6f 14%, var(--surface)); color: var(--ink); border: 1px solid color-mix(in srgb, #2e9d6f 35%, transparent); }
+  .upd-m-status.is-warn { background: color-mix(in srgb, #d97706 14%, var(--surface)); color: var(--ink); border: 1px solid color-mix(in srgb, #d97706 35%, transparent); }
+  .upd-m-focus { font-size: 13.5px; font-weight: 600; line-height: 1.55; margin-bottom: 6px; }
+  .upd-m-sec { margin-top: 6px; font-size: 12.5px; color: var(--muted); }
+  .upd-m-sec b { color: var(--ink); display: block; margin-bottom: 3px; }
+  .upd-m-sec ul { margin: 0; padding-left: 16px; line-height: 1.55; }
+  .upd-m-hitem { padding: 8px 10px; border-radius: 10px; background: var(--surface2); font-size: 12px; margin-top: 6px; }
+  .upd-m-hitem p { margin: 3px 0 0; color: var(--muted); }
+  .upd-m-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+  .upd-m-acts button { flex: 1 1 auto; padding: 10px 14px; border-radius: 12px; font-size: 13.5px; font-weight: 650; }
   .set-row, .app-card, .conv-item { transition: background var(--dur-out) var(--ease-out); }
   .set-row { width: 100%; min-height: 52px; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: transparent; color: var(--ink); font-size: 15px; font-weight: 500; text-align: left; border: 0; border-radius: 0; }
   .set-row:active { background: var(--surface2); }
@@ -1569,7 +1595,7 @@
       </form>
       <div id="auth-msg" class="auth-message"></div>
       <button id="auth-install" type="button" class="auth-install">添加到桌面，像手机应用一样用</button>
-      <div class="build">版本 8.5</div>
+      <div class="build">版本 8.6 · 20261211a</div>
     </div>
   </div>
 
@@ -1628,7 +1654,7 @@
       <button id="btn-web" type="button" class="hd-find" aria-label="搜索网页"><svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button>
     </header>
     <main>
-      <section id="tab-convs" class="tab-panel active"><div id="upd-bar" class="upd-bar" hidden><span id="upd-bar-txt">发现新版本</span><div class="upd-bar-acts"><button type="button" id="upd-bar-go" class="btn-primary">立即更新</button><button type="button" id="upd-bar-close" class="btn-soft" aria-label="稍后提醒">✕</button></div></div><div id="conv-list" class="list-card"><div class="sk-row"><div class="sk-av"></div><div class="sk-lines"><div class="sk-line s"></div><div class="sk-line l"></div></div></div><div class="sk-row"><div class="sk-av"></div><div class="sk-lines"><div class="sk-line s"></div><div class="sk-line l"></div></div></div><div class="sk-row"><div class="sk-av"></div><div class="sk-lines"><div class="sk-line s"></div><div class="sk-line l"></div></div></div></div></section>
+      <section id="tab-convs" class="tab-panel active"><div id="upd-bar" class="upd-bar" hidden><span id="upd-bar-txt">发现新版本</span><div class="upd-bar-acts"><button type="button" id="upd-bar-det" class="btn-soft">详情</button><button type="button" id="upd-bar-go" class="btn-primary">立即更新</button><button type="button" id="upd-bar-close" class="btn-soft" aria-label="稍后提醒">✕</button></div></div><div id="conv-list" class="list-card"><div class="sk-row"><div class="sk-av"></div><div class="sk-lines"><div class="sk-line s"></div><div class="sk-line l"></div></div></div><div class="sk-row"><div class="sk-av"></div><div class="sk-lines"><div class="sk-line s"></div><div class="sk-line l"></div></div></div><div class="sk-row"><div class="sk-av"></div><div class="sk-lines"><div class="sk-line s"></div><div class="sk-line l"></div></div></div></div></section>
       <section id="tab-contacts" class="tab-panel">
         <div class="search-bar">
           <input id="search-input" placeholder="输入账号或昵称" autocomplete="off">
@@ -2035,7 +2061,23 @@
   <div id="lt-body" class="sp-body"></div>
 </div>
 <div id="priv-veil" tabindex="0" role="dialog" aria-modal="true" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" style="width:36px;height:36px;color:var(--accent)"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><div>Chatter 隐私保护中</div><div id="priv-veil-sub" style="font-size:13px;font-weight:400;color:var(--muted)">回到界面自动恢复</div></div>
-<script src="chatter-native-bridge.js?v=20261209f"></script>
-<script src="app.js?v=20261209f" defer onerror="this.onerror=null;var s=document.createElement('script');s.src='app.js?v=20261209f&retry='+Date.now();s.defer=true;document.body.appendChild(s);"></script>
+<script src="chatter-native-bridge.js?v=20261211a"></script>
+<script src="app.js?v=20261211a" defer onerror="this.onerror=null;var s=document.createElement('script');s.src='app.js?v=20261211a&retry='+Date.now();s.defer=true;document.body.appendChild(s);"></script>
+<div id="upd-modal" class="upd-modal" hidden role="dialog" aria-modal="true" aria-labelledby="upd-m-title">
+  <div class="upd-m-card">
+    <div class="upd-m-hd">
+      <div><h3 id="upd-m-title">Chatter 版本更新</h3><div class="upd-m-ver">当前 <span id="upd-m-cur"></span> → 最新 <span id="upd-m-new"></span></div></div>
+      <button type="button" id="upd-m-close" class="btn-soft" style="padding:6px 10px;border-radius:10px;font-size:12px">关闭</button>
+    </div>
+    <div id="upd-m-status" class="upd-m-status">正在检查更新…</div>
+    <div id="upd-m-notes"></div>
+    <button type="button" id="upd-m-hist-btn" class="btn-soft" style="align-self:flex-start;padding:6px 10px;border-radius:10px;font-size:12px">展开版本历史</button>
+    <div id="upd-m-hist" hidden></div>
+    <div class="upd-m-acts">
+      <button type="button" id="upd-m-go" class="btn-primary">立即更新（自动保存草稿）</button>
+      <button type="button" id="upd-m-later" class="btn-soft">稍后更新</button>
+    </div>
+  </div>
+</div>
 </body>
 </html>

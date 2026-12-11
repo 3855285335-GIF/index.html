@@ -12788,7 +12788,7 @@ $('btn-copylog').onclick = () => copyText($('diag').textContent + '\n\n' + LOG.j
    iPhone 桌面 App 切到后台不会真正关掉，再打开还是旧页面，拿不到新版。
    回到前台时（最多 10 分钟一次）问一下线上页面的版本号：没变服务器只回一个很小的“没改过”；
    有新版就先把新页面存进手机，刚打开、没在通话/录音/打字/发送时直接换上，否则等下次打开再换。 */
-const APP_V = (function () { try { const el = document.querySelector('script[src*="app.js?v="]'); const m = el && /[?&]v=([\w.-]+)/.exec(el.getAttribute('src')); return m ? m[1] : ''; } catch (e) { return ''; } })();
+const APP_V = (function () { try { const el = document.querySelector('script[src*="app.js?v="]'); const m = el && /[?&]v=([\w.-]+)/.exec(el.getAttribute('src')); if (m && m[1]) return m[1]; const mf = document.getElementById('ch-manifest'); if (mf) { const j = JSON.parse(mf.textContent || '{}'); if (j && j.v) return String(j.v); } return ''; } catch (e) { return ''; } })();
 const verNewer = (a, b) => !!a && !!b && a.localeCompare(b, 'en', { numeric: true }) > 0;   // a 比 b 新（d10 也比 d9 新）
 let verAt = 0, verBusy = false, verFg = 0, verPend = '', verGoTimer = 0;
 function isElVisible(el) {
@@ -12880,18 +12880,99 @@ function verReasonLabel(reason) {
   if (String(reason || '').indexOf('input:') === 0) return '输入框还有未发送内容，已为您保留草稿';
   return '暂时无法更新（原因：' + String(reason || '未知状态') + '），稍后可重试';
 }
-let verBarDismissedV = '', verResumeT = 0, verStagedV = '';
+let verBarDismissedV = '', verResumeT = 0, verStagedV = '', verLastErr = '';
+const UPD_NOTES = [
+  {
+    v: '20261211a',
+    date: '2026-12-11',
+    focus: '彻底修复旧版本更新卡顿与登录页清晰度，升级前自动保护草稿与待发消息',
+    added: ['首页持久更新条与精致更新详情弹窗（支持展开版本历史）', '异常旧更新锁超时 10 分钟自动恢复机制'],
+    improved: ['保留 Chatter 原版紫罗兰-珊瑚粉流光登录页，全面提升浅/深色文字对比度', '手动点击“立即更新”不再被普通界面焦点或弹窗误拦截'],
+    fixed: ['修复旧版本点击更新后反复提示“有新的操作”无法完成刷新的问题', '修复多标签与弱网场景下预存校验失败后的安全重试路径']
+  },
+  {
+    v: '20261209f',
+    date: '2026-12-09',
+    focus: 'iPhone PWA 顶栏清晰度与发表幂等保护',
+    added: ['朋友圈发表幂等保护与迟到上传自动清理'],
+    improved: ['移除 iPhone PWA 顶栏异常模糊'],
+    fixed: ['修复登录表单异常重试与视频封面并发切换']
+  }
+];
+function renderUpdModal(v, stateText, blockReason) {
+  const modal = $('upd-modal');
+  if (!modal) return;
+  const targetV = v || verPend || verStagedV || APP_V || '';
+  const isReady = !!(targetV && verStagedV === targetV);
+  const hasNewer = !!(targetV && APP_V && verNewer(targetV, APP_V));
+  const curEl = $('upd-m-cur'), newEl = $('upd-m-new'), stEl = $('upd-m-status'), goBtn = $('upd-m-go'), laterBtn = $('upd-m-later'), closeBtn = $('upd-m-close'), histBtn = $('upd-m-hist-btn'), histBox = $('upd-m-hist'), notesBox = $('upd-m-notes');
+  if (curEl) curEl.textContent = APP_V || '未知';
+  if (newEl) newEl.textContent = hasNewer ? targetV : (APP_V || '最新');
+  if (stEl) {
+    let msg = stateText || '';
+    if (!msg) {
+      if (blockReason) msg = verReasonLabel(blockReason);
+      else if (verLastErr) msg = verLastErr;
+      else if (hasNewer && isReady) msg = '新版本资源已校验就绪，草稿与待发队列已受保护，可立即切换。';
+      else if (hasNewer) msg = '正在校验并预存新版本资源，旧版本可继续安全使用…';
+      else msg = '当前已是最新版本（' + (APP_V || '?') + '）。';
+    }
+    stEl.textContent = msg;
+    stEl.className = 'upd-m-status' + (blockReason || verLastErr ? ' is-warn' : (hasNewer && isReady ? ' is-ready' : ''));
+  }
+  if (notesBox) {
+    const curNote = UPD_NOTES[0];
+    const mkList = (title, arr) => arr && arr.length ? ('<div class="upd-m-sec"><b>' + title + '</b><ul>' + arr.map(x => '<li>' + x + '</li>').join('') + '</ul></div>') : '';
+    notesBox.innerHTML = '<div class="upd-m-focus">' + curNote.focus + '</div>' + mkList('新增功能', curNote.added) + mkList('体验优化', curNote.improved) + mkList('问题修复', curNote.fixed);
+  }
+  if (histBox) {
+    histBox.innerHTML = UPD_NOTES.slice(1).map(n => '<div class="upd-m-hitem"><b>' + n.v + ' · ' + n.date + '</b><p>' + n.focus + '</p></div>').join('');
+  }
+  if (histBtn && histBox) {
+    histBtn.onclick = () => {
+      const open = histBox.hidden;
+      histBox.hidden = !open;
+      histBtn.textContent = open ? '收起版本历史' : '展开版本历史';
+    };
+  }
+  if (goBtn) {
+    if (hasNewer && isReady) {
+      goBtn.textContent = '立即更新（自动保存草稿）';
+      goBtn.onclick = () => verGo(targetV, true, true);
+    } else if (hasNewer) {
+      goBtn.textContent = '重试准备并更新';
+      goBtn.onclick = () => verCheck('manual');
+    } else {
+      goBtn.textContent = '重新检查更新';
+      goBtn.onclick = () => verCheck('manual');
+    }
+  }
+  const hide = () => { modal.hidden = true; };
+  if (laterBtn) laterBtn.onclick = () => { hide(); if (hasNewer) verScheduleResume(); };
+  if (closeBtn) closeBtn.onclick = hide;
+  modal.onclick = e => { if (e.target === modal) hide(); };
+}
+function openUpdModal(v, stateText, blockReason) {
+  const modal = $('upd-modal');
+  if (!modal) return;
+  renderUpdModal(v, stateText, blockReason);
+  modal.hidden = false;
+}
 function showUpdBar(v, ready) {
   if (!v) return;
   const isReady = ready === true || (ready === undefined && verStagedV === v);
-  if (ready === true) verStagedV = v;
+  if (ready === true) { verStagedV = v; verLastErr = ''; }
   const verEl = $('app-ver');
   if (verEl) verEl.textContent = isReady ? ('发现新版本（' + v + '）· 点这里立即更新') : ('发现新版本（' + v + '）· 点这里检查更新');
+  const modal = $('upd-modal');
+  if (modal && !modal.hidden) renderUpdModal(v);
   const bar = $('upd-bar');
   if (!bar || verBarDismissedV === v) return;
   const txt = $('upd-bar-txt');
   if (txt) txt.textContent = isReady ? ('发现新版本（' + v + '）') : ('发现新版本（' + v + '），正在准备…');
   bar.hidden = false;
+  const detBtn = $('upd-bar-det');
+  if (detBtn) detBtn.onclick = () => openUpdModal(v);
   const goBtn = $('upd-bar-go');
   if (goBtn) {
     goBtn.textContent = isReady ? '立即更新' : '检查并更新';
@@ -12943,7 +13024,7 @@ function verGo(v, manual, forceNow) {
     let blockReason = '';
     if (!manual && document.hidden) blockReason = 'hidden';
     else if (crits.length) blockReason = crits[0];
-    else {
+    else if (!(manual && forceNow)) {
       for (const reason of cur) {
         if (!baseline.has(reason)) { blockReason = reason; break; }
       }
@@ -12952,7 +13033,7 @@ function verGo(v, manual, forceNow) {
       LS.set('ch2updTry', t); verPend = v;
       if (typeof showUpdBar === 'function') showUpdBar(v);
       if (typeof verScheduleResume === 'function') verScheduleResume();
-      if (manual) toast(labelOf(blockReason));
+      if (manual) { toast(labelOf(blockReason)); const m = $('upd-modal'); if (m && !m.hidden) renderUpdModal(v, '', blockReason); }
       return;
     }
     let draftOk = true, outOk = true, hasUnsavedBlob = false;
@@ -13197,7 +13278,7 @@ async function verCheck(why) {
     showUpdBar(v, false);
     const scopeUrl = new URL('./', location.href).href;
     const staged = await stageHtmlUpdate(html, location.href, [scopeUrl]);
-    if (!staged) { verAt = 0; if (manual) toast('新版本资源未下载完整，请稍后重试'); return; }
+    if (!staged) { verAt = 0; verLastErr = '新版本资源校验或预存未完成，旧版本仍可正常使用，请稍后重试。'; if (manual) { toast('新版本资源未下载完整，请稍后重试'); openUpdModal(v, verLastErr); } return; }
   } finally {
     verBusy = false;
   }
@@ -13207,16 +13288,18 @@ async function verCheck(why) {
   if (manual) {
     const crits = verCritReasons();
     if (!crits.length && verSafe()) verGo(v, true, true);
-    else if (crits.length) { verScheduleResume(); toast(verReasonLabel(crits[0])); }
-    else openActs('有新版本（' + v + '）', [{ label: '现在更新（自动保存草稿）', fn: () => verGo(v, true, true) }, { label: '稍后提醒', fn: () => verScheduleResume() }]);
+    else if (crits.length) { verScheduleResume(); toast(verReasonLabel(crits[0])); openUpdModal(v, '', crits[0]); }
+    else openUpdModal(v);
     return;
   }
   if (fresh && verSafe()) verGo(v);
   else verScheduleResume();
 }
-window.__chUpd = { v: () => APP_V, pend: () => verPend, check: why => verCheck(why || 'manual'), link: h => { verLink = { h: h, at: now() }; } };   // 诊断/测试用
+window.__chUpd = { v: () => APP_V, pend: () => verPend, staged: () => verStagedV, check: why => verCheck(why || 'manual'), go: (v, m, f) => verGo(v, m, f), openModal: (v, s, b) => openUpdModal(v, s, b), boot: () => verBoot(), link: h => { verLink = { h: h, at: now() }; } };   // 诊断/测试用
 function verBoot() {
-  const t = LS.get('ch2updTry', null), lastV = LS.get('ch2lastV', '');
+  let t = LS.get('ch2updTry', null);
+  const lastV = LS.get('ch2lastV', '');
+  if (t && (!t.at || now() - Number(t.at) > 600000)) { LS.del('ch2updTry'); t = null; }
   let told = false;
   if (t && t.v) {
     const just = now() - (t.at || 0) < 60000;   // 刚刚换版本重开的
