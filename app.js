@@ -1590,7 +1590,6 @@ function fillGlCards(root) {
   });
 }
 function paintPeerBubbleColor(color) {
-  return; // 对方气泡保持统一原生样式，不叠加对方自定义气泡色特效
   try {
     const bc = bubCss(color); if (!bc) return;
     const rows = document.querySelectorAll('#chat-messages .msg');
@@ -1679,7 +1678,12 @@ function msgHTML(m) {
       }
     }
   }
-  // 对方气泡统一使用原生 var(--them) 样式，不再叠加对方自定义气泡特效
+  // 对方选过的气泡颜色：用他自己的颜色显示（本地没同步到就保持默认；特殊卡片不覆写）
+  if (!mine && m.type === 'text' && !parseMusicMsg(m.body) && !parsePollMsg(m.body) && !parseLocMsg(m.body) && !parseWebMsg(m.body) && !parsePlanMsg(m.body)) {
+    const _pc = (S.profiles[m.from_acc] || {}).bubble_color || bubbleColorCache[m.from_acc];
+    const _bc = bubCss(_pc);
+    if (_bc) { const _im = bubInkMode(_pc), _lt = _im !== 'white'; body = body.replace(/class="bubble([^"]*)"/, 'class="bubble$1 has-bg' + (_lt ? ' bub-light' : '') + (_im === 'black' ? ' bub-black' : '') + '" style="background:' + _bc + ';color:' + (_im === 'black' ? '#000000' : (_lt ? '#111014' : '#fff')) + '"'); }
+  }
   const st = m._st === 'sending' ? '<span class="st sending" aria-label="正在发送"></span>' : m._st === 'failed' ? '<span class="st failed" data-retry="1">!</span>' : '';
   const gp = isGroupKey(m.conv);
   let senderTag = '';
@@ -12885,7 +12889,7 @@ function verReasonLabel(reason) {
 let verBarDismissedV = '', verResumeT = 0, verStagedV = '', verLastErr = '';
 const UPD_NOTES = [
   {
-    v: '20261211a',
+    v: '20261212a',
     date: '2026-12-11',
     focus: '彻底修复旧版本更新卡顿与登录页清晰度，升级前自动保护草稿与待发消息',
     added: ['首页持久更新条与精致更新详情弹窗（支持展开版本历史）', '异常旧更新锁超时 10 分钟自动恢复机制'],
