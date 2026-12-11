@@ -750,7 +750,7 @@ function peekUid() {
 
 /* ================= 渲染调度（合并同一帧内的多次刷新）================= */
 const dirty = {}; let rafId = 0;
-function sched(k) { dirty[k] = true; if (!rafId) rafId = requestAnimationFrame(flush); }
+function sched(k) { dirty[k] = true; if (k === 'list' && document.hidden) { try { updateTitle(); } catch (e) {} } if (!rafId) rafId = requestAnimationFrame(flush); }
 function flush() {
   rafId = 0;
   if (dirty.list) { dirty.list = false; renderList(); updateTitle(); }
@@ -800,7 +800,7 @@ function setBootConnState(st) {
   bootConnState = st || 'online';
   const map = {
     online: '',
-    connecting: '正在连接服务器…（当前显示本地缓存）',
+    connecting: '',
     offline: '当前离线，显示的是本地缓存',
     cache_unavailable: '本地缓存不可用，正在从服务器加载…',
     auth_expired: '登录状态已失效，请重新登录'
@@ -1591,6 +1591,7 @@ function fillGlCards(root) {
   });
 }
 function paintPeerBubbleColor(color) {
+  return; // 对方气泡保持统一原生样式，不叠加对方自定义气泡色特效
   try {
     const bc = bubCss(color); if (!bc) return;
     const rows = document.querySelectorAll('#chat-messages .msg');
@@ -1679,12 +1680,7 @@ function msgHTML(m) {
       }
     }
   }
-  // 对方选过的气泡颜色：用他自己的颜色显示（本地没同步到就保持默认；特殊卡片不覆写）
-  if (!mine && m.type === 'text' && !parseMusicMsg(m.body) && !parsePollMsg(m.body) && !parseLocMsg(m.body) && !parseWebMsg(m.body) && !parsePlanMsg(m.body)) {
-    const _pc = (S.profiles[m.from_acc] || {}).bubble_color || bubbleColorCache[m.from_acc];
-    const _bc = bubCss(_pc);
-    if (_bc) { const _im = bubInkMode(_pc), _lt = _im !== 'white'; body = body.replace(/class="bubble([^"]*)"/, 'class="bubble$1 has-bg' + (_lt ? ' bub-light' : '') + (_im === 'black' ? ' bub-black' : '') + '" style="background:' + _bc + ';color:' + (_im === 'black' ? '#000000' : (_lt ? '#111014' : '#fff')) + '"'); }
-  }
+  // 对方气泡统一使用原生 var(--them) 样式，不再叠加对方自定义气泡特效
   const st = m._st === 'sending' ? '<span class="st sending" aria-label="正在发送"></span>' : m._st === 'failed' ? '<span class="st failed" data-retry="1">!</span>' : '';
   const gp = isGroupKey(m.conv);
   let senderTag = '';
@@ -3289,7 +3285,7 @@ function showMsgMenu(id) {
   if ($('msg-menu-pin')) { $('msg-menu-pin').style.display = plain ? '' : 'none'; $('msg-menu-pin').textContent = (S._pinId === m.id) ? '取消置顶' : '置顶此消息'; }
   const isPlainText = plain && m.type === 'text' && !parseMusicMsg(m.body) && !parsePollMsg(m.body) && !parseLocMsg(m.body) && !parseWebMsg(m.body) && !parsePlanMsg(m.body);
   if ($('msg-menu-zoom')) $('msg-menu-zoom').style.display = isPlainText ? '' : 'none';
-  if ($('msg-menu-search')) $('msg-menu-search').style.display = isPlainText ? '' : 'none';
+  if ($('msg-menu-search')) $('msg-menu-search').style.display = 'none';
   if ($('msg-menu-trans')) $('msg-menu-trans').style.display = isPlainText ? '' : 'none';
   if ($('msg-menu-space')) $('msg-menu-space').style.display = (plain && p2SpaceOn() && (isPlainText || m.type === 'image' || !!parseMusicMsg(m.body) || !!parseWebMsg(m.body))) ? '' : 'none';
   if ($('msg-menu-plan')) $('msg-menu-plan').style.display = (isPlainText && p2PlansOn()) ? '' : 'none';
@@ -10027,7 +10023,7 @@ async function localNote(title, body, tag, url, call, force) {
     return false;
   }
   if (notePerm() !== 'granted') return;
-  if (!force && pushOn() && PUSH.srv !== false) return;
+  if (!force && tag && window.__chRecentPushed && (now() - (window.__chRecentPushed[tag] || 0) < 4000)) return;
   try {
     const opt = { body, tag, renotify: true, icon: 'icon-192.png', badge: 'badge-96.png', data: { url }, requireInteraction: !!call };
     const r = await swReg();
@@ -10231,8 +10227,7 @@ function bindSW() {
         imageCacheForRequest(d.at).then(name => { port.postMessage(name); port.close(); });
       } else if (d.t === 'open') goLink(d.url);
       else if (d.t === 'resub') pushSync();
-      else if (d.t === 'pushed' && !document.hidden && d.from && S.me && S.conv === convKeyOf(ME(), d.from)) closeNotes(t => t === d.tag);   // 正看着这个聊天：推送来的通知直接收起
-      else if (d.t === 'pushed' && !document.hidden && d.kind === 'gmsg' && d.tag && S.conv === d.tag) closeNotes(t => t === d.tag);            // 正看着这个群：群通知收起
+      else if (d.t === 'pushed') { if (d.tag) { window.__chRecentPushed = window.__chRecentPushed || {}; window.__chRecentPushed[d.tag] = now(); } if (!document.hidden && d.from && S.me && S.conv === convKeyOf(ME(), d.from)) closeNotes(t => t === d.tag); else if (!document.hidden && d.kind === 'gmsg' && d.tag && S.conv === d.tag) closeNotes(t => t === d.tag); }
     });
   } catch (e) {}
 }
@@ -11234,7 +11229,7 @@ function bindUI() {
     }
   };
   if ($('mo-back-convs')) $('mo-back-convs').onclick = () => { if (!window.__chatterNavBack || !window.__chatterNavBack()) activateTab('convs'); };
-  if ($('btn-me-tools')) $('btn-me-tools').onclick = () => activateTab('apps');
+  if ($('btn-me-tools')) $('btn-me-tools').onclick = () => {};
   if ($('ap-back-me')) $('ap-back-me').onclick = () => { if (!window.__chatterNavBack || !window.__chatterNavBack()) activateTab('me'); };
   setInterval(() => { try { if (!document.hidden && $('tab-me').classList.contains('active')) renderEnv(); } catch (e) {} }, 1500);   // 诊断页自动刷新：实时通道连上后会自己变绿
   let lpT = 0, lpFired = 0;
@@ -11585,14 +11580,9 @@ function bindUI() {
       const grpActs = [
         { label: '群信息与群设置', fn: () => setTimeout(() => grpInfo(key), 50) }
       ];
-      if (p2SpaceOn()) grpActs.push({ label: '共同空间', fn: () => openSharedSpace('memories') });
       grpActs.push(
         { label: '图片、视频与文件', fn: () => openMediaGallery(key) },
-        { label: '聊天记录（搜索 / 导出）', fn: () => setTimeout(() => openActs('聊天记录', [
-          { label: '搜索聊天记录', fn: openSearch },
-          { label: '导出聊天记录', fn: () => exportChat(key) },
-          { label: '取消', fn: null }
-        ]), 50) },
+        { label: '导出聊天记录', fn: () => exportChat(key) },
         { label: isPinned(key) ? '取消置顶' : '置顶聊天', fn: () => togglePin(key) },
         { label: isMuted(key) ? '关闭消息免打扰' : '消息免打扰', fn: () => toggleMute(key) },
         { label: '取消', fn: null }
@@ -11602,10 +11592,8 @@ function bindUI() {
     }
     const selfChat = key === SELF_KEY();
     const dmActs = [];
-    if (p2SpaceOn()) dmActs.push({ label: '共同空间', fn: () => openSharedSpace('memories') });
     dmActs.push(
       { label: '图片、视频与文件', fn: () => openMediaGallery(key) },
-      { label: '搜索聊天记录', fn: openSearch },
       { label: '导出聊天记录', fn: () => exportChat(key) }
     );
     if (!selfChat) dmActs.push({ label: '查看资料 / 设置备注', fn: () => setTimeout(() => openProfile(S.peer), 50) });
@@ -12191,27 +12179,21 @@ $('btn-export').onclick = () => {
   list.push({ label: '取消', fn: null });
   openActs('导出哪个聊天？', list);
 };
-$('btn-msearch').onclick = searchMsgs;
+if ($('btn-msearch')) $('btn-msearch').onclick = () => {};
 if ($('msg-menu-fav')) $('msg-menu-fav').onclick = () => { const id = menuId; closeMenu(); const m = S.msgs.find(x => x.id === id); if (m) toggleMsgFav(m); };
 if ($('btn-fav-msgs')) $('btn-fav-msgs').onclick = openMsgFavs;
 if ($('btn-chat-plus')) $('btn-chat-plus').onclick = () => {
   if (!S.conv) return;
-  const gp = isGroupKey(S.conv), selfChat = S.conv === SELF_KEY(), curGid = gp ? gidOf(S.conv) : '';
+  const gp = isGroupKey(S.conv), curGid = gp ? gidOf(S.conv) : '';
   const items = [
-    { label: '发送文件', fn: () => { if (!canSendHere()) return; const di = $('doc-input'); if (di) { di.value = ''; di.click(); } } },
-    { label: '分享音乐', fn: () => { if (!canSendHere()) return; openMusic(); } },
-    { label: '发起投票', fn: () => { if (!canSendHere()) return; setTimeout(() => openPollComposer(), 40); } }
+    { label: '发送文件', fn: () => { if (!canSendHere()) return; const di = $('doc-input'); if (di) { di.value = ''; di.click(); } } }
   ];
-  if (!selfChat) items.push({ label: gp ? '分享位置' : '一起导航 / 发位置', fn: () => { if (!canSendHere()) return; gp ? openNavigation(null, null, false, '', true) : openNavigation(S.peer); } });
-  if (!selfChat && typeof openWhereToday === 'function') items.push({ label: '今天去哪（出行投票灵感）', fn: () => openWhereToday() });
-  if (p3ListenOn() && !selfChat) items.push({ label: '一起听歌', fn: () => P3Listen.open(S.conv) });
-  if (p2PlansOn()) items.push({ label: '新建共同计划', fn: () => openPlanComposerFromMsg(null, '') });
   if (gp && curGid) items.push({ label: '分享群链接', fn: () => copyGroupInviteLink(curGid) });
   items.push({ label: '取消', fn: null });
-  openActs('发送与互动', items);
+  openActs('更多发送', items);
 };
 
-$('btn-web').onclick = function () { openWS(); };
+if ($('btn-web')) $('btn-web').onclick = function () {};
 appsInit();
 $('msg-menu-multi').onclick = function () { const id = menuId; closeMenu(); startMulti(id); };
 $('multi-del').onclick = multiDel;
@@ -13372,7 +13354,7 @@ function boot() {
 }
 if (window.__TEST__) window.__T = { paintMeBgPreview, applyChatFor, applySyncError, resync, ensureSelfConv, saveOutQueue, bubInkMode, openSelfMemo, renderContacts, renderMoments, refreshReads, groupMsgs: () => _groupMsgsFn && _groupMsgsFn(), bubIsLight, chatRender, chatAppend, chatReplace, onInvite, get sb() { return sb; }, clearConv, renderList, renderRequests, renderApps, msgCacheClear, menuAct: (id, k) => { menuId = id; menuAction(k); }, momentsLoad, openVisPicker, applyVis, loadRemarks, setMomentPerm, openMomentPerm, postMoment, openMomentCompose, momentVisText, showA2HS, a2hsEnv, kickOthers, checkKick, firePushRetry, toggleMute, goLink, pushSync, firePush, PUSH, togglePlay, S, onAuth, onFastRecall, loadOlder, sendImage, sendFiles, declineRequest, openConv, sendText, onFastMsg, onSig, startCall, acceptCall, endCall, recStart, recEnd, recMove, encodeWav, msgHTML, closeChat, onIncoming, upsertMsg, bcast, deliver, runSearch, toggleMomentLike, MO, addLocal, newMsg, getSb: () => sb, setSb: v => { sb = v; }, getReady: () => ready, setReady: v => { ready = v; }, getCritAsync: () => criticalAsyncCount, LOG, NSTATE, GRP, grpLoad, grpPoll, grpRow, grpCreate, grpNew, grpInfo, grpLeave, grpName, isGroupKey, grpInvitesLoad, grpInviteAccept, grpInviteDecline, grpOpenMeta, grpMembers, msgCacheGet, msgCacheSave, MSG, compressImage, TEXT_MAX, grpInvite, grpKick, rec, pickVoiceMime, exportChat, isExporting: () => exporting, openProfile, GC, gcStart, gcEnd, gcTick, gcToggleMute, gcTipPoll, loadMyCover, applyMomentCover, forceCover: () => { myCoverAt = 0; loadMyCover(); }, refreshMomentReact, momentReactHTML, momentNotifyCheck, spkLevel, gcMarkSpeaking, getAudio: () => audioEl, getPlaying: () => playingId, IE, pullRefresh, isImageFile, isVideoFile, inferMediaMime, extForMime, prepareMediaUpload, withTimeout, isInvalidCredErr, storageUploadWithTimeout, addMomentFiles, addMomentVideo, closeMomentCompose, clearMomentCover, paintMomentVideo, showUpdBar, setAvatar, setChatBg, setPersonalCover, setFriendBg, uploadGroupIcon, uploadGroupFile, sendVideo, sendDoc, sendVoice, BUB_CSS, upload, storagePathOwners };
 window.addEventListener('offline', function () { setBootConnState('offline'); });window.addEventListener('online', function () { setBootConnState('online'); try { if (S.conv) pollConv(S.conv); retryBadImgs(); } catch (e) {} });
-document.addEventListener('visibilitychange', function () { if (!document.hidden) { try { retryBadImgs(); } catch (e) {} } });
+document.addEventListener('visibilitychange', function () { if (!document.hidden) { try { retryBadImgs(); updateTitle(); } catch (e) {} } });
 // 表情面板：点面板外面任何地方都收起（以前只有点输入框/发送才关，点空白点不掉）
 document.addEventListener('pointerdown', function (e) {
   try {

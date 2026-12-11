@@ -632,8 +632,15 @@ async function show(d) {
     const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     list.forEach(c => { try { c.postMessage({ t: 'pushed', tag: opt.tag, kind, from: opt.data.from }); } catch (x) {} });
   } catch (x) {}
-  if (d.badge != null && self.navigator && self.navigator.setAppBadge) {   // 主屏幕图标上的未读数（iPhone 16.4+ / 部分安卓）
-    try { if (+d.badge > 0) await self.navigator.setAppBadge(+d.badge); else if (self.navigator.clearAppBadge) await self.navigator.clearAppBadge(); } catch (x) {}
+  if (self.navigator && self.navigator.setAppBadge) {   // 主屏幕图标上的未读数（iPhone 16.4+ / 部分安卓）；未传数字时显示红点
+    try {
+      if (d.badge != null) {
+        if (+d.badge > 0) await self.navigator.setAppBadge(+d.badge);
+        else if (self.navigator.clearAppBadge) await self.navigator.clearAppBadge();
+      } else if (kind !== 'miss') {
+        await self.navigator.setAppBadge();
+      }
+    } catch (x) {}
   }
 }
 
