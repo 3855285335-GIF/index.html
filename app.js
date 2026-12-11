@@ -964,7 +964,7 @@ function renderList() {
     if (S._authExpired) return '<div class="state-strip err" id="list-state-bar"><b>登录状态已失效</b><span>请重新登录以继续同步消息，未发送的本地草稿不会被清空。</span><button type="button" class="btn-primary" id="st-relogin">重新登录</button></div>';
     if (S._listErr) return '<div class="state-strip ' + (hasCache ? 'warn' : 'err') + '" id="list-state-bar"><b>' + (hasCache ? '部分内容更新失败' : '加载失败') + '</b><span>未能拉取最新内容（不影响本地已保存记录与草稿）。</span><button type="button" class="btn-primary" id="st-retry-list">' + (hasCache ? '重试同步' : '重新加载') + '</button></div>';
     if (offlineNow) return '<div class="state-strip warn" id="list-state-bar"><b>当前未连接网络</b><span>' + offlineDesc + '</span><button type="button" class="btn-soft" id="st-retry-net">重试连接</button></div>';
-    if (hasCache && (S.syncing || !convsReady)) return '<div class="state-strip info" id="list-state-bar"><b>正在同步最新消息…</b><span>当前显示本地缓存，同步完成后自动更新。</span></div>';
+    return '';
     return '';
   };
   const bindStateBar = () => {
@@ -1183,22 +1183,30 @@ function markReadSoon(key, explicitlyCleared) {
   if (readingChat(key)) setTimeout(() => { if (canMark() && readingChat(key)) sendReadAck(key); }, 120);
   const c = convOf(key);
   if (c) { c.unread = 0; c.last_read_ts = new Date().toISOString(); sched('list'); }
+  try {
+    const rmKey = 'ch2readTs:' + (S.uid || '');
+    const rm = LS.get(rmKey, {}) || {};
+    const cNow = convOf(key);
+    const tsMark = Math.max(Date.now(), Date.parse((cNow && cNow.last_ts) || 0) || 0);
+    if (!rm[key] || tsMark > rm[key]) { rm[key] = tsMark; LS.set(rmKey, rm); }
+  } catch (e) {}
   clearTimeout(readT[key]?.timer);
+  const _mrGen = accountGeneration, _mrUid = S.uid, _mrAcc = ME();
+  const sameAcc = () => _mrGen === accountGeneration && S.uid === _mrUid && ME() === _mrAcc && !!sb;
   const commitRead = async () => {
     delete readT[key];
-    if (!canMark()) return;
+    if (!sameAcc()) return;
     if (!S.noMR) {
       try {
         const { error } = await sb.rpc('mark_read', { p_conv: key });
-        if (!error || !canMark()) return;
+        if (!error || !sameAcc()) return;
         if (isMissingFn(error)) S.noMR = true;
         logErr('mark_read', error);
       } catch (e) { logErr('mark_read', e); }
     }
-    // 请求未完成时可能已经锁屏、换号或离开这段聊天。
-    if (canMark()) {
+    if (sameAcc()) {
       try {
-        const { error } = await sb.from('conversations').update({ unread: 0, last_read_ts: new Date().toISOString() }).eq('owner_acc', ME()).eq('conv_key', key);
+        const { error } = await sb.from('conversations').update({ unread: 0, last_read_ts: new Date().toISOString() }).eq('owner_acc', _mrAcc).eq('conv_key', key);
         if (error) logErr('markRead', error);
       } catch (e) { logErr('markRead', e); }
     }
@@ -1206,10 +1214,23 @@ function markReadSoon(key, explicitlyCleared) {
   readT[key] = { timer: setTimeout(commitRead, 250), commit: commitRead };
   saveCache();
 }
+function clampReadUnread(key, lastTs, lastReadTs, unread) {
+  const u = unread || 0;
+  if (u <= 0) return 0;
+  if (readingChat(key)) return 0;
+  const lt = Date.parse(lastTs || 0) || 0;
+  const rt = Date.parse(lastReadTs || 0) || 0;
+  if (lt > 0 && rt >= lt) return 0;
+  try {
+    const rm = LS.get('ch2readTs:' + (S.uid || ''), {}) || {};
+    if (lt > 0 && rm[key] && rm[key] >= lt) return 0;
+  } catch (e) {}
+  return u;
+}
 function upsertConvRow(r) {
   const key = r.conv_key; if (!key) return;
   const c = convOf(key);
-  const n = { convKey: key, peer_acc: r.peer_acc || peerOf(key, ME()), last_body: r.last_body || (c && c.last_body) || r.last_body, last_ts: r.last_ts, last_read_ts: r.last_read_ts, unread: r.unread || 0 };
+  const n = { convKey: key, peer_acc: r.peer_acc || peerOf(key, ME()), last_body: r.last_body || (c && c.last_body) || r.last_body, last_ts: r.last_ts, last_read_ts: r.last_read_ts, unread: clampReadUnread(key, r.last_ts, r.last_read_ts, r.unread) };
   if (readingChat(key)) { if (n.unread > 0) markReadSoon(key); n.unread = 0; }
   if (c) Object.assign(c, n); else S.convs.push(n);
   if (isGroupKey(key) && (n.unread || 0) > 0 && now() - (AT_CHK[key] || 0) > 4000) { AT_CHK[key] = now(); checkConvMention(key); }
@@ -1293,7 +1314,7 @@ function applyBoot(b) {
   S.friends = (b.friends || []).map(p => { S.profiles[p.account_id] = p; return p.account_id; });
   (b.peers || []).forEach(p => { S.profiles[p.account_id] = p; });
   const oldConvs = S.convs || [];
-  S.convs = (b.convs || []).map(c => ({ convKey: c.conv_key, peer_acc: c.peer_acc, last_body: c.last_body || ((oldConvs.find(o => o.convKey === c.conv_key) || {}).last_body) || c.last_body, last_ts: c.last_ts, last_read_ts: c.last_read_ts, unread: readingChat(c.conv_key) ? 0 : (c.unread || 0) }));
+  S.convs = (b.convs || []).map(c => ({ convKey: c.conv_key, peer_acc: c.peer_acc, last_body: c.last_body || ((oldConvs.find(o => o.convKey === c.conv_key) || {}).last_body) || c.last_body, last_ts: c.last_ts, last_read_ts: c.last_read_ts, unread: clampReadUnread(c.conv_key, c.last_ts, c.last_read_ts, c.unread) }));
   convsReady = true; convsHydrated = true;   // 从这里开始，未读数才是真的，可以据此设置/清除系统角标
   S.requests = b.requests || [];
   const prevReq = S.reqKnown; S.reqKnown = new Set(S.requests.map(r => String(r.id)));
