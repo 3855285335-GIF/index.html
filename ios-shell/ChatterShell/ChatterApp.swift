@@ -25,7 +25,7 @@ struct ChatterApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ZStack {
+            ZStack(alignment: .top) {
                 let cfg = launchConfig
                 if let url = cfg.url {
                     ChatterWebView(
@@ -46,14 +46,20 @@ struct ChatterApp: App {
                     .accessibilityIdentifier("debug_missing_fixture")
                 }
 
+                // Native iOS frosted-glass privacy cover when enabled
                 if shouldShowPrivacyCover {
                     Rectangle()
                         .fill(.ultraThinMaterial)
                         .ignoresSafeArea()
                         .overlay(
-                            Text("Chatter 隐私保护中")
-                                .font(.headline)
-                                .foregroundStyle(.primary)
+                            VStack(spacing: 8) {
+                                Image(systemName: "lock.fill")
+                                    .font(.system(size: 28, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                Text("Chatter 隐私保护中")
+                                    .font(.headline)
+                                    .foregroundStyle(.primary)
+                            }
                         )
                         .accessibilityIdentifier("privacy_cover_overlay")
                         .onTapGesture {

@@ -7,8 +7,11 @@ enum ChatterRoute: Equatable {
 }
 
 enum ChatterSitePolicy {
-    static let homeURL = URL(string: "https://3855285335-gif.github.io/index.html/")!
-    static let productionHost = "3855285335-gif.github.io"
+    static let homeURL = URL(string: "https://chatterapphtml.vercel.app/")!
+    static let trustedHosts: Set<String> = [
+        "chatterapphtml.vercel.app",
+        "3855285335-gif.github.io"
+    ]
 
     static func route(_ url: URL?, allowLocalTest: Bool = false) -> ChatterRoute {
         guard let url = url, let scheme = url.scheme?.lowercased() else { return .block }
@@ -24,7 +27,7 @@ enum ChatterSitePolicy {
             }
             return .external
         }
-        if scheme == "https" && host.lowercased() == productionHost && (url.port == nil || url.port == 443) {
+        if scheme == "https" && trustedHosts.contains(host.lowercased()) && (url.port == nil || url.port == 443) {
             return .internal
         }
         return .external

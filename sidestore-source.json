@@ -1,0 +1,41 @@
+{
+  "name": "Chatter",
+  "identifier": "io.github.chatter.source",
+  "subtitle": "Chatter iOS 原生壳官方源",
+  "description": "自动同步最新版 Chatter.ipa，支持 SideStore 一键安装与更新。",
+  "iconURL": "https://chatterapphtml.vercel.app/icon-512.png",
+  "website": "https://chatterapphtml.vercel.app/",
+  "tintColor": "#5B3BD8",
+  "apps": [
+    {
+      "name": "Chatter",
+      "bundleIdentifier": "io.github.chatter.shell",
+      "developerName": "Chatter",
+      "subtitle": "实时聊天、语音视频通话与原生隐私保护",
+      "localizedDescription": "Chatter iOS 原生壳：内置系统级毛玻璃隐私保护、后台通话音频保活、CallKit 来电接口与原生本地通知。",
+      "iconURL": "https://chatterapphtml.vercel.app/icon-512.png",
+      "tintColor": "#5B3BD8",
+      "category": "social",
+      "versions": [
+        {
+          "version": "1.1.0",
+          "buildVersion": "2",
+          "date": "2026-12-12T00:00:00Z",
+          "localizedDescription": "1.1.0：默认直连 Vercel 节点、新增后台通话音频保活与 CallKit 接口、系统级毛玻璃与原生本地通知。",
+          "downloadURL": "https://github.com/3855285335-GIF/index.html/releases/download/ios-latest/Chatter.ipa",
+          "size": 1200000,
+          "minOSVersion": "16.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSCameraUsageDescription": "Chatter 需要使用相机进行拍照或视频通话",
+          "NSMicrophoneUsageDescription": "Chatter 需要使用麦克风发送语音或通话",
+          "NSLocationWhenInUseUsageDescription": "Chatter 仅在你主动分享位置时读取定位"
+        }
+      }
+    }
+  ],
+  "news": []
+}
