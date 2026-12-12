@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.chatter.shell"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
     }
     // Keep identical source trees reproducible across commits and build machines.
     buildTypes.getByName("release").vcsInfo.include = false

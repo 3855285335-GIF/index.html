@@ -16,17 +16,26 @@ import android.widget.*
 
 @Suppress("DEPRECATION")
 class MainActivity : Activity() {
+    companion object {
+        private const val PREFS = "chatter_shell"
+        private const val KEY_AUTO_BLUR = "auto_privacy_blur"
+    }
+
     private lateinit var page: WebView
     private lateinit var content: FrameLayout
     private lateinit var cover: TextView
     private lateinit var chrome: BrowserChrome
+    private lateinit var bridge: NativeBridge
     private lateinit var retry: Button
     private var resumed = false
+    private var autoPrivacyBlur = false
+    private var manualPrivacyVeil = false
     private var generation = 0
     private var fading = false
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        autoPrivacyBlur = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_AUTO_BLUR, false)
         val surface = getColor(R.color.surface)
         val root = FrameLayout(this).apply { setBackgroundColor(surface) }
         content = FrameLayout(this)
@@ -46,13 +55,19 @@ class MainActivity : Activity() {
             textSize = 18f
             isClickable = true
             isFocusable = true
+            visibility = View.GONE
             val opacity = if (Build.VERSION.SDK_INT >= 31) 184 else 251
             setBackgroundColor(Color.argb(opacity, Color.red(surface), Color.green(surface), Color.blue(surface)))
+            setOnClickListener {
+                if (manualPrivacyVeil) {
+                    manualPrivacyVeil = false
+                    syncPrivacyCover()
+                }
+            }
         }
         root.addView(cover)
         setContentView(root)
         insets(root, surface)
-        conceal()
         with(page.settings) {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -65,6 +80,20 @@ class MainActivity : Activity() {
             setGeolocationEnabled(true)
             setSupportMultipleWindows(true)
         }
+        bridge = NativeBridge(
+            activity = this,
+            page = page,
+            onAutoBlurChanged = { enabled ->
+                autoPrivacyBlur = enabled
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_AUTO_BLUR, enabled).apply()
+                syncPrivacyCover()
+            },
+            onManualVeilChanged = { active ->
+                manualPrivacyVeil = active
+                syncPrivacyCover()
+            }
+        )
+        page.addJavascriptInterface(bridge, NativeBridge.HOST_NAME)
         chrome = BrowserChrome(this, page, ::openLink)
         page.webChromeClient = chrome
         page.webViewClient = object : WebViewClient() {
@@ -77,13 +106,20 @@ class MainActivity : Activity() {
 
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                 chrome.pageChanged()
+                bridge.onPageReset()
                 retry.visibility = View.GONE
                 // WebView skips the navigation callback for some main-frame POSTs.
                 if (!Site.trusted(url)) {
                     view.stopLoading()
                     if (Site.route(url) == Site.Route.EXTERNAL) openLink(Uri.parse(url))
                     if (view.canGoBack()) view.goBack() else view.loadUrl(Site.home)
+                    return
                 }
+                bridge.injectShim(view)
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                if (Site.trusted(url)) bridge.injectShim(view)
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -91,10 +127,23 @@ class MainActivity : Activity() {
             }
         }
         if (state == null || page.restoreState(state) == null) page.loadUrl(Site.home)
+        handleLaunchIntent(intent)
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::navigateBack)
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    private fun handleLaunchIntent(intent: Intent?) {
+        val convId = intent?.getStringExtra(NativeBridge.EXTRA_CONV_ID) ?: return
+        val acct = intent.getStringExtra(NativeBridge.EXTRA_ACCOUNT_HASH) ?: ""
+        if (convId.isNotBlank()) bridge.dispatchOpenConv(convId, acct)
     }
 
     private fun openLink(uri: Uri) {
@@ -136,6 +185,11 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun syncPrivacyCover() {
+        val shouldConceal = manualPrivacyVeil || (autoPrivacyBlur && (!resumed || !hasWindowFocus()))
+        if (shouldConceal) conceal() else reveal()
+    }
+
     private fun conceal() {
         if (!::cover.isInitialized) return
         generation++
@@ -152,11 +206,12 @@ class MainActivity : Activity() {
     }
 
     private fun reveal() {
-        if (!::cover.isInitialized || !resumed || !hasWindowFocus() || fading || cover.visibility != View.VISIBLE) return
+        if (!::cover.isInitialized || manualPrivacyVeil || fading || cover.visibility != View.VISIBLE) return
+        if (autoPrivacyBlur && (!resumed || !hasWindowFocus())) return
         fading = true
         val token = ++generation
         cover.animate().alpha(0f).setDuration(150).withEndAction {
-            if (token == generation && resumed && hasWindowFocus()) {
+            if (token == generation && !manualPrivacyVeil && (!autoPrivacyBlur || (resumed && hasWindowFocus()))) {
                 cover.visibility = View.GONE
                 if (Build.VERSION.SDK_INT >= 31) content.setRenderEffect(null)
                 content.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
@@ -165,13 +220,22 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    override fun onPause() { resumed = false; conceal(); super.onPause() }
-    override fun onResume() { super.onResume(); resumed = true; reveal() }
+    override fun onPause() { resumed = false; syncPrivacyCover(); super.onPause() }
+    override fun onResume() { super.onResume(); resumed = true; syncPrivacyCover() }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) reveal() else conceal()
+        syncPrivacyCover()
     }
-    private fun navigateBack() { if (page.canGoBack()) page.goBack() else finish() }
+
+    private fun navigateBack() {
+        page.evaluateJavascript(
+            "(function(){try{return !!(window.__chatterHandleNativeBack&&window.__chatterHandleNativeBack());}catch(e){return false;}})()"
+        ) { result ->
+            if (result == "true") return@evaluateJavascript
+            if (page.canGoBack()) page.goBack() else moveTaskToBack(true)
+        }
+    }
+
     @Deprecated("Compatibility for Android 12 and earlier")
     override fun onBackPressed() = navigateBack()
 
@@ -184,14 +248,20 @@ class MainActivity : Activity() {
         super.onActivityResult(code, result, data)
         if (code == BrowserChrome.PICK) chrome.onPicked(result, data)
     }
+
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
-        if (code == BrowserChrome.ACCESS) chrome.onAccessResult()
+        when (code) {
+            BrowserChrome.ACCESS -> chrome.onAccessResult()
+            NativeBridge.NOTIF_PERMISSION_REQ -> bridge.onPermissionResult()
+        }
     }
+
     override fun onDestroy() {
         generation++
         cover.animate().cancel()
         chrome.dispose()
+        page.removeJavascriptInterface(NativeBridge.HOST_NAME)
         content.removeView(page)
         page.destroy()
         super.onDestroy()
