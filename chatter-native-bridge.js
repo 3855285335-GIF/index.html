@@ -11,7 +11,7 @@
   const pending = new Map();
   let reqSeq = 0;
 
-  const IOS_SUPPORTED_ACTIONS = new Set(['web_ready', 'sync_privacy_blur', 'set_manual_privacy_veil']);
+  const IOS_SUPPORTED_ACTIONS = new Set(['web_ready', 'sync_privacy_blur', 'set_manual_privacy_veil', 'notif_get_state', 'notif_request_permission', 'notif_open_settings', 'notif_notify_local', 'notif_clear_account', 'call_audio_start', 'call_audio_stop', 'call_incoming', 'call_end']);
 
   function hasAndroidBridge() {
     return typeof window.chatterNativeBridge === 'object' &&
@@ -139,7 +139,12 @@
     requestNotificationPermission: () => postToNative('notif_request_permission'),
     openNotificationSettings: () => postToNative('notif_open_settings'),
     notifyLocal: (opts) => postToNative('notif_notify_local', opts),
-    clearAccountNotifications: (accountHash) => postToNative('notif_clear_account', { accountHash: String(accountHash || '') })
+    clearAccountNotifications: (accountHash) => postToNative('notif_clear_account', { accountHash: String(accountHash || '') }),
+    isNativeShell: () => hasAndroidBridge() || hasIosBridge(),
+    startCallAudio: () => postToNative('call_audio_start'),
+    stopCallAudio: () => postToNative('call_audio_stop'),
+    reportIncomingCall: (opts) => postToNative('call_incoming', opts),
+    endNativeCall: () => postToNative('call_end')
   };
 
   const boot = () => {

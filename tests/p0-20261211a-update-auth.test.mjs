@@ -149,12 +149,12 @@ try {
     assert.ok(res.lightBg.includes('linear-gradient'), `Expected gradient in light mode, got: ${res.lightBg}`);
     assert.ok(res.darkBg.includes('linear-gradient'), `Expected gradient in dark mode, got: ${res.darkBg}`);
     assert.equal(res.lightH1, 'rgb(255, 255, 255)');
-    assert.ok(res.buildText.includes('20261212b'), `Expected 20261212b in build label, got: ${res.buildText}`);
+    assert.ok(res.buildText.includes('20261212c'), `Expected 20261212c in build label, got: ${res.buildText}`);
   });
 
   await test('2. verBoot 自动清理超时 10 分钟的异常旧更新锁 ch2updTry', async () => {
     const after = await evalJs(`(() => {
-      try { localStorage.setItem('ch2updTry', JSON.stringify({ v: '20261212b', n: 3, at: Date.now() - 700000, from: '20261209f' })); } catch (e) { return 'UNAVAILABLE'; }
+      try { localStorage.setItem('ch2updTry', JSON.stringify({ v: '20261212c', n: 3, at: Date.now() - 700000, from: '20261209f' })); } catch (e) { return 'UNAVAILABLE'; }
       window.__chUpd.boot();
       return localStorage.getItem('ch2updTry');
     })()`);
@@ -167,7 +167,7 @@ try {
 
   await test('3. #upd-modal 展示版本对照、更新说明、展开历史及关闭交互', async () => {
     const res = await evalJs(`(() => {
-      window.__chUpd.openModal('20261212b');
+      window.__chUpd.openModal('20261212c');
       const modal = document.getElementById('upd-modal');
       const cur = document.getElementById('upd-m-cur').textContent;
       const target = document.getElementById('upd-m-new').textContent;
@@ -180,8 +180,8 @@ try {
       document.getElementById('upd-m-close').click();
       return { cur, target, beforeHidden, afterHidden, histCount, closed: modal.hidden };
     })()`);
-    assert.equal(res.cur, '20261212b');
-    assert.equal(res.target, '20261212b');
+    assert.equal(res.cur, '20261212c');
+    assert.equal(res.target, '20261212c');
     assert.equal(res.beforeHidden, true);
     assert.equal(res.afterHidden, false);
     assert.ok(res.histCount >= 1);

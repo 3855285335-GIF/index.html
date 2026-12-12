@@ -4491,6 +4491,7 @@ async function startCall(video) {
   if (PERM.mic === 'denied' || (video && PERM.cam === 'denied')) { callPermGuide(video); return; }
   if (!S.rt.user && S.noSigDb) { toast('通话服务暂时连不上，请换个网络重试，也可以在「我」里查看环境诊断'); return; }
   const call = mkCall(S.peer, !!video, true); S.call = call;
+  try { window.__chatterNativeApi && window.__chatterNativeApi.startCallAudio && window.__chatterNativeApi.startCallAudio(); } catch (e) {}
   showCallUI(call, '正在呼叫…'); SFX.backStart();
   try {
     const ice = turns().length ? Promise.resolve() : loadIceConfig();
@@ -4578,6 +4579,7 @@ async function acceptCall() {
   if (PERM.mic === 'denied' || (inc.video && PERM.cam === 'denied')) { callPermGuide(inc.video); return; }
   clearIncoming();
   const call = mkCall(inc.from, inc.video, false, inc.id); S.call = call;
+  try { window.__chatterNativeApi && window.__chatterNativeApi.startCallAudio && window.__chatterNativeApi.startCallAudio(); } catch (e) {}
   showCallUI(call, '连接中…');
   try {
     const ice = turns().length ? Promise.resolve() : loadIceConfig();
@@ -4661,6 +4663,7 @@ function endCall(reason, notify, discard) {
   const call = S.call;
   if (!call) { hideCallUI(); return; }
   S.call = null; call.ended = true; wakeOff(); SFX.backStop(); SFX.ringStop(); SFX.hold(false); SFX.hangup();
+  try { window.__chatterNativeApi && window.__chatterNativeApi.stopCallAudio && window.__chatterNativeApi.stopCallAudio(); window.__chatterNativeApi && window.__chatterNativeApi.endNativeCall && window.__chatterNativeApi.endNativeCall(); } catch (e) {}
   clearTimers(call); clearTimeout(call.dcT); clearTimeout(call.candT); clearInterval(call.clock); clearInterval(call.statsT); clearInterval(call.spkT); spkStop(call.spkR); spkStop(call.spkL);
   const dur = call.connected && call.startedAt ? Math.floor((now() - call.startedAt) / 1000) : 0;
   if (notify) sig(call.peer, 'end', { id: call.id });
@@ -9346,18 +9349,20 @@ const isAndroidApp = () => isAndroidApk();
 const notePerm = () => (window.Notification && Notification.permission) || 'default';
 const NATIVE_NOTIF = { checked: false, permission: 'default', systemEnabled: false, offlinePushAvailable: false };
 const isNativeNotifAllowed = () => (NATIVE_NOTIF.permission === 'granted' || NATIVE_NOTIF.permission === 'legacy_granted') && NATIVE_NOTIF.systemEnabled !== false;
+const isNativeNotifShell = () => !!(window.__chatterNativeApi && (window.__chatterNativeApi.isAndroidNative() || window.__chatterNativeApi.isIosNative()));
 const pushOn = () => {
-  if (window.__chatterNativeApi && window.__chatterNativeApi.isAndroidNative()) {
+  if (isNativeNotifShell()) {
     return !!pushSt().on && isNativeNotifAllowed();
   }
   return !!pushSt().on && notePerm() === 'granted' && S.v8 !== false;
 };
 function pushWhy() {   // 这台手机 / 浏览器能不能开通知：能就返回空字符串
   if (!window.isSecureContext) return '通知需要 https 地址';
+  if (isNativeNotifShell()) return '';
   if (isIOS() && !standalone()) return IOS_NEED;
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !window.Notification) {
     if (isIOS()) return '这台 iPhone 的系统太旧：要 iOS 16.4 以上才能收通知';
-    if (isAndroidApp() && window.__chatterNativeApi && window.__chatterNativeApi.isAndroidNative()) return '';
+    if (isAndroidApp() && isNativeNotifShell()) return '';
     if (isAndroidApp()) return '当前安卓安装包内置精简网页内核，暂不支持网页系统推送；如需消息推送，请用 Chrome 或 Edge 打开网址并添加到主屏幕';
     return '这个浏览器不支持通知（微信、QQ 里打开的不行，请用 Chrome、Edge 或手机自带的浏览器）';
   }
@@ -9729,7 +9734,7 @@ function applyNativeNotifState(nst) {
   return true;
 }
 function pushEnableClick() {   // 必须在点击里直接请求权限（iPhone 的要求），中间不能先等别的
-  if (window.__chatterNativeApi && window.__chatterNativeApi.isAndroidNative()) {
+  if (isNativeNotifShell()) {
     if (_notifBusyOwner !== 0) return; // 防止重复点击导致并发权限弹窗与 busy 所有权冲突
     const gen = accountGeneration;
     const intentEpoch = ++_notifIntentEpoch;
@@ -9799,7 +9804,7 @@ async function pushDisable(quiet) {
   _notifBusyOwner = 0;
   PUSH.busy = false;
   const st = pushSt(); LS.set(pushKey(), Object.assign({}, st, { on: 0, nativeLocal: false }));
-  if (window.__chatterNativeApi && window.__chatterNativeApi.isAndroidNative()) {
+  if (isNativeNotifShell()) {
     paintPush();
     let cleared = false;
     try {
@@ -9837,7 +9842,7 @@ async function pushTogglePreview() {
   _pushPvBusy = true;
   _notifSyncEpoch++; // PRIV-R10-01: Active privacy change immediately supersedes any passive pushSync
   const st = pushSt(), pv = st.pv === false;
-  if (window.__chatterNativeApi && window.__chatterNativeApi.isAndroidNative()) {
+  if (isNativeNotifShell()) {
     LS.set(pushKey(), Object.assign({}, st, { pv: pv }));
     if (_notifPvBusyOwner === pvEpoch) { _notifPvBusyOwner = 0; _pushPvBusy = false; }
     paintPush();
@@ -9875,7 +9880,7 @@ async function pushTogglePreview() {
 }
 async function pushSync() {   // 每次打开 App：确认这台手机的登记还在（系统换了推送地址、隔几天刷新一次）
   const generation = accountGeneration; if (!S.me) return;
-  if (window.__chatterNativeApi && window.__chatterNativeApi.isAndroidNative()) {
+  if (isNativeNotifShell()) {
     if (_notifBusyOwner !== 0) return; // 主动权限申请进行中，被动同步不介入
     const syncEpoch = ++_notifSyncEpoch;
     const intentAtStart = _notifIntentEpoch;
@@ -9965,7 +9970,7 @@ function paintPush() {
   setBtnVal('btn-notify', '消息通知', on ? '开' : '关');
   const box = $('notify-box'); if (!box || box.style.display !== 'block') return;
   const st = pushSt();
-  if (window.__chatterNativeApi && window.__chatterNativeApi.isAndroidNative()) {
+  if (isNativeNotifShell()) {
     const allowed = isNativeNotifAllowed();
     let nt = '';
     if (PUSH.busy) nt = '正在申请安卓系统通知权限…';
@@ -10011,7 +10016,7 @@ function pushDiag() {
 /* ---- App 开着：顶部横幅；App 在后台但还没被系统关掉：系统通知（没开推送时才弹，免得一条弹两次） ---- */
 async function localNote(title, body, tag, url, call, force) {
   const _me = ME();
-  if (window.__chatterNativeApi && window.__chatterNativeApi.isAndroidNative() && _me) {
+  if (isNativeNotifShell() && _me) {
     if (!force && !call && !pushSt().on) return false;
     try {
       const res = await window.__chatterNativeApi.notifyLocal({
@@ -12726,14 +12731,14 @@ $('btn-copylog').onclick = () => copyText($('diag').textContent + '\n\n' + LOG.j
     trigger.setAttribute('aria-expanded', String(open));
     if (!open) return;
     paintPush();
-    if (S.v8 !== true && !(window.__chatterNativeApi && window.__chatterNativeApi.isAndroidNative())) checkSchema(true).then(paintPush);
+    if (S.v8 !== true && !(isNativeNotifShell())) checkSchema(true).then(paintPush);
     requestAnimationFrame(() => { if (b.style.display === 'block') trigger.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'auto' }); });
   };
   $('nt-on').onclick = pushEnableClick;
   $('nt-off').onclick = () => pushDisable();
   $('nt-pv').onclick = pushTogglePreview;
   $('nt-test').onclick = async () => {
-    if (window.__chatterNativeApi && window.__chatterNativeApi.isAndroidNative()) {
+    if (isNativeNotifShell()) {
       const _me = ME();
       if (!_me) { toast('请先登录'); return; }
       Promise.resolve(window.__chatterNativeApi.notifyLocal({
@@ -12889,7 +12894,7 @@ function verReasonLabel(reason) {
 let verBarDismissedV = '', verResumeT = 0, verStagedV = '', verLastErr = '';
 const UPD_NOTES = [
   {
-    v: '20261212b',
+    v: '20261212c',
     date: '2026-12-11',
     focus: '彻底修复旧版本更新卡顿与登录页清晰度，升级前自动保护草稿与待发消息',
     added: ['首页持久更新条与精致更新详情弹窗（支持展开版本历史）', '异常旧更新锁超时 10 分钟自动恢复机制'],
