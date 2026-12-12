@@ -12889,7 +12889,7 @@ function verReasonLabel(reason) {
 let verBarDismissedV = '', verResumeT = 0, verStagedV = '', verLastErr = '';
 const UPD_NOTES = [
   {
-    v: '20261212a',
+    v: '20261212b',
     date: '2026-12-11',
     focus: '彻底修复旧版本更新卡顿与登录页清晰度，升级前自动保护草稿与待发消息',
     added: ['首页持久更新条与精致更新详情弹窗（支持展开版本历史）', '异常旧更新锁超时 10 分钟自动恢复机制'],
