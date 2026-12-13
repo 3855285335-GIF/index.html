@@ -648,7 +648,9 @@ function refreshRecallCopies(conv) {
   sched('list'); saveCache();
 }
 window.addEventListener('storage', e => {
-  if (!S.uid || !e.key || !e.newValue) return;
+  if (!S.uid || !e.key) return;
+  if (e.key === 'ch2dr:' + S.uid) { draftUid = null; draftsLoad(); if (!draftT) draftDirtyConvs.clear(); sched('list'); return; }
+  if (!e.newValue) return;
   const prefix = 'ch2mrecall:' + S.uid + ':';
   if (e.key === 'ch2pvh:' + S.uid) { pvhUid = null; sched('list'); }
   if (e.key.startsWith(prefix)) {
@@ -1205,7 +1207,7 @@ async function fetchPeerRead(conv) {
   } catch (e) { logErr('peerRead', e); }
 }
 function readingChat(key) {
-  return !!key && S.conv === key && !document.hidden;
+  return !!key && S.conv === key && !document.hidden && (typeof document.hasFocus !== 'function' || document.hasFocus()) && S.stick !== false;
 }
 function markReadSoon(key, explicitlyCleared) {
   const generation = accountGeneration;
@@ -2174,7 +2176,7 @@ function onIncoming(m, noInc, opts) {
   if (first && m.type !== 'call') NSTATE.markNotified(m.id, m.conv, msgTs);
   if (open) {
     upsertMsg(m);
-    if (first) markReadSoon(m.conv);
+    if (first && readingChat(m.conv)) markReadSoon(m.conv);
     m = S.msgs.find(x => x.id === m.id) || m;
   }
   touchConv(m.conv, previewOf(m), m.created_at, !noInc && first && !alreadyNotified && !readingChat(m.conv) && m.type !== 'call');
@@ -2723,6 +2725,7 @@ function pickMention(acc, name) {
   const np = start + name.length + 2;
   try { inp.setSelectionRange(np, np); } catch (e) {}
   pendingMentions.push({ acc: acc, name: name });
+  draftSave(S.conv, inp.value, true);
   closeMention(); try { inp.focus(); } catch (e) {}
 }
 function chatGrow() {
@@ -2735,7 +2738,7 @@ function sendText() {
   const input = $('chat-input'), v = input.value.trim();
   if (!v || !S.conv) return;
   if (!canSendHere()) return;
-  input.value = ''; draftSave(S.conv, ''); lastTy = 0; hideSuggest();   // 发出消息后，对方的“正在输入”会被清掉；下次打字要立刻重新通知
+  input.value = ''; draftSave(S.conv, '', true); lastTy = 0; hideSuggest();   // 发出消息后，对方的“正在输入”会被清掉；下次打字要立刻重新通知
   syncSendReady();
   requestAnimationFrame(chatGrow);
   let body = v.replace(/\u2063/g, '');
@@ -3535,8 +3538,27 @@ async function doRecall() {
   const m = S.msgs.find(x => x.id === id);
   if (!m || m._st || m.from_acc !== ME() || m.type === 'recalled' || now() + skewMs - ts(m) > RECALL_MS) { toast('超过 2 分钟，无法撤回'); return; }
   const generation = accountGeneration;
+  const isMedia = m.type === 'image' || m.type === 'voice' || m.type === 'audio' || m.type === 'video' || m.type === 'file';
+  const mediaPaths = [];
+  if (isMedia) {
+    try {
+      const ownPre = ME() + '/';
+      const isOwnChatFile = k => !!k && k.startsWith(ownPre) && !/^(?:moment_|moment_v_|mcover_|avatar_|bg_|cover_|fbg_|g_)/.test(k.slice(ownPre.length));
+      const rawUrl = m.type === 'file' ? ((parseFile(m.body) || {}).u || '') : m.body;
+      const key = storageKeyFromUrl(rawUrl);
+      if (isOwnChatFile(key)) {
+        mediaPaths.push(key);
+        if (m.type === 'image') mediaPaths.push(key + '.t');
+        if (m.type === 'video') mediaPaths.push(key + '.jpg');
+      }
+      if (m.cover) {
+        const ck2 = storageKeyFromUrl(m.cover);
+        if (isOwnChatFile(ck2) && !mediaPaths.includes(ck2)) mediaPaths.push(ck2);
+      }
+    } catch (e) {}
+  }
   try {
-    const { data, error } = await sb.from('messages').update({ type: 'recalled', body: '' })
+    const { data, error } = await sb.from('messages').update({ type: 'recalled', body: '', cover: null, edited_at: new Date().toISOString() })
       .eq('id', id).eq('from_acc', ME()).neq('type', 'recalled').select('*').maybeSingle();
     if (generation !== accountGeneration) return;
     if (error || !data) { toast(/recall window passed/i.test(error && error.message) ? '超过 2 分钟，无法撤回' : '撤回失败，请检查网络或消息状态后重试'); return; }
@@ -3546,6 +3568,19 @@ async function doRecall() {
     if (S.token && !isGroupKey(m.conv)) bcast('u:' + m.to_acc, 'r', { id, from: ME(), conv: m.conv });
     SFX.cancel();
     saveMsgsSoon();
+    if (isMedia) {
+      if (mediaPaths.length) {
+        sb.storage.from('chat-media').remove(mediaPaths).then(function (res) {
+          if (generation !== accountGeneration) return;
+          if (res && res.error) toast('消息已撤回；注意：云端原文件删除失败，旧公开链接可能仍可访问');
+          else toast('已撤回并清理云端原文件；若对方已缓存旧公开链接，可能仍有短时残留');
+        }, function () {
+          if (generation === accountGeneration) toast('消息已撤回；注意：云端原文件删除失败，旧公开链接可能仍可访问');
+        });
+      } else {
+        toast('消息已撤回；注意：旧版公开文件链接可能仍可访问');
+      }
+    }
   } catch (e) { if (generation === accountGeneration) toast('撤回失败，请检查网络'); }
 }
 
@@ -4334,9 +4369,10 @@ async function getMedia(call) {
   if (call.video) {
     try { return await gum({ audio, video: vcons(call) }, 30000); }
     catch (e) {
-      if (fail(e)) throw e;
-      try { return await gum({ audio, video: { facingMode: 'user' } }, 30000); } catch (e2) { if (fail(e2)) throw e2; }
+      if (S.call !== call || call.ended || fail(e)) throw e;
+      try { return await gum({ audio, video: { facingMode: 'user' } }, 30000); } catch (e2) { if (S.call !== call || call.ended || fail(e2)) throw e2; }
     }
+    if (S.call !== call || call.ended) throw new Error('已取消');
     try {
       const s = await gum({ audio }, 30000);
       if (S.call !== call) { stopStream(s); return s; }
@@ -4583,11 +4619,13 @@ async function startCall(video) {
   try {
     const ice = turns().length ? Promise.resolve() : loadIceConfig();
     call.local = await getMedia(call); refreshPerm();
+    if (S.call !== call || call.ended) { stopStream(call.local); call.local = null; return; }
     await ice;
-    if (S.call !== call) { stopStream(call.local); return; }
+    if (S.call !== call || call.ended) { stopStream(call.local); call.local = null; return; }
     const pc = makePC(call);
     const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
-    if (S.call !== call || call.ended) return;
+    if (S.call !== call || call.ended) { stopStream(call.local); call.local = null; return; }
+    call.inviteSent = true;
     const ok = await sig(call.peer, 'invite', { id: call.id, video: call.video, sdp: { type: offer.type, sdp: offer.sdp } });
     if (S.call !== call) return;
     if (!ok) throw new Error('信令发送失败，请检查网络');
@@ -4671,8 +4709,9 @@ async function acceptCall() {
   try {
     const ice = turns().length ? Promise.resolve() : loadIceConfig();
     call.local = await getMedia(call); refreshPerm();
+    if (S.call !== call || call.ended) { stopStream(call.local); call.local = null; return; }
     await ice;
-    if (S.call !== call) { stopStream(call.local); return; }
+    if (S.call !== call || call.ended) { stopStream(call.local); call.local = null; return; }
     const pc = makePC(call);
     await pc.setRemoteDescription(inc.sdp);
     await flushPendingIce(call);
@@ -4753,12 +4792,13 @@ function endCall(reason, notify, discard) {
   try { window.__chatterNativeApi && window.__chatterNativeApi.stopCallAudio && window.__chatterNativeApi.stopCallAudio(); window.__chatterNativeApi && window.__chatterNativeApi.endNativeCall && window.__chatterNativeApi.endNativeCall(); } catch (e) {}
   clearTimers(call); clearTimeout(call.dcT); clearTimeout(call.candT); clearInterval(call.clock); clearInterval(call.statsT); clearInterval(call.spkT); spkStop(call.spkR); spkStop(call.spkL); if (SPK.ctx && SPK.ctx.state === 'running') { try { SPK.ctx.suspend(); } catch (e) {} }
   const dur = call.connected && call.startedAt ? Math.floor((now() - call.startedAt) / 1000) : 0;
-  if (notify) sig(call.peer, 'end', { id: call.id });
+  const sentOrIn = !call.caller || !!call.inviteSent;
+  if (notify && sentOrIn) sig(call.peer, 'end', { id: call.id });
   try { if (call.pc) { call.pc.onicecandidate = null; call.pc.ontrack = null; call.pc.onconnectionstatechange = null; call.pc.oniceconnectionstatechange = null; call.pc.close(); } } catch (e) {}
   stopStream(call.local); stopStream(call.remote);
   delete S.pendingIce[call.id];
-  if (call.caller && !discard) sendCallLog(call, dur);
-  if (call.caller && !call.connected && !discard) firePush('miss', call.peer, call.id);   // 推送过来电的：把通知改成“未接来电”（没推送过的数据库会跳过）
+  if (call.caller && call.inviteSent && !discard) sendCallLog(call, dur);
+  if (call.caller && call.inviteSent && !call.connected && !discard) firePush('miss', call.peer, call.id);   // 推送过来电的：把通知改成“未接来电”（没推送过的数据库会跳过）
   if (reason) { setCallStatus(reason); clearTimeout(S.callHideT); S.callHideT = setTimeout(() => { if (!S.call) hideCallUI(); }, 2200); }
   else hideCallUI();
 }
@@ -4933,6 +4973,7 @@ async function gcTick() {
     gcSyncPeers();
   } catch (e) { logErr('gcTick', e); }
 }
+let gcJoinGen = 0;
 async function gcStart() {
   musicPause();
   if (!isGroupKey(S.conv)) return;
@@ -4942,20 +4983,22 @@ async function gcStart() {
   if (!gcSupported()) return;
   if (PERM.mic === 'denied') { callPermGuide(false); return; }
   GC.joining = true;
+  const myJoinGen = ++gcJoinGen;
   try {
     const gid = gidOf(S.conv), generation = chatGeneration;
     const ice = turns().length ? Promise.resolve() : loadIceConfig();
     let stream = null, cid = '';
     try { stream = await gum({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }, 30000); }
-    catch (e) { toast('拿不到麦克风：' + micError(e)); return; }
+    catch (e) { if (myJoinGen === gcJoinGen) toast('拿不到麦克风：' + micError(e)); return; }
+    if (myJoinGen !== gcJoinGen || generation !== chatGeneration || GC.on || S.call || S.incoming) { stopStream(stream); return; }
     await ice;
-    if (generation !== chatGeneration || GC.on || S.call || S.incoming) { stopStream(stream); return; }
+    if (myJoinGen !== gcJoinGen || generation !== chatGeneration || GC.on || S.call || S.incoming) { stopStream(stream); return; }
     try {
       const r = await sb.rpc('group_call_join', { p_gid: gid });
       if (r.error) throw r.error;
       cid = r.data;
-    } catch (e) { stopStream(stream); toast('进不去群语音：' + gcErr(e)); return; }
-    if (generation !== chatGeneration || GC.on || S.call || S.incoming) {
+    } catch (e) { stopStream(stream); if (myJoinGen === gcJoinGen) toast('进不去群语音：' + gcErr(e)); return; }
+    if (myJoinGen !== gcJoinGen || generation !== chatGeneration || GC.on || S.call || S.incoming) {
       stopStream(stream);
       if (cid) sb.rpc('group_call_leave', { p_cid: cid }).then(() => {}, () => {});
       return;
@@ -4972,6 +5015,7 @@ async function gcStart() {
   } finally { GC.joining = false; }
 }
 function gcEnd(reason) {
+  gcJoinGen++;
   if (!GC.on) { gcHide(); return; }
   const cid = GC.cid;
   clearInterval(GC.speakT); GC.speakT = 0;
@@ -5270,7 +5314,7 @@ function teardown(opts) {
   try { if (typeof cancelledOutIds !== 'undefined') cancelledOutIds.clear(); } catch (e) {}
   try { if (typeof storagePathOwners !== 'undefined') { storagePathOwners.forEach((v, k) => { if (v !== 'pending') storagePathOwners.delete(k); }); } } catch (e) {}
   IDB.bad = false;
-  try { exitMulti(); closeGrpInfo(); closeSearch(); closePick(); const cm = $('chat-messages'), g1 = $('gi-members'), g2 = $('gi-files'), g3 = $('gi-requests'), cs = $('cs-list'); if (cm) cm.innerHTML = ''; if (g1) g1.innerHTML = ''; if (g2) g2.innerHTML = ''; if (g3) g3.innerHTML = ''; if (cs) cs.innerHTML = ''; } catch (e) {}
+  try { draftDirtyConvs.clear(); exitMulti(); closeGrpInfo(); closeSearch(); closePick(); const cm = $('chat-messages'), cl = $('conv-list'), ctl = $('friend-list'), rl = $('request-list'), ci = $('chat-input'), g1 = $('gi-members'), g2 = $('gi-files'), g3 = $('gi-requests'), cs = $('cs-list'); if (cm) cm.innerHTML = ''; if (cl) cl.innerHTML = ''; if (ctl) ctl.innerHTML = ''; if (rl) rl.innerHTML = ''; if (ci) { ci.value = ''; ci.style.height = 'auto'; } if (g1) g1.innerHTML = ''; if (g2) g2.innerHTML = ''; if (g3) g3.innerHTML = ''; if (cs) cs.innerHTML = ''; } catch (e) {}
   S.bootInited = false; convsReady = false; convsHydrated = false; try { paintMeBgPreview(''); } catch (e) {} selfConvMade = false; ensureSelfConv._busy = null; S._authExpired = false; S._listErr = false; S._chatLoading = false; S._outSaveErr = false; bgFetched = false; _whereLiveQ = []; _whereBag = []; _whereTdt = null; linkWait = ''; clr = {}; clrUid = null; pvh = null; pvhUid = null; stAt = 0; rmkAt = 0; rmkLoading = null; kickAt = 0; myCoverAt = 0; editWatchAt = 0; clearTimeout(saveT); saveT = 0; clearTimeout(S.callHideT); S.callHideT = 0; pvAsked.clear(); pendingMentions = []; S.pendingIce = {}; Object.keys(prLast).forEach(k => delete prLast[k]); Object.keys(prAt).forEach(k => delete prAt[k]); window.__chatterManualVeil = false; try { const _pv = $('priv-veil'); if (_pv) { _pv.classList.remove('on'); _pv.setAttribute('aria-hidden', 'true'); } window.__chatterPaintPriv && window.__chatterPaintPriv(); } catch (e) {}
   S.me = null; S.uid = null; S.token = null;
   if (typeof resetNativeNotifState === 'function') resetNativeNotifState();
@@ -5309,7 +5353,7 @@ async function start(user) {
       b = await bootstrap();
     }
     if (generation !== accountGeneration) return;
-    if (!b) {
+    if (!b || !b.me) {
       await ensureProfile(user);
       if (generation !== accountGeneration) return;
       b = await bootstrap();
@@ -5352,7 +5396,7 @@ async function start(user) {
   later(maybeShowOnboarding, 1800);
 }
 async function onAuth(ev, session) {
-  if (!session) { if (ev === 'INITIAL_SESSION' || ev === 'SIGNED_OUT') { const prevUid = S.uid; forgetBrowserData(prevUid); teardown(); clearAccountStorage(prevUid); showAuth(); $('login-pass').value = ''; } return; }
+  if (!session) { if (ev === 'INITIAL_SESSION' || ev === 'SIGNED_OUT') { const prevUid = S.uid; forgetBrowserData(prevUid); teardown(); clearAccountStorage(prevUid); if (ev === 'SIGNED_OUT' && prevUid) LS.del('ch2dr:' + prevUid); showAuth(); $('login-pass').value = ''; } return; }
   if (S.uid && S.uid !== session.user.id) { const prevUid = S.uid; forgetBrowserData(prevUid); teardown(); clearAccountStorage(prevUid); }
   S.token = session.access_token;
   if (ev === 'TOKEN_REFRESHED' && S.started) { try { sb.realtime.setAuth(session.access_token); } catch (e) {} return; }
@@ -5379,8 +5423,22 @@ function initClient() {
 
 /* ================= 草稿 ================= */
 let drafts = {}, draftUid = null, draftT = 0, draftST = 0, draftSTMap = {};
+const draftDirtyConvs = new Set();
 function draftsLoad() { if (draftUid !== S.uid) { drafts = LS.get('ch2dr:' + (S.uid || ''), {}) || {}; draftUid = S.uid; } }
 function draftOf(conv) { draftsLoad(); return drafts[conv] || ''; }
+function draftMergeWrite(uid, convList, silent) {
+  if (!uid || !convList || !convList.length) return true;
+  const fresh = LS.get('ch2dr:' + uid, {}) || {};
+  convList.forEach(function (c) {
+    const v = drafts[c];
+    if (v && String(v).trim()) fresh[c] = String(v).slice(0, 5000);
+    else delete fresh[c];
+  });
+  drafts = fresh; draftUid = uid;
+  const wrote = LS.set('ch2dr:' + uid, fresh, !!silent);
+  if (wrote) convList.forEach(function (c) { draftDirtyConvs.delete(c); });
+  return wrote;
+}
 function draftUploadNow(conv, val, generation, owner) {
   try {
     if (generation !== accountGeneration || !sb || !S.uid || !owner) return;
@@ -5392,16 +5450,20 @@ function flushDrafts() {
   let ok = true;
   try {
     const inp = $('chat-input');
-    if (S.conv && uid && inp && typeof inp.value === 'string') {
+    const dirty = [];
+    if (S.conv && uid && draftDirtyConvs.has(S.conv) && inp && typeof inp.value === 'string') {
       const curV = inp.value.replace(/\u2063/g, '');
       draftsLoad();
       if (curV.trim()) drafts[S.conv] = curV.slice(0, 5000);
       else delete drafts[S.conv];
-      if (!LS.set('ch2dr:' + uid, drafts, true)) ok = false;
+      dirty.push(S.conv);
     }
     if (draftT) {
       clearTimeout(draftT); draftT = 0;
-      if (uid && draftUid === uid && !LS.set('ch2dr:' + uid, drafts, true)) ok = false;
+      draftDirtyConvs.forEach(function (c) { if (!dirty.includes(c)) dirty.push(c); });
+    }
+    if (uid && dirty.length) {
+      if (!draftMergeWrite(uid, dirty, true)) ok = false;
     }
   } catch (e) { ok = false; }
   Object.keys(draftSTMap).forEach(function (conv) {
@@ -5412,13 +5474,16 @@ function flushDrafts() {
   });
   return ok;
 }
-function draftSave(conv, text) {
-  if (!conv || !S.uid) return; draftsLoad();
+function draftSave(conv, text, explicit) {
+  if (!conv || !S.uid) return;
+  if (explicit) draftDirtyConvs.add(conv);
+  else if (!draftDirtyConvs.has(conv)) return;
+  draftsLoad();
   const uid = S.uid, generation = accountGeneration, owner = ME();
   const v = (text || '').replace(/\u2063/g, '');
   if (v.trim()) drafts[conv] = v.slice(0, 5000); else delete drafts[conv];
   clearTimeout(draftT);
-  draftT = setTimeout(() => { draftT = 0; if (generation === accountGeneration && S.uid === uid) LS.set('ch2dr:' + uid, drafts); }, 250);
+  draftT = setTimeout(() => { draftT = 0; if (generation === accountGeneration && S.uid === uid) draftMergeWrite(uid, Array.from(draftDirtyConvs), false); }, 250);
   // 按会话独立防抖上传：切会话不会取消上一条草稿的云端保存
   if (draftSTMap[conv]) clearTimeout(draftSTMap[conv]);
   draftSTMap[conv] = setTimeout(function () {
@@ -6827,6 +6892,7 @@ async function grpPoll() {
 }
 function grpRow(r, opts) {   // 一条群消息：轮询查到的、实时通道推来的都走这里（内存 GRP.done + 持久化 NSTATE 双层去重）；返回 true = 是别人发的新消息
   const m = confirmedMessage(r), t = Date.parse(m.created_at) || 0;
+  if (m.type === 'recalled') { onDbMsg(r, 'upd'); return false; }
   if (GRP.done.has(m.id)) return false;
   GRP.done.add(m.id); if (GRP.done.size > 1600) GRP.done = new Set(Array.from(GRP.done).slice(-800));
   const persisted = NSTATE.getGrpCursor(m.conv);
@@ -7797,15 +7863,6 @@ function setBtnVal(id, title, val) {
   }
   b.textContent = val ? (title + '：' + val) : title;
 }
-function cycleTheme() {
-  const cur = LS.get('ch2theme', 'auto');
-  const sysDark = !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
-  let next;
-  if (cur === 'auto') next = sysDark ? 'light' : 'dark';
-  else if (cur === 'dark') next = sysDark ? 'auto' : 'light';
-  else next = sysDark ? 'dark' : 'auto';
-  LS.set('ch2theme', next); applyTheme();
-}
 applyTheme();
 window.addEventListener('storage', e => { if (e.key === 'ch2theme' || e.key === null) applyTheme(); });
 if (window.matchMedia) {
@@ -8321,7 +8378,7 @@ function stkSuggest(v) {
 function hideSuggest() { const el = $('stk-suggest'); if (el.classList.contains('active')) { el.classList.remove('active'); el.innerHTML = ''; } }
 function sendSuggest(b) {
   if (!canSendHere()) return;
-  const input = $('chat-input'); input.value = ''; draftSave(S.conv, ''); syncSendReady(); hideSuggest(); sendSticker(b);
+  const input = $('chat-input'); input.value = ''; draftSave(S.conv, '', true); syncSendReady(); hideSuggest(); sendSticker(b);
   requestAnimationFrame(chatGrow);
 }
 
@@ -8773,7 +8830,7 @@ async function logout(opts) {
   const cleanup = forgetBrowserData(curUid, { purged });
   const messageCleanup = teardown({ purgePending: purged });
   showAuth();
-  clearAccountStorage(curUid, { purged });
+  clearAccountStorage(curUid, { purged }); if (curUid) LS.del('ch2dr:' + curUid);
   try { window.__chatterPaintPriv && window.__chatterPaintPriv(); window.__chatterPaintNight && window.__chatterPaintNight(); window.__bubApply && window.__bubApply('violet', 'reset'); } catch (e) {}
   // GoTrue may leave a local token after a network failure during sign-out.
   const afterTeardown = accountGeneration;
@@ -11505,6 +11562,10 @@ function bindUI() {
     _chatScrollRaf = (typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn) => setTimeout(fn, 16))(() => {
       _chatScrollRaf = 0;
       S.stick = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+      if (S.stick && S.conv && readingChat(S.conv)) {
+        const _c = convOf(S.conv);
+        if ((S._newBelow || 0) > 0 || (_c && _c.unread > 0)) { setAtMe(S.conv, false); markReadSoon(S.conv); }
+      }
       updateJumpBottomUI();
     });
     if (box.scrollTop < 60) {
@@ -11790,7 +11851,8 @@ function bindUI() {
   if ($('chat-fail-retry')) $('chat-fail-retry').onclick = () => { if (navigator.onLine === false) { toast('当前离线，恢复网络后再试'); return; } let retryable = 0; S.out.forEach(m => { if (m && m.conv === S.conv && m._st === 'failed' && !m._fatal && !isCtrlMsg(m)) retryable++; }); if (!retryable) { toast('这些消息无法自动重发，请点气泡旁的感叹号查看或删除重发'); return; } retryFailed(true); updateChatFailBar(); toast('正在重发失败消息…'); };
   if ($('chat-jump-bottom')) $('chat-jump-bottom').onclick = () => {
     const b = $('chat-messages'); if (b) b.scrollTo({ top: b.scrollHeight, behavior: 'smooth' });
-    S._newBelow = 0; $('chat-jump-bottom').classList.remove('show');
+    S.stick = true; S._newBelow = 0; $('chat-jump-bottom').classList.remove('show');
+    if (S.conv && readingChat(S.conv)) { setAtMe(S.conv, false); markReadSoon(S.conv); }
     if (!S._unreadSnap && (S.renderLimit || 200) > 320) {
       setTimeout(() => { if (S.conv && S.stick && !S._unreadSnap && (S.renderLimit || 200) > 320) { S.renderLimit = 200; chatRender(true); } }, 380);
     }
@@ -11821,7 +11883,7 @@ function bindUI() {
   input.addEventListener('blur', function () { [0, 150, 400, 800].forEach(function (ms) { setTimeout(function () { try { if (window.__vvApply) window.__vvApply(); } catch (e) {} }, ms); }); });
   input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); sendText(); } });
   input.addEventListener('focus', () => $('emoji-panel').classList.remove('active'));
-  input.addEventListener('input', () => { syncSendReady(); if (input.value) sendTyping(); draftSave(S.conv, input.value); stkSuggest(input.value); mentionInput(); });
+  input.addEventListener('input', () => { syncSendReady(); if (input.value) sendTyping(); draftSave(S.conv, input.value, true); stkSuggest(input.value); mentionInput(); });
   $('mention-pop').onclick = function (e) { const b = e.target.closest('.mp-item'); if (!b) return; pickMention(b.dataset.acc, b.dataset.name); };
   input.addEventListener('blur', function () { setTimeout(closeMention, 150); });
   let audioMode = false;
@@ -11835,7 +11897,7 @@ function bindUI() {
   ep.addEventListener('click', e => {
     if (now() - stkLpAt < 700) return;
     const tab = e.target.closest('.ep-tabs button'); if (tab) { epTab(tab.dataset.ep); return; }
-    const em = e.target.closest('#ep-emoji span[data-e]'); if (em) { input.value += em.dataset.e; syncSendReady(); chatGrow(); draftSave(S.conv, input.value); return; }
+    const em = e.target.closest('#ep-emoji span[data-e]'); if (em) { input.value += em.dataset.e; syncSendReady(); chatGrow(); draftSave(S.conv, input.value, true); return; }
     if (e.target.closest('#stk-mg')) { stkManage = true; stkSel.clear(); renderEp(); return; }
     if (e.target.closest('#stk-done')) { stkManage = false; stkSel.clear(); renderEp(); return; }
     if (e.target.closest('#stk-all')) { if (stkSel.size >= (S.stk || []).length) stkSel.clear(); else (S.stk || []).forEach(s => stkSel.add(s.id)); renderEp(); return; }
@@ -12944,7 +13006,7 @@ $('btn-copylog').onclick = () => copyText($('diag').textContent + '\n\n' + LOG.j
   };
   document.addEventListener('visibilitychange', () => { if (document.hidden) { flushDrafts(); if (S.conv && readT[S.conv]) { clearTimeout(readT[S.conv].timer); delete readT[S.conv]; } recAbort(); flushPush(); if (!S.call && S.me) { restRpc('heartbeat', { p_online: false }); announcePresence(false, true); } } else { try { verCheck('fg'); } catch (e) {} try { if (now() - kickAt > 20000) checkKick(); } catch (e) {} heartbeat(true).then(() => announcePresence(true)); if (S.me && sb && !S.noSigDb) pollSignals().catch(() => {}); lastSigPoll = 0; lastMsgPoll = 0; fbKick(); stopFlash(); wake(); if (S.call) wakeOn(); if (S.conv) { setAtMe(S.conv, false); clearChatNotes(S.conv); markReadSoon(S.conv); sendReadAck(S.conv, true); } } });
   window.addEventListener('pagehide', () => { flushDrafts(); flushPush(); if (GC.on && GC.cid) restRpc('group_call_leave', { p_cid: GC.cid }); if (S.me && !S.call) { restRpc('heartbeat', { p_online: false }); announcePresence(false, true); } });
-  window.addEventListener('online', wake); window.addEventListener('focus', wake);
+  window.addEventListener('online', wake); window.addEventListener('focus', () => { wake(); if (S.conv && readingChat(S.conv)) { setAtMe(S.conv, false); markReadSoon(S.conv); } });
 }
 
 /* ================= 自动更新 =================
@@ -13045,6 +13107,24 @@ function verReasonLabel(reason) {
 }
 let verBarDismissedV = '', verResumeT = 0, verStagedV = '', verLastErr = '';
 const UPD_NOTES = [
+  {
+    v: '20261213i',
+    date: '2026-12-13',
+    focus: '修复多标签草稿互相覆盖、撤回清理云端原文件、群聊未读与通话取消释放摄像头',
+    added: [],
+    improved: [
+      '撤回图片、语音、视频或文件时，会同步请求删除云端原文件（含缩略图/封面）并明确提示旧公开链接缓存说明',
+      '视频或群语音通话在权限弹窗期间点挂断时，立即释放迟到获得的摄像头/麦克风，不再发迟到来电或误记未接',
+      '清理无用的旧主题轮换死代码'
+    ],
+    fixed: [
+      '修复多标签页打开同一聊天时，未打字的标签页关闭或切换会话会清空另一页草稿的问题',
+      '修复窗口未聚焦或向上翻看旧消息时，新收到的单聊/群聊消息被直接标成已读的问题',
+      '修复群聊实时通道波动期间，轮询补拉漏掉成员撤回状态的问题',
+      '修复多标签页从一端退出登录后，另一端隐藏界面残留旧列表/输入框内容与本地草稿的问题',
+      '修复新账号注册首登若档案暂未就绪时跳过自动补建档案的边界问题'
+    ]
+  },
   {
     v: '20261213h',
     date: '2026-12-13',
