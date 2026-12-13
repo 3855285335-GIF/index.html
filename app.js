@@ -1343,7 +1343,7 @@ function applyBoot(b) {
   try { grpLoad(); grpInvitesLoad(); } catch (e) {}
 }
 async function bootstrap() {
-  const { data, error } = await withTimeout(sb.rpc('bootstrap'), 16000, '启动数据加载超时');
+  const { data, error } = await withTimeout(() => sb.rpc('bootstrap'), 16000, '启动数据加载超时');
   if (error) {
     if (error.code === 'PGRST202' || /bootstrap/i.test(error.message || '')) { logErr('schema', 'missing bootstrap/setup.sql'); throw new Error('服务版本正在同步中，请稍后重试或联系管理员'); }
     throw error;
@@ -2324,7 +2324,7 @@ async function withTimeout(fn, ms, errMsg) {
   let tm = 0;
   try {
     return await Promise.race([
-      Promise.resolve().then(fn),
+      (typeof fn === 'function' ? Promise.resolve().then(fn) : Promise.resolve(fn)),
       new Promise((_, rej) => { tm = setTimeout(() => rej(new Error(errMsg || '请求超时，请检查网络后重试')), ms); })
     ]);
   } finally {
@@ -12918,6 +12918,14 @@ function verReasonLabel(reason) {
 }
 let verBarDismissedV = '', verResumeT = 0, verStagedV = '', verLastErr = '';
 const UPD_NOTES = [
+  {
+    v: '20261213d',
+    date: '2026-12-13',
+    focus: '紧急修复会话同步提示“部分内容更新失败”的问题',
+    added: [],
+    improved: ['加固超时封装，兼容函数与异步请求对象，避免再次引发同步异常'],
+    fixed: ['修复 20261213b/c 中 bootstrap() 调用超时封装传参错误导致手机端和电脑端均无法拉取最新会话的问题']
+  },
   {
     v: '20261213c',
     date: '2026-12-13',
