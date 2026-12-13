@@ -9624,7 +9624,7 @@ function pushAfterSend(m) {   // 消息已入库；同一会话短时间连续�
 function firePushRetry(kind, to, ref, m) {   // 服务器说“对方在线”就先不推；对方其实刚离开的话，30 秒、80 秒后再问一次（已读了就不推）
   // 群消息：服务器按成员记录推没推过。推出去一部分时，可能还有当时在线的成员，也要过一会儿再问（服务器回“都推过了”就停）
   const generation = accountGeneration, grp = kind === 'gmsg';
-  const more = j => !!j && (j.retryable || j.skip === 'online' || (grp && !j.skip && !j.error));
+  const more = j => !!j && (j.retryable || j.skip === 'online' || (grp && (j.skip === 'nosub' || (!j.skip && !j.error))));
   firePush(kind, to, ref).then(function (j) {
     if (!more(j)) return;
     let n = 0;
@@ -12894,7 +12894,7 @@ function verReasonLabel(reason) {
 let verBarDismissedV = '', verResumeT = 0, verStagedV = '', verLastErr = '';
 const UPD_NOTES = [
   {
-    v: '20261212c',
+    v: '20261213a',
     date: '2026-12-11',
     focus: '彻底修复旧版本更新卡顿与登录页清晰度，升级前自动保护草稿与待发消息',
     added: ['首页持久更新条与精致更新详情弹窗（支持展开版本历史）', '异常旧更新锁超时 10 分钟自动恢复机制'],
