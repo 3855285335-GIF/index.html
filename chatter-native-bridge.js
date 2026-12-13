@@ -53,7 +53,8 @@
         return Promise.resolve({ ok: false, supported: false, reason: 'ios_native_action_not_implemented' });
       }
       return new Promise((resolve) => {
-        const timer = setTimeout(() => { pending.delete(id); resolve({ ok: false, timeout: true }); }, 4000);
+        const timeoutMs = type === 'notif_request_permission' ? 60000 : 4000;
+        const timer = setTimeout(() => { pending.delete(id); resolve({ ok: false, timeout: true }); }, timeoutMs);
         pending.set(id, (data) => { clearTimeout(timer); resolve(data); });
         try {
           window.webkit.messageHandlers.chatterNative.postMessage(msg);
@@ -149,7 +150,6 @@
 
   const boot = () => {
     syncBlurToNative();
-    sendWebReady('');
   };
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', boot);

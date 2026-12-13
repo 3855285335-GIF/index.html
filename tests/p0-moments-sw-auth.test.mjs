@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import vm from 'node:vm';
 
 const ROOT = process.cwd();
-const EXPECTED_V = '20261213d';
+const EXPECTED_V = '20261213e';
 const results = [];
 async function test(name, fn) {
   const t0 = Date.now();
