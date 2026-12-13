@@ -11104,7 +11104,7 @@ function bindUI() {
       let { data: up, error } = await authTry(() => sb.auth.signUp({ email: acc + '@chatter.local', password: pass, options: { data: { account_id: acc, nickname: name } } }));
       if (error && /already|registered|exists/i.test(String(error.message || ''))) {   // 重名，或者上一次其实注册成功了、只是回应丢了：用这组账号密码试着登录
         const li = await authTry(() => sb.auth.signInWithPassword({ email: acc + '@chatter.local', password: pass }));
-        if (!li.error) { LS.set('ch2loginAt', Date.now()); msgAuth(''); return; }
+        if (!li.error) { LS.set('ch2loginAt', Date.now()); msgAuth(''); toast('该账号已存在，已为你直接登录'); return; }
         msgAuth(isNetErr(li.error) ? authErrText(li.error, '登录') : '账号已存在'); return;
       }
       if (error) { msgAuth(authErrText(error, '注册')); return; }
@@ -11925,7 +11925,15 @@ function bindUI() {
     setTimeout(function () { SFX.approve(); }, 950); setTimeout(function () { SFX.hangup(); }, 1800);
     toast('这就是新加的进房 / 点赞 / 同意 / 结束音');
   };
-  $('btn-theme').onclick = cycleTheme;
+  $('btn-theme').onclick = function () {
+    const cur = LS.get('ch2theme', 'auto');
+    const pick = (v) => () => { LS.set('ch2theme', v); applyTheme(); };
+    openActs('选择外观主题', [
+      { label: '跟随系统' + (cur === 'auto' ? '（当前）' : ''), fn: pick('auto') },
+      { label: '浅色' + (cur === 'light' ? '（当前）' : ''), fn: pick('light') },
+      { label: '深色' + (cur === 'dark' ? '（当前）' : ''), fn: pick('dark') }
+    ]);
+  };
 (function () {
   const b = $('btn-bubble'); if (!b) return;
   const OPTS = [
@@ -12311,7 +12319,6 @@ $('btn-export').onclick = () => {
   list.push({ label: '取消', fn: null });
   openActs('导出哪个聊天？', list);
 };
-if ($('btn-msearch')) $('btn-msearch').onclick = () => {};
 if ($('msg-menu-fav')) $('msg-menu-fav').onclick = () => { const id = menuId; closeMenu(); const m = S.msgs.find(x => x.id === id); if (m) toggleMsgFav(m); };
 if ($('btn-fav-msgs')) $('btn-fav-msgs').onclick = openMsgFavs;
 if ($('btn-chat-plus')) $('btn-chat-plus').onclick = () => {
@@ -12686,7 +12693,6 @@ if ($('btn-blocks')) $('btn-blocks').onclick = function () { openBlockList(); };
     'btn-cache': ['t-amber', '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>'],
     'btn-export': ['t-blue', '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z"/><path d="M14 3v5h5M12 11v6M9.5 14.5L12 17l2.5-2.5"/>'],
     'btn-fav-msgs': ['t-amber', '<polygon points="12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.7 5.8 21 7 14.1 2 9.3 8.9 8.3 12 2"/>'],
-    'btn-msearch': ['t-blue', '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>'],
     'btn-install': ['t-blue', '<rect x="6" y="3" width="12" height="18" rx="2.5"/><path d="M12 8v6M9.5 11.5L12 14l2.5-2.5"/>'],
     'btn-exp': ['t-blue', '<path d="M12 15V4M8.5 7.5L12 4l3.5 3.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>'],
     'btn-imp': ['t-blue', '<path d="M12 4v11M8.5 11.5L12 15l3.5-3.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>'],
@@ -13039,6 +13045,20 @@ function verReasonLabel(reason) {
 }
 let verBarDismissedV = '', verResumeT = 0, verStagedV = '', verLastErr = '';
 const UPD_NOTES = [
+  {
+    v: '20261213h',
+    date: '2026-12-13',
+    focus: '提升小字号清晰度、主题选择交互与注册登录提示',
+    added: [],
+    improved: [
+      '全站 11px 辅助小字（时间、可见范围、标签、版本号等）统一提升至 12px，手机端阅读更轻松',
+      '“我”页面的外观主题按钮改为弹出明确的三项选择菜单（跟随系统 / 浅色 / 深色），与右侧箭头交互一致',
+      '注册页输入已有账号和正确密码直接登录时，弹出明确提示告知已为你登录'
+    ],
+    fixed: [
+      '清理隐藏的无效“搜索聊天记录”冗余按钮与空事件绑定'
+    ]
+  },
   {
     v: '20261213g',
     date: '2026-12-13',
