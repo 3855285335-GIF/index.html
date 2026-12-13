@@ -1025,9 +1025,9 @@ function renderList() {
     const name = selfConv ? '我的备忘' : peerName(c.peer_acc), un = c.convKey === S.conv ? 0 : (c.unread || 0), mu = isMuted(c.convKey), gp = isGroupKey(c.convKey), gg = gp ? grpOf(c.peer_acc) : null;
     const at = c.convKey !== S.conv && atMeOf(c.convKey);
     const hasFail = failedConvs.has(c.convKey);
-    return '<div class="conv-item' + (isPinned(c.convKey) ? ' pinned' : '') + (gp ? ' grp' : '') + (c.convKey === S.conv ? ' active' : '') + '" data-key="' + esc(c.convKey) + '" data-peer="' + esc(c.peer_acc) + '">' + avatarHTML(selfConv ? (nickOf(ME()) || '我') : (gp ? name : nickOf(c.peer_acc)), selfConv ? avatarOf(ME()) : (gp ? ((gg && gg.avatar_url) || '') : avatarOf(c.peer_acc)), gp ? false : (selfConv ? false : isOnline(c.peer_acc)), c.peer_acc) +
+    return '<div class="conv-item' + (isPinned(c.convKey) ? ' pinned' : '') + (gp ? ' grp' : '') + (c.convKey === S.conv && document.body.classList.contains('chat-open') ? ' active' : '') + '" data-key="' + esc(c.convKey) + '" data-peer="' + esc(c.peer_acc) + '">' + avatarHTML(selfConv ? (nickOf(ME()) || '我') : (gp ? name : nickOf(c.peer_acc)), selfConv ? avatarOf(ME()) : (gp ? ((gg && gg.avatar_url) || '') : avatarOf(c.peer_acc)), gp ? false : (selfConv ? false : isOnline(c.peer_acc)), c.peer_acc) +
       '<div class="conv-main"><div class="conv-top"><span class="conv-name">' + esc(name) + (gp ? '<span class="grp-mark">群</span>' : '') + (mu ? '<svg class="mute-ic" viewBox="0 0 24 24" aria-label="免打扰"><path d="M6 16.5h12l-1.6-2.2V10a4.4 4.4 0 0 0-8.8 0v4.3zM10.2 19.2a2 2 0 0 0 3.6 0M4 4l16 16"/></svg>' : '') + '</span><span class="conv-time">' + fmtListTime(c.last_ts) + '</span></div>' +
-      '<div class="conv-sub"><span class="preview">' + (hasFail ? '<span class="fail-tag">[发送失败] </span>' : '') + (draftOf(c.convKey) && c.convKey !== S.conv ? '<span class="draft">[草稿] </span>' + esc(maskGroupLinks(draftOf(c.convKey), '[群链接]', true).slice(0, 60)) : (at ? '<span class="at-tag">[有人@你] </span>' : '') + esc(String(selfConv && !c.last_body ? '点这里写点什么' : convPreview(c)).slice(0, 120))) + '</span>' + ((un || at) ? '<span class="badge' + (at ? ' at' : (mu ? ' mute' : '')) + '">' + (at ? '@' : (un > 99 ? '99+' : un)) + '</span>' : '') + '</div></div>' + '</div>';
+      '<div class="conv-sub"><span class="preview">' + (hasFail ? '<span class="fail-tag">[发送失败] </span>' : '') + (draftOf(c.convKey) && c.convKey !== S.conv ? '<span class="draft">[草稿] </span>' + esc(maskGroupLinks(draftOf(c.convKey), '[群链接]', true).slice(0, 60)) : (at ? '<span class="at-tag">[有人@你] </span>' : '') + esc(String(selfConv && !c.last_body ? '记备忘、传文件给自己' : convPreview(c)).slice(0, 120))) + '</span>' + ((un || at) ? '<span class="badge' + (at ? ' at' : (mu ? ' mute' : '')) + '">' + (at ? '@' : (un > 99 ? '99+' : un)) + '</span>' : '') + '</div></div>' + '</div>';
   })() }));
   const stCached = statusBannerHTML(true);
   if (stCached) listItems.unshift({ k: 'sys:state-bar', h: stCached });
@@ -2754,7 +2754,7 @@ function setReply(m) {
 function clearReply() { S.reply = null; $('reply-bar').classList.remove('active'); }
 let lastTy = 0;
 function sendTyping() {
-  if (!S.conv || !S.peer || !S.token || isGroupKey(S.conv) || now() - lastTy < 3000) return;
+  if (!S.conv || !S.peer || S.peer === ME() || !S.token || isGroupKey(S.conv) || now() - lastTy < 3000) return;
   lastTy = now(); const p = { t: 'ty', from: ME(), conv: S.conv, sq: sqOf() };
   bcast('u:' + S.peer, 'ty', p); dbSignal(S.peer, p);
 }
@@ -4260,7 +4260,7 @@ function announcePresence(on, keep) {   // 在线状态变化了才发：上线 
   if (!S.me || !S.token || lastPr === on) return;
   lastPr = on;
   const p = { t: 'pr', from: ME(), on: on ? 1 : 0, n: now(), sq: sqOf() };
-  S.friends.forEach(a => { bcast('u:' + a, 'pr', p, keep); dbSignal(a, p, keep); });
+  S.friends.forEach(a => { if (!a || a === ME()) return; bcast('u:' + a, 'pr', p, keep); dbSignal(a, p, keep); });
 }
 const prLast = {}, prAt = {};
 function onPresence(p) {
@@ -11073,10 +11073,12 @@ function bindUI() {
   /* 登录 / 注册 */
   $('tab-login').onclick = () => { $('tab-login').classList.add('active'); $('tab-register').classList.remove('active'); $('login-form').style.display = ''; $('register-form').style.display = 'none'; msgAuth(''); };
   $('tab-register').onclick = () => { $('tab-register').classList.add('active'); $('tab-login').classList.remove('active'); $('login-form').style.display = 'none'; $('register-form').style.display = ''; msgAuth(''); };
+  ['login-acc', 'login-pass', 'reg-acc', 'reg-pass', 'reg-name'].forEach(id => { const el = $(id); if (el) el.addEventListener('input', () => { if ($('auth-msg') && $('auth-msg').textContent) msgAuth(''); }); });
   $('login-form').addEventListener('submit', async e => {
     e.preventDefault();
     const btn = e.target.querySelector('button[type=submit]'), acc = $('login-acc').value.trim().toLowerCase(), pass = $('login-pass').value;
-    if (!acc || !pass) return;
+    if (!acc) { msgAuth('请输入账号'); $('login-acc').focus(); return; }
+    if (!pass) { msgAuth('请输入密码'); $('login-pass').focus(); return; }
     btn.disabled = true; msgAuth('登录中…');
     try {
       await ready;
@@ -13037,6 +13039,22 @@ function verReasonLabel(reason) {
 }
 let verBarDismissedV = '', verResumeT = 0, verStagedV = '', verLastErr = '';
 const UPD_NOTES = [
+  {
+    v: '20261213g',
+    date: '2026-12-13',
+    focus: '修复自聊无效请求、账号表单提示与手机端触控手感等细节问题',
+    added: [],
+    improved: [
+      '手机端聊天输入栏和顶部小按钮在不改变外观的前提下扩大隐形点击热区并增加轻按反馈，单手更好点',
+      '启动依赖库优先加载本站自带文件并移除失效外部源，减少控制台报错与多余请求',
+      '找回密码、恢复码与注销账号入口不再因弱网探测失败而隐藏，随时可见并在需要时给出明确提示',
+      '“我的备忘”列表预览文案与输入框提示区分开，未打开会话时列表不再误显高亮'
+    ],
+    fixed: [
+      '修复在“我的备忘”打字时向自己发送正在输入信号导致接口报错的问题',
+      '修复登录与注册表单错误提示不统一，以及重新输入后旧错误提示不自动清除的问题'
+    ]
+  },
   {
     v: '20261213f',
     date: '2026-12-13',
