@@ -789,11 +789,14 @@ function kickIosTopRepaint() {
   } catch (e) {}
 }
 function hideSplash() {
+  const s = document.getElementById('splash');
+  if (s) {
+    s.classList.add('done');
+    s.style.pointerEvents = 'none';
+    setTimeout(function () { try { s.remove(); } catch (e) {} }, 350);
+  }
   if (splashGone) return; splashGone = true;
-  const s = document.getElementById('splash'); if (!s) return;
-  s.classList.add('done');
   kickIosTopRepaint();
-  setTimeout(function () { try { s.remove(); } catch (e) {} }, 700);
 }
 let bootConnState = 'idle';
 function setBootConnState(st) {
@@ -968,15 +971,14 @@ function renderList() {
   };
   const bindStateBar = () => {
     const rl = $('st-relogin'); if (rl) rl.onclick = () => { try { showAuth(); } catch (e) {} };
-    const rt = $('st-retry-list'); if (rt) rt.onclick = () => { S._listErr = false; resync(); };
-    const rn = $('st-retry-net'); if (rn) rn.onclick = () => { resync(); };
+    const rt = $('st-retry-list'); if (rt) rt.onclick = () => { S._listErr = false; if (!S.me && S._lastUser) { S.started = false; start(S._lastUser); } else resync(); };
+    const rn = $('st-retry-net'); if (rn) rn.onclick = () => { if (!S.me && S._lastUser) { S.started = false; start(S._lastUser); } else resync(); };
   };
-  const needOnboard = !!(S.me && convsReady && !S.friends.length && !(GRP.list && GRP.list.length));
   if (!shown.length && !gh) {
     const stH = statusBannerHTML(false);
     if (stH) { el.innerHTML = stH; bindStateBar(); return; }
     if (!S.me || !convsReady || S.syncing) {
-      el.innerHTML = '<div class="sk-row"><div class="sk-av"></div><div class="sk-lines"><div class="sk-line s"></div><div class="sk-line l"></div></div></div>'.repeat(3);
+      el.innerHTML = '<div class="list-loading-tip"><i class="ld-dot"></i>正在加载会话…</div>' + '<div class="sk-row"><div class="sk-av"></div><div class="sk-lines"><div class="sk-line s"></div><div class="sk-line l"></div></div></div>'.repeat(3);
       return;
     }
     el.innerHTML = obCardHTML();
@@ -996,10 +998,8 @@ function renderList() {
   })() }));
   const stCached = statusBannerHTML(true);
   if (stCached) listItems.unshift({ k: 'sys:state-bar', h: stCached });
-  if (needOnboard) listItems.push({ k: 'sys:onboard', h: obCardHTML() });
   patchKids(el, listItems);
   if (stCached) bindStateBar();
-  if (needOnboard) bindObCard();
 }
 function renderContacts() {
   const el = $('friend-list');
@@ -1011,12 +1011,12 @@ function renderContacts() {
       const cr = $('ct-relogin'); if (cr) cr.onclick = () => { try { showAuth(); } catch (e) {} };
     } else if (S._listErr) {
       el.innerHTML = '<div class="state-strip err"><b>联系人加载失败</b><span>未能拉取联系人列表，请检查网络后重试。</span><button type="button" class="btn-primary" id="ct-retry">重新加载</button></div>';
-      const crt = $('ct-retry'); if (crt) crt.onclick = () => { S._listErr = false; resync(); };
+      const crt = $('ct-retry'); if (crt) crt.onclick = () => { S._listErr = false; if (!S.me && S._lastUser) { S.started = false; start(S._lastUser); } else resync(); };
     } else if (ctOffline) {
       el.innerHTML = '<div class="state-strip warn"><b>当前未连接网络</b><span>恢复连接后将自动同步联系人列表。</span><button type="button" class="btn-soft" id="ct-net-retry">重试连接</button></div>';
-      const cnr = $('ct-net-retry'); if (cnr) cnr.onclick = () => { resync(); };
+      const cnr = $('ct-net-retry'); if (cnr) cnr.onclick = () => { if (!S.me && S._lastUser) { S.started = false; start(S._lastUser); } else resync(); };
     } else if (!S.me || !convsReady || S.syncing) {
-      el.innerHTML = '<div class="sk-row"><div class="sk-av"></div><div class="sk-lines"><div class="sk-line s"></div><div class="sk-line l"></div></div></div>'.repeat(3);
+      el.innerHTML = '<div class="list-loading-tip"><i class="ld-dot"></i>正在加载联系人…</div>' + '<div class="sk-row"><div class="sk-av"></div><div class="sk-lines"><div class="sk-line s"></div><div class="sk-line l"></div></div></div>'.repeat(3);
     } else {
       el.innerHTML = '<div class="quiet-empty"><div class="qe-t">暂无联系人</div><div class="qe-s">在上方搜索朋友的账号，或复制自己的账号发给朋友。</div><div class="qe-list"><button class="qe-row" id="ct-copy-me" type="button"><span class="qe-m"><b>我的账号：' + esc(ME() || '') + '</b><small>轻点复制，方便朋友查找</small></span><span class="qe-arr">复制</span></button></div></div>';
       const ccp = $('ct-copy-me'); if (ccp) ccp.onclick = () => { if (ME()) copyText(ME(), () => toast('已复制账号：' + ME())); };
@@ -1319,6 +1319,7 @@ function applyBoot(b) {
   const prevReq = S.reqKnown; S.reqKnown = new Set(S.requests.map(r => String(r.id)));
   if (prevReq) S.requests.forEach(r => { if (!prevReq.has(String(r.id))) noteRequest(r); });   // 实时通道连不上时，靠定时同步发现新的好友请求
   saveCache(); renderMe(); try { window.__chatterPaintPriv && window.__chatterPaintPriv(); window.__chatterPaintNight && window.__chatterPaintNight(); } catch (e) {} sched('list'); sched('contacts'); sched('reqs'); sched('title');
+  try { if ($('tab-moments') && $('tab-moments').classList.contains('active') && !MO.loading && !MO.list.length) momentsLoad(true); } catch (e) {}
   setTimeout(function () { S.convs.forEach(function (c) { if (isGroupKey(c.convKey) && (c.unread || 0) > 0) checkConvMention(c.convKey); }); }, 1500);
   if (!first) return;   // 下面这些是「登录后初始化」：每次 resync 重跑会多出好几倍请求
   const _bg = accountGeneration, _later = function (fn, ms) { setTimeout(function () { if (_bg === accountGeneration) { try { fn(); } catch (e) {} } }, ms); };
@@ -1342,7 +1343,7 @@ function applyBoot(b) {
   try { grpLoad(); grpInvitesLoad(); } catch (e) {}
 }
 async function bootstrap() {
-  const { data, error } = await sb.rpc('bootstrap');
+  const { data, error } = await withTimeout(sb.rpc('bootstrap'), 16000, '启动数据加载超时');
   if (error) {
     if (error.code === 'PGRST202' || /bootstrap/i.test(error.message || '')) { logErr('schema', 'missing bootstrap/setup.sql'); throw new Error('服务版本正在同步中，请稍后重试或联系管理员'); }
     throw error;
@@ -5195,12 +5196,22 @@ function teardown(opts) {
 /* ================= 登录 / 启动 ================= */
 async function start(user) {
   const generation = accountGeneration;
-  S.started = true; S.uid = user.id; beginImageSession(user.id);
+  S.started = true; S.uid = user.id; S._lastUser = user; S._listErr = false; beginImageSession(user.id);
   if (!S.me) { const c = LS.get(ck(user.id)); if (c && c.me) hydrate(c); }
   S.stk = LS.get(stkKey(), null); stkOk = false; S.remarks = LS.get(rmkKey(), {}) || {}; S.mperm = LS.get(mpKey(), {}) || {};
   showApp(); renderAll();                       // 有缓存就先显示（秒开）
   try {
-    let b = await bootstrap();
+    let b;
+    try {
+      b = await bootstrap();
+    } catch (firstErr) {
+      if (generation !== accountGeneration) return;
+      const m0 = String((firstErr && firstErr.message) || firstErr || '');
+      if (/JWT|401|403|未登录|setup\.sql|同步中/i.test(m0)) throw firstErr;
+      await new Promise(r => setTimeout(r, 900));
+      if (generation !== accountGeneration) return;
+      b = await bootstrap();
+    }
     if (generation !== accountGeneration) return;
     if (!b) {
       await ensureProfile(user);
@@ -5209,11 +5220,21 @@ async function start(user) {
     }
     if (generation !== accountGeneration) return;
     if (!b || !b.me) throw new Error('无法读取账号档案');
+    S._listErr = false;
     applyBoot(b); showBanner('');
   } catch (e) {
     if (generation !== accountGeneration) return;
     logErr('boot', e);
-    if (!S.me) { teardown(); showAuth('加载失败：' + (e.message || '请重试')); return; }
+    const em = String((e && e.message) || e || '');
+    if (!S.me) {
+      if (/JWT|401|403|无法读取账号档案|invalid|expired/i.test(em)) {
+        teardown(); showAuth('加载失败：' + (em || '请重试')); return;
+      }
+      S._listErr = true;
+      try { renderList(); renderContacts(); } catch (x) {}
+      showBanner('网络较慢，数据加载超时，请点下方重试');
+      return;
+    }
     applySyncError(e);
     try { renderList(); renderContacts(); } catch (x) {}
     showBanner(e.message && /setup\.sql/.test(e.message) ? e.message : '网络较慢，先显示缓存数据…');
@@ -5248,8 +5269,9 @@ function initClient() {
   // 登录/注册/续期这几个请求加 12 秒超时：国内网络偶尔会让请求一直卡着不回，界面就停在“登录中…”
   const authFetch = function (input, init) {
     const u = String((input && input.url) || input || '');
-    if (u.indexOf('/auth/v1/') < 0 || !window.AbortController) return fetch(input, init);
-    const ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, u.indexOf('/auth/v1/signup') >= 0 ? 20000 : 12000), o = Object.assign({}, init || {});   // 注册服务器要多做事，多等一会儿
+    const isAuth = u.indexOf('/auth/v1/') >= 0, isBoot = u.indexOf('/rest/v1/rpc/bootstrap') >= 0;
+    if ((!isAuth && !isBoot) || !window.AbortController) return fetch(input, init);
+    const ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, u.indexOf('/auth/v1/signup') >= 0 ? 20000 : (isBoot ? 15000 : 12000)), o = Object.assign({}, init || {});   // 注册与启动拉取分别设超时，防止连接假死卡住界面
     if (o.signal) { try { if (o.signal.aborted) ctl.abort(); else o.signal.addEventListener('abort', function () { ctl.abort(); }); } catch (e) {} }
     o.signal = ctl.signal;
     return fetch(input, o).then(function (r) { clearTimeout(t); return r; }, function (e) { clearTimeout(t); throw e; });
@@ -6803,7 +6825,7 @@ async function openMomentViews(mid) {
   }).concat([{ label: '关闭', fn: null }]));
 }
 async function momentsLoad(reset) {
-  if (!sb || !S.me || MO.loading) return;
+  if (!sb || !S.me || MO.loading) { if (!S.me && !MO.list.length && $('moment-list')) $('moment-list').innerHTML = '<div class="list-loading-tip"><i class="ld-dot"></i>正在同步账号数据…</div>'; return; }
   const prevHadErr = !!(MO.err || MO.partialErr);
   MO.loading = true;
   MO.err = ''; MO.partialErr = '';
@@ -7678,9 +7700,12 @@ function setBtnVal(id, title, val) {
   b.textContent = val ? (title + '：' + val) : title;
 }
 function cycleTheme() {
-  const order = ['auto', 'light', 'dark'];
   const cur = LS.get('ch2theme', 'auto');
-  const next = order[(order.indexOf(cur) + 1) % 3] || 'auto';
+  const sysDark = !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+  let next;
+  if (cur === 'auto') next = sysDark ? 'light' : 'dark';
+  else if (cur === 'dark') next = sysDark ? 'auto' : 'light';
+  else next = sysDark ? 'dark' : 'auto';
   LS.set('ch2theme', next); applyTheme();
 }
 applyTheme();
@@ -11269,8 +11294,8 @@ function bindUI() {
   });
   const si = $('search-input');
   si.addEventListener('input', () => { ++friendSearchSequence; clearTimeout(searchT); searchT = setTimeout(() => runSearch(si.value).catch(e => logErr('search', e)), 280); });
-  si.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(searchT); runSearch(si.value).catch(x => logErr('search', x)); } });
-  $('search-btn').onclick = () => { clearTimeout(searchT); runSearch(si.value).catch(x => logErr('search', x)); };
+  si.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(searchT); if (!si.value.trim()) { toast('请输入账号或昵称'); si.focus(); return; } runSearch(si.value).catch(x => logErr('search', x)); } });
+  $('search-btn').onclick = () => { clearTimeout(searchT); if (!si.value.trim()) { toast('请输入账号或昵称'); si.focus(); return; } runSearch(si.value).catch(x => logErr('search', x)); };
 
   /* 聊天窗口 */
   $('chat-back').onclick = backFromChat;
@@ -12894,7 +12919,7 @@ function verReasonLabel(reason) {
 let verBarDismissedV = '', verResumeT = 0, verStagedV = '', verLastErr = '';
 const UPD_NOTES = [
   {
-    v: '20261213a',
+    v: '20261213b',
     date: '2026-12-11',
     focus: '彻底修复旧版本更新卡顿与登录页清晰度，升级前自动保护草稿与待发消息',
     added: ['首页持久更新条与精致更新详情弹窗（支持展开版本历史）', '异常旧更新锁超时 10 分钟自动恢复机制'],
