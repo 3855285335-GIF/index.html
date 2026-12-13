@@ -86,8 +86,19 @@ const LS = {
     try { localStorage.setItem(k, raw); return true; }
     catch (e) {
       try {
-        const idx = JSON.parse(localStorage.getItem('ch2midx:' + (S.uid || '')) || '[]');
-        idx.slice(0, 8).forEach(function (cc) { localStorage.removeItem('ch2m:' + (S.uid || '') + ':' + cc); });
+        const uid = S.uid || '';
+        const dropKey = (dk) => { if (dk && dk !== k) try { localStorage.removeItem(dk); } catch (e2) {} };
+        dropKey('ch2lib4:2.45.4');
+        try { localStorage.setItem(k, raw); return true; } catch (e1) {}
+        const idx = JSON.parse(localStorage.getItem('ch2mgi:' + uid) || localStorage.getItem('ch2midx:' + uid) || '[]');
+        idx.slice(0, 12).forEach(function (cc) { dropKey('ch2m:' + uid + ':' + cc); });
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const lk = localStorage.key(i);
+          if (lk && lk.indexOf('ch2m:' + uid + ':') === 0) dropKey(lk);
+        }
+        try { localStorage.setItem(k, raw); return true; } catch (e2) {}
+        dropKey('ch2profc:' + uid);
+        dropKey('ch2profcov:' + uid);
         localStorage.setItem(k, raw);
         return true;
       } catch (x) {
@@ -498,33 +509,44 @@ const convOf = k => S.convs.find(c => c.convKey === k);
 /* ================= 本地缓存（秒开的关键）================= */
 const ck = u => 'ch2:' + u, mk = (u, c) => 'ch2m:' + u + ':' + c;
 /* ---- 消息缓存改存 IndexedDB：localStorage 只有 5MB，聊天记录多了会满 ---- */
-const IDB = { p: null, bad: false };
+const IDB = { p: null, badUntil: 0, failCount: 0, get bad() { return this.badUntil > Date.now(); }, set bad(v) { if (v) { this.failCount++; this.badUntil = Date.now() + (this.failCount >= 3 ? 30000 : 3000); this.p = null; } else { this.failCount = 0; this.badUntil = 0; } } };
 function idbOpen() {
   if (IDB.p) return IDB.p;
-  IDB.p = new Promise(function (res, rej) {
+  const p = new Promise(function (res, rej) {
     if (!window.indexedDB) { IDB.bad = true; rej(new Error('no indexeddb')); return; }
     let r = null;
     try { r = indexedDB.open('chatter', 1); } catch (e) { IDB.bad = true; rej(e); return; }
     r.onupgradeneeded = function () { const db = r.result; if (!db.objectStoreNames.contains('msgs')) db.createObjectStore('msgs'); };
-    r.onsuccess = function () { res(r.result); };
+    r.onsuccess = function () {
+      const db = r.result;
+      db.onclose = function () { if (IDB.p === p) IDB.p = null; };
+      db.onversionchange = function () { try { db.close(); } catch (e) {} if (IDB.p === p) IDB.p = null; };
+      IDB.bad = false;
+      res(db);
+    };
     r.onerror = function () { IDB.bad = true; rej(r.error || new Error('idb')); };
+    r.onblocked = function () { IDB.bad = true; rej(new Error('idb blocked')); };
   });
-  return IDB.p;
+  IDB.p = p;
+  p.catch(function () { if (IDB.p === p) IDB.p = null; });
+  return p;
 }
 async function idbGet(k) {
-  try { const db = await idbOpen(); return await new Promise(function (res, rej) { const q = db.transaction('msgs', 'readonly').objectStore('msgs').get(k); q.onsuccess = function () { res(q.result); }; q.onerror = function () { rej(q.error); }; }); }
+  try { const db = await idbOpen(); const r = await new Promise(function (res, rej) { const q = db.transaction('msgs', 'readonly').objectStore('msgs').get(k); q.onsuccess = function () { res(q.result); }; q.onerror = function () { rej(q.error); }; }); IDB.bad = false; return r; }
   catch (e) { IDB.bad = true; return null; }
 }
 async function idbSet(k, v) {
   try {
     const db = await idbOpen();
-    await new Promise(function (res, rej) { const tx = db.transaction('msgs', 'readwrite'); tx.objectStore('msgs').put(v, k); tx.oncomplete = function () { res(); }; tx.onerror = function () { rej(tx.error); }; });
+    await new Promise(function (res, rej) { const tx = db.transaction('msgs', 'readwrite'); tx.objectStore('msgs').put(v, k); tx.oncomplete = function () { res(); }; tx.onabort = tx.onerror = function () { rej(tx.error); }; });
+    IDB.bad = false;
   } catch (e) { IDB.bad = true; throw e; }
 }
 async function idbDel(k) {
   try {
     const db = await idbOpen();
-    await new Promise(function (res, rej) { const tx = db.transaction('msgs', 'readwrite'); tx.objectStore('msgs').delete(k); tx.oncomplete = function () { res(); }; tx.onerror = function () { rej(tx.error); }; });
+    await new Promise(function (res, rej) { const tx = db.transaction('msgs', 'readwrite'); tx.objectStore('msgs').delete(k); tx.oncomplete = function () { res(); }; tx.onabort = tx.onerror = function () { rej(tx.error); }; });
+    IDB.bad = false;
   } catch (e) { IDB.bad = true; }
 }
 async function idbClear(uid, includeOutbox) {
@@ -541,10 +563,21 @@ async function idbClear(uid, includeOutbox) {
       tx.oncomplete = () => resolve();
       tx.onabort = tx.onerror = () => reject(tx.error);
     });
+    IDB.bad = false;
     return true;
   } catch (e) { IDB.bad = true; return false; }
 }
 const MSG = { mem: new Map(), recalls: new Map(), uid: null, revision: 0 };
+function msgMemSet(k, list) {
+  if (!k) return;
+  MSG.mem.delete(k);
+  MSG.mem.set(k, list);
+  while (MSG.mem.size > 80) {
+    const oldest = MSG.mem.keys().next().value;
+    if (oldest === undefined) break;
+    MSG.mem.delete(oldest);
+  }
+}
 let accountGeneration = 0, chatGeneration = 0;
 const msgKey = c => (S.uid || '') + ':' + c;
 let recallUid = null, recallRevision;
@@ -673,7 +706,7 @@ async function msgCacheGet(conv) {
     }).catch(() => {});
   }
   list = list.map(redactRecalled);
-  MSG.mem.set(k, list);
+  msgMemSet(k, list);
   repairHiddenPreview(conv, list);
   return list;
 }
@@ -682,7 +715,7 @@ function msgCacheSave(conv, list) {
   const uid = S.uid, revision = MSG.revision, k = msgKey(conv);
   recallMap(conv, true);
   list = list.map(redactRecalled);
-  MSG.mem.set(k, list);
+  msgMemSet(k, list);
   if (IDB.bad) { LS.set(mk(uid, conv), list); return; }
   writeMessageCache(conv, list, uid, revision).catch(function () {
     IDB.bad = true;
@@ -825,7 +858,7 @@ function setHTML(el, h) {   // 内容跟上次一样就不动（重写 innerHTML
 }
 function avatarHTML(name, url, online, key) {
   const hue = hueOf(key || name), letter = esc(((name || '?') + '').trim().slice(0, 1).toUpperCase());
-  const inner = url ? '<img src="' + esc(disp(url)) + '" alt="">' : letter;
+  const inner = url ? '<img src="' + esc(disp(url)) + '" alt="" loading="lazy" decoding="async">' : letter;
   const st = url ? '' : ' style="background:linear-gradient(140deg,hsl(' + hue + ',72%,64%),hsl(' + ((hue + 42) % 360) + ',74%,52%))"';
   return '<div class="avatar-wrapper" data-acc="' + esc(key || '') + '"><div class="avatar"' + st + '>' + inner + '</div>' + (online ? '<span class="online-dot"></span>' : '') + '</div>';
 }
@@ -1229,7 +1262,9 @@ function clampReadUnread(key, lastTs, lastReadTs, unread) {
 function upsertConvRow(r) {
   const key = r.conv_key; if (!key) return;
   const c = convOf(key);
+  const pinChanged = r.pinned_at !== undefined && (!c || c.pinned_at !== r.pinned_at);
   const n = { convKey: key, peer_acc: r.peer_acc || peerOf(key, ME()), last_body: r.last_body || (c && c.last_body) || r.last_body, last_ts: r.last_ts, last_read_ts: r.last_read_ts, unread: clampReadUnread(key, r.last_ts, r.last_read_ts, r.unread) };
+  if (r.pinned_at !== undefined) n.pinned_at = r.pinned_at;
   if (readingChat(key)) { if (n.unread > 0) markReadSoon(key); n.unread = 0; }
   if (c) Object.assign(c, n); else S.convs.push(n);
   if (isGroupKey(key) && (n.unread || 0) > 0 && now() - (AT_CHK[key] || 0) > 4000) { AT_CHK[key] = now(); checkConvMention(key); }
@@ -1237,6 +1272,7 @@ function upsertConvRow(r) {
   if (isGroupKey(n.peer_acc)) { if (!grpOf(n.peer_acc)) grpLoad(); }
   else if (!S.profiles[n.peer_acc]) fetchProfile(n.peer_acc);
   sched('list'); saveCache();
+  if (pinChanged) syncPins();
 }
 async function syncMutes() {
   if (!sb || !S.uid) return;
@@ -1330,16 +1366,16 @@ function applyBoot(b) {
   _later(syncPins, 1500);
   _later(syncMyBubble, 1800);
   _later(retryFailed, 2600);
-  startDbSync();
   if (!window.__muteSyncT) window.__muteSyncT = setInterval(function () {
+    if (document.hidden) return;
     try {
       const t = Date.now();
       if (!window.__lastPS || t - window.__lastPS > ((S.rt && S.rt.db) ? 60000 : 20000)) { window.__lastPS = t; syncMutes(); syncPins(); }
     } catch (e) {}
   }, 5000);
-  if (!window.__bubSyncT) window.__bubSyncT = setInterval(function () { try { syncMyBubble(); } catch (e) {} }, 120000);
+  if (!window.__bubSyncT) window.__bubSyncT = setInterval(function () { if (document.hidden) return; try { syncMyBubble(); } catch (e) {} }, 120000);
   try { a2hsNudge(); } catch (e) {}
-  if (!window.__kickT) { window.__kickT = setInterval(function () { try { checkKick(); } catch (e) {} }, 60000); setTimeout(function () { try { checkKick(); } catch (e) {} }, 4000); }
+  if (!window.__kickT) { window.__kickT = setInterval(function () { if (document.hidden) return; try { checkKick(); } catch (e) {} }, 60000); setTimeout(function () { try { checkKick(); } catch (e) {} }, 4000); }
   try { grpLoad(); grpInvitesLoad(); } catch (e) {}
 }
 async function bootstrap() {
@@ -1489,28 +1525,42 @@ function warmBgImage(u) {
     _preloadedBg.add(s); const im = new Image(); im.decoding = 'async'; im.src = s;
   } catch (e) {}
 }
-function rememberColor(acc, v) {
-  if (!acc || !v || !S.uid) return;
-  bubbleColorCache[acc] = v;
-  try { LS.set('ch2profc:' + (S.uid || ''), bubbleColorCache); } catch (e) {}
+function pruneProfileDict(dict, limit) {
+  const keys = Object.keys(dict || {});
+  if (keys.length <= limit) return;
+  const keep = new Set();
+  if (ME()) keep.add(ME());
+  (S.friends || []).forEach(a => keep.add(a));
+  (S.convs || []).forEach(c => { if (c && c.peer_acc) keep.add(c.peer_acc); });
+  if (GRP && GRP.members) Object.values(GRP.members).forEach(arr => { if (Array.isArray(arr)) arr.forEach(m => { if (m && m.account_id) keep.add(m.account_id); }); });
+  let excess = keys.length - limit;
+  for (let i = 0; i < keys.length && excess > 0; i++) {
+    if (!keep.has(keys[i])) { delete dict[keys[i]]; excess--; }
+  }
 }
-function rememberProfileMeta(acc, p) {
-  if (!acc || !p || !S.uid) return;
+function rememberColor(acc, v, batch) {
+  if (!acc || !v || !S.uid) return false;
+  if (bubbleColorCache[acc] === v) return false;
+  bubbleColorCache[acc] = v;
+  if (!batch) { pruneProfileDict(bubbleColorCache, 500); try { LS.set('ch2profc:' + (S.uid || ''), bubbleColorCache); } catch (e) {} }
+  return true;
+}
+function rememberProfileMeta(acc, p, batch) {
+  if (!acc || !p || !S.uid) return false;
   const cur = profileMetaCache[acc] || {};
   const next = { c: typeof p.cover_url === 'string' ? p.cover_url : (cur.c || ''), s: typeof p.signature === 'string' ? p.signature : (cur.s || '') };
-  if (cur.c === next.c && cur.s === next.s && profileMetaCache[acc]) return;
+  if (cur.c === next.c && cur.s === next.s && profileMetaCache[acc]) return false;
   profileMetaCache[acc] = next;
-  if (next.c) warmBgImage(next.c);
-  try { LS.set('ch2profcov:' + (S.uid || ''), profileMetaCache); } catch (e) {}
+  if (!batch) { pruneProfileDict(profileMetaCache, 500); try { LS.set('ch2profcov:' + (S.uid || ''), profileMetaCache); } catch (e) {} }
+  return true;
 }
-function prefetchBubbleColors() {   // 登录后一次性把好友和会话联系人的气泡色、个人背景、签名预拉回来：点开资料或聊天直接秒出，不再先闪默认背景
+function prefetchBubbleColors() {   // 登录后一次性拉取好友和会话联系人的气泡色、背景地址与签名元数据（封面图按需加载，不预下载以省流量）
   if (!sb || !S.token) return;
   const seen = {}, uniq = [];
   const add = function (a) {
     if (!a || isGroupKey(a) || seen[a]) return;
     seen[a] = 1;
     const pm = profileMetaCache[a];
-    if (pm && pm.c) warmBgImage(pm.c);
     if (bubbleColorCache[a] && pm && S.profiles[a] && S.profiles[a].bubble_color) return;
     uniq.push(a);
   };
@@ -1521,11 +1571,15 @@ function prefetchBubbleColors() {   // 登录后一次性把好友和会话联�
   const gen = accountGeneration, uid = S.uid;
   sb.from('profiles').select('account_id,bubble_color,cover_url,signature').in('account_id', list).then(function (r) {
     if (gen !== accountGeneration || S.uid !== uid) return;
+    let colorDirty = false, metaDirty = false;
     ((r && r.data) || []).forEach(function (x) {
       S.profiles[x.account_id] = Object.assign(S.profiles[x.account_id] || {}, x, { _at: now() });
-      rememberColor(x.account_id, x.bubble_color);
-      rememberProfileMeta(x.account_id, x);
+      if (rememberColor(x.account_id, x.bubble_color, true)) colorDirty = true;
+      if (rememberProfileMeta(x.account_id, x, true)) metaDirty = true;
     });
+    pruneProfileDict(S.profiles, 600);
+    if (colorDirty) { pruneProfileDict(bubbleColorCache, 500); try { LS.set('ch2profc:' + (S.uid || ''), bubbleColorCache); } catch (e) {} }
+    if (metaDirty) { pruneProfileDict(profileMetaCache, 500); try { LS.set('ch2profcov:' + (S.uid || ''), profileMetaCache); } catch (e) {} }
   }, function () {});
 }
 function bubCss(v) {
@@ -1636,7 +1690,8 @@ function retryBadImgs() {   // 网络恢复 / 回到前台：没确认被删的�
   let n = 0; Object.keys(IMGBAD).forEach(function (k) { if (!IMGBAD[k].gone) { delete IMGBAD[k]; n++; } });
   if (n && S.conv) { try { chatRender(S.stick); } catch (e) {} }
 }
-function msgHTML(m) {
+function msgHTML(m, msgById) {
+  let _isSpecialCard = false;
   const mine = m.from_acc === ME(); let body;
   switch (m.type) {
     case 'recalled': body = '<div class="bubble recalled">' + (mine ? '你撤回了一条消息' : '对方撤回了一条消息') + '</div>'; break;
@@ -1663,6 +1718,7 @@ function msgHTML(m) {
       const locCard = (!muCard && !pollCard) ? parseLocMsg(m.body) : null;
       const webCard = (!muCard && !pollCard && !locCard) ? parseWebMsg(m.body) : null;
       const planCard = (!muCard && !pollCard && !locCard && !webCard) ? parsePlanMsg(m.body) : null;
+      _isSpecialCard = !!(muCard || pollCard || locCard || webCard || planCard);
       if (muCard) {
         const art = muCard.art ? '<img class="mu-c-art" src="' + esc(muCard.art) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '<div class="mu-c-art"><svg class="ic" viewBox="0 0 24 24" style="width:20px;height:20px"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>';
         const tag = muCard.src === 'bili' ? 'B站音乐' : '音乐';
@@ -1689,7 +1745,7 @@ function msgHTML(m) {
         const _meta = [planCard.at ? ('时间：' + planCard.at) : '时间待定', planCard.pl ? ('地点：' + planCard.pl) : (planCard.tr ? '地点待定' : '')].filter(Boolean).join(' · ');
         body = '<div class="bubble plan-card" data-plan="' + esc(JSON.stringify(planCard)) + '"><div class="plan-c-top"><span>' + (planCard.tr ? '共同出行计划' : '共同计划') + '</span><span class="plan-c-badge">' + esc(_stMap[planCard.st] || '待确认') + '</span></div><div class="plan-c-title">' + esc(planCard.t) + '</div>' + (_meta ? '<div class="plan-c-meta">' + esc(_meta) + '</div>' : '') + '<div class="plan-c-acts"><button type="button" class="plan-c-btn pri" data-plan-act="open">查看计划</button><button type="button" class="plan-c-btn" data-plan-act="rsvp">表态 / 修改</button></div></div>';
       } else {
-        const pq = parseQ(m.body); let qh = ''; if (pq.q) { const t = S.msgs.find(x => x.id === pq.q.id); qh = '<div class="quote" data-qid="' + esc(pq.q.id) + '"><span class="q-who">' + esc(t ? (t.from_acc === ME() ? '我' : peerName(t.from_acc)) : '消息') + '</span><span class="q-text">' + esc(t ? previewOf(t).slice(0, 80) : pq.q.snip) + '</span></div>'; }
+        const pq = parseQ(m.body); let qh = ''; if (pq.q) { const t = (msgById ? msgById.get(pq.q.id) : S.msgs.find(x => x.id === pq.q.id)); qh = '<div class="quote" data-qid="' + esc(pq.q.id) + '"><span class="q-who">' + esc(t ? (t.from_acc === ME() ? '我' : peerName(t.from_acc)) : '消息') + '</span><span class="q-text">' + esc(t ? previewOf(t).slice(0, 80) : pq.q.snip) + '</span></div>'; }
         const _gs = glGids(pq.text), _cleanTx = _gs.length ? maskGroupLinks(pq.text, '', false).trim() : pq.text, _glOnly = _gs.length > 0 && !_cleanTx && !pq.q && !m.edited_at;
         const _bodyInner = (m.body === NAV_INVITE_TEXT && NAV_UUID.test(m.id) ? navInviteButton(m.id) : mentionify(_cleanTx, mentionsOf(m))) + (m.edited_at ? ' <span class="edited-tag">已编辑</span>' : '');
         body = '<div class="bubble' + (pq.q ? ' hasq' : '') + (isAtMe(m) ? ' at-me' : '') + (_glOnly ? ' gl-only' : '') + '" data-links="' + esc(_gs.length ? pq.text : '') + '">' + qh + (_bodyInner ? '<div class="m-body">' + _bodyInner + '</div>' : '') + (_gs.length ? '<div class="gl-cards">' + _gs.map(glCardHTML).join('') + '</div>' : '') + '</div>';
@@ -1697,7 +1753,7 @@ function msgHTML(m) {
     }
   }
   // 对方选过的气泡颜色：用他自己的颜色显示（本地没同步到就保持默认；特殊卡片不覆写）
-  if (!mine && m.type === 'text' && !parseMusicMsg(m.body) && !parsePollMsg(m.body) && !parseLocMsg(m.body) && !parseWebMsg(m.body) && !parsePlanMsg(m.body)) {
+  if (!mine && m.type === 'text' && !_isSpecialCard) {
     const _pc = (S.profiles[m.from_acc] || {}).bubble_color || bubbleColorCache[m.from_acc];
     const _bc = bubCss(_pc);
     if (_bc) { const _im = bubInkMode(_pc), _lt = _im !== 'white'; body = body.replace(/class="bubble([^"]*)"/, 'class="bubble$1 has-bg' + (_lt ? ' bub-light' : '') + (_im === 'black' ? ' bub-black' : '') + '" style="background:' + _bc + ';color:' + (_im === 'black' ? '#000000' : (_lt ? '#111014' : '#fff')) + '"'); }
@@ -1746,7 +1802,7 @@ function morphEl(a, b) {   // 把旧节点 a 改成新节点 b 的样子，能�
   if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) { a.replaceWith(b); return b; }
   if (a.nodeType === 3 || a.nodeType === 8) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return a; }
   if (a.nodeType !== 1) return a;
-  if (a.classList.contains('playing') && a.classList.contains('video')) return a;   // 正在播放的视频别动
+  if (a.classList.contains('playing') && (a.classList.contains('video') || a.classList.contains('mo-video'))) return a;   // 正在播放的视频别动
   const ba = b.attributes;
   for (let i = 0; i < ba.length; i++) {
     const n = ba[i].name, v = ba[i].value, o = a.getAttribute(n);
@@ -1843,13 +1899,15 @@ function chatRender(stick) {
   const limit = Math.min(S.renderLimit || 200, vis.length);
   const shown = vis.slice(vis.length - limit);   // 只渲染最近 N 条，往上翻再扩，几百条也不卡
   const uIdx = (S._unreadSnap >= 5 && shown.length >= S._unreadSnap) ? (shown.length - S._unreadSnap) : -1;
+  const msgById = new Map();
+  for (let mi = 0; mi < S.msgs.length; mi++) msgById.set(S.msgs[mi].id, S.msgs[mi]);
   let prevDay = '';
   const items = [];
   shown.forEach(function (m, idx) {
     const day = new Date(m.created_at).toDateString();
     if (day !== prevDay) { prevDay = day; items.push({ k: 'd:' + day, h: '<div class="day-sep"><span>' + dayLabel(m.created_at) + '</span></div>' }); }
     if (idx === uIdx) items.push({ k: 'u:sep', h: '<div class="unread-sep" id="unread-sep">以下是新消息</div>' });
-    items.push({ k: 'm:' + m.id, h: msgHTML(m) });
+    items.push({ k: 'm:' + m.id, h: msgHTML(m, msgById) });
   });
   patchKids(b, items);
   S.rendered = shown.length;
@@ -1860,14 +1918,14 @@ function chatRender(stick) {
   if (stick) { b.scrollTop = b.scrollHeight; S._newBelow = 0; }
   updateJumpBottomUI();
 }
-function chatAppend(m, force) {
+function chatAppend(m, force, skipGroup) {
   if (isHidden(m)) return;
   if (isCtrlMsg(m)) { chatRender(S.stick); return; }
   const b = $('chat-messages'), e = b.querySelector('.empty,.quiet-empty,.grp-starter-box'); if (e) e.remove();
   const h = msgHTML(m);
   b.insertAdjacentHTML('beforeend', h);
   const nel = b.lastElementChild; if (nel) { nel._k = 'm:' + m.id; nel._h = h; nel.classList.add('new'); }   // 只有新来的这条弹一下
-  if (typeof _groupMsgsFn === 'function') try { _groupMsgsFn(); } catch (e) {}
+  if (!skipGroup && typeof _groupMsgsFn === 'function') try { _groupMsgsFn(); } catch (e) {}
   fillGlCards(b);
   setTimeout(function () { try { fillGlCards(b); } catch (e) {} }, 700);
   if (force || S.stick) { b.scrollTop = b.scrollHeight; S._newBelow = 0; }
@@ -1901,14 +1959,16 @@ function compareMessages(a, b) {
   return order || a.id.localeCompare(b.id);
 }
 function placeMsg(i) {
-  const m = S.msgs[i]; if (!m) return; let j = i;
+  const m = S.msgs[i]; if (!m) return false; let j = i;
   while (j > 0 && compareMessages(S.msgs[j - 1], m) > 0) j--;
   if (j === i) while (j < S.msgs.length - 1 && compareMessages(S.msgs[j + 1], m) < 0) j++;
-  if (j === i) return;
+  if (j === i) return false;
   S.msgs.splice(i, 1); S.msgs.splice(j, 0, m);
-  const el = msgElOf(m.id); if (!el) return;
+  const el = msgElOf(m.id); if (!el) return false;
   let next = null; for (let k = j + 1; k < S.msgs.length && !next; k++) next = msgElOf(S.msgs[k].id);
   const box = $('chat-messages'); if (next) box.insertBefore(el, next); else box.appendChild(el);
+  if (typeof _groupMsgsFn === 'function') try { _groupMsgsFn(); } catch (e) {}
+  return true;
 }
 function isStaleMessage(current, next) {
   return !current._st && (
@@ -1926,7 +1986,7 @@ function upsertMsg(m) {
     if (o.type === m.type && o.body === m.body && o.dur === m.dur && o.edited_at === m.edited_at && o.cover === m.cover && !o._st) { if (o.created_at !== m.created_at) { o.created_at = m.created_at; placeMsg(i); } return; }
     S.msgs[i] = Object.assign({}, m); delete S.msgs[i]._rx; if (S.out.has(m.id)) { removePending(m.id); saveOutQueue(); updateChatFailBar(); sched('list'); } chatReplace(S.msgs[i]); placeMsg(i); if (m.id === S._pinId) updateChatPinBar(); saveMsgsSoon(); return;
   }
-  S.msgs.push(m); chatAppend(m); placeMsg(S.msgs.length - 1);
+  S.msgs.push(m); chatAppend(m, false, true); if (!placeMsg(S.msgs.length - 1) && typeof _groupMsgsFn === 'function') try { _groupMsgsFn(); } catch (e) {}
   saveMsgsSoon();
 }
 
@@ -3189,6 +3249,13 @@ function removePending(id) {
   const m = S.out.get(id);
   if (!m) return;
   S.out.delete(id);
+  if (opts && opts.revoke) {
+    try {
+      const url = m._fm ? (parseFile(m.body) || {}).u : m.body;
+      if (String(url).startsWith('blob:')) URL.revokeObjectURL(url);
+      if (m._pu && String(m._pu).startsWith('blob:')) URL.revokeObjectURL(m._pu);
+    } catch (e) {}
+  }
   if (m._filePending || m._fileSaved) idbDel(pendingFileKey(S.uid, id));
 }
 function saveOutQueue() {
@@ -4684,7 +4751,7 @@ function endCall(reason, notify, discard) {
   if (!call) { hideCallUI(); return; }
   S.call = null; call.ended = true; wakeOff(); SFX.backStop(); SFX.ringStop(); SFX.hold(false); SFX.hangup();
   try { window.__chatterNativeApi && window.__chatterNativeApi.stopCallAudio && window.__chatterNativeApi.stopCallAudio(); window.__chatterNativeApi && window.__chatterNativeApi.endNativeCall && window.__chatterNativeApi.endNativeCall(); } catch (e) {}
-  clearTimers(call); clearTimeout(call.dcT); clearTimeout(call.candT); clearInterval(call.clock); clearInterval(call.statsT); clearInterval(call.spkT); spkStop(call.spkR); spkStop(call.spkL);
+  clearTimers(call); clearTimeout(call.dcT); clearTimeout(call.candT); clearInterval(call.clock); clearInterval(call.statsT); clearInterval(call.spkT); spkStop(call.spkR); spkStop(call.spkL); if (SPK.ctx && SPK.ctx.state === 'running') { try { SPK.ctx.suspend(); } catch (e) {} }
   const dur = call.connected && call.startedAt ? Math.floor((now() - call.startedAt) / 1000) : 0;
   if (notify) sig(call.peer, 'end', { id: call.id });
   try { if (call.pc) { call.pc.onicecandidate = null; call.pc.ontrack = null; call.pc.onconnectionstatechange = null; call.pc.oniceconnectionstatechange = null; call.pc.close(); } } catch (e) {}
@@ -4908,7 +4975,7 @@ function gcEnd(reason) {
   if (!GC.on) { gcHide(); return; }
   const cid = GC.cid;
   clearInterval(GC.speakT); GC.speakT = 0;
-  Object.keys(GC.meters).forEach(function (k) { spkStop(GC.meters[k]); });
+  Object.keys(GC.meters).forEach(function (k) { spkStop(GC.meters[k]); }); if (SPK.ctx && SPK.ctx.state === 'running') { try { SPK.ctx.suspend(); } catch (e) {} }
   GC.meters = {}; GC.speaking = {};
   Object.keys(GC.peers).forEach(function (acc) { try { gcSig(acc, 'gbye', {}); } catch (e) {} gcClosePeer(acc); });
   stopStream(GC.local);
@@ -4991,6 +5058,8 @@ function startRealtime() {
       } catch (e) { logErr('db-req', e); }
     })
     .on('postgres_changes', Object.assign({ event: '*' }, filt('friendships', 'owner_acc')), () => { if (gen !== S.rtGen) return; resyncSoon(); })
+    .on('postgres_changes', Object.assign({ event: '*' }, filt('profiles', 'account_id')), p => { if (gen !== S.rtGen) return; try { onProfileChange(p.new); } catch (e) { logErr('db-prof', e); } })
+    .on('postgres_changes', Object.assign({ event: '*' }, filt('user_mutes', 'owner_acc')), () => { if (gen !== S.rtGen) return; try { syncMutes(); } catch (e) { logErr('db-mute', e); } })
     .subscribe((st, err) => {
       if (gen !== S.rtGen) return;
       S.rt.db = st === 'SUBSCRIBED';
@@ -5143,12 +5212,12 @@ function startTimers() {
     if (S.conv && !S.rt.db && (!lp || n % 3 === 0)) syncChat();   // 实时断开时才兜底；正常时群聊由 pollConv（8 秒增量）负责
     if (S.rt.db ? (n % (S.rt.grp ? 5 : 2) === 0) : S.noInbox) grpPoll();   // 群消息实时通道正常：15 秒兜底一次；只有主通道：6 秒；国内模式长轮询已经带群消息就不重复轮
     if (n % 40 === 0) momentNotifyCheck();                         // 朋友圈的赞、评论、@：App 开着时 2 分钟查一次（以前只有打开 App / 切到朋友圈才查）
-    if (n % 2 === 0) grpInvitesLoad();                            // 群邀请：6 秒查一次（没开推送也能较快看到）
+    if (S.rt.db ? (n % 10 === 0) : (n % 4 === 0)) grpInvitesLoad();   // 群邀请：实时正常 30 秒一次，断线 12 秒一次
     if (n % 5 === 0 && S.conv && isGroupKey(S.conv)) grpOpenMeta(S.conv);   // 群人数/成员变化：15 秒一次
-    if (n % 10 === 0) grpLoad();                                   // 群名/成员有变化时刷新
+    if (S.rt.db ? (n % 20 === 0) : (n % 10 === 0)) grpLoad();      // 群名/成员：实时正常 60 秒一次，断线 30 秒一次
     retryFailed();
-    if (S.conv && n % 3 === 0) syncEdited();
-    if (n % 2 === 0 && (!S.rt.db || n % 4 === 0)) editWatch();     // 别人改了消息：实时正常 12 秒一次，实时断了 6 秒一次：每 3 秒查一次，列表和横幅都能看到（查询很轻，只取 edited_at 变过的几行）
+    if (S.conv && (S.rt.db ? (n % 8 === 0) : (n % 3 === 0))) syncEdited();
+    if (S.rt.db ? (n % 8 === 0) : (n % 2 === 0)) editWatch();      // 别人改了消息：实时正常 24 秒一次，实时断了 6 秒一次
     if (S.conv && !isGroupKey(S.conv) && n % 5 === 0) fetchPeerRead(S.conv);
   }, 3000);
 }
@@ -5183,8 +5252,8 @@ function teardown(opts) {
   S.started = false;
   clearInterval(S.tm); clearTimeout(resyncT); clearTimeout(S.incTimer); fbStop(); if (S.me) { restRpc('heartbeat', { p_online: false }); announcePresence(false, true); } lastPr = null;
   S.rtGen++; S.presGen++;
-  [S.chDb, S.chUser, S.presCh, S.chGrp, dbSyncCh].forEach(c => { if (c && sb) { try { sb.removeChannel(c); } catch (e) {} } });
-  S.chDb = S.chUser = S.presCh = S.chGrp = dbSyncCh = null; S.chGrpSig = ''; S.rt.db = S.rt.user = S.rt.grp = false;
+  [S.chDb, S.chUser, S.presCh, S.chGrp].forEach(c => { if (c && sb) { try { sb.removeChannel(c); } catch (e) {} } });
+  S.chDb = S.chUser = S.presCh = S.chGrp = null; S.chGrpSig = ''; S.rt.db = S.rt.user = S.rt.grp = false;
   wakeOff(); SFX.stopAll(); SFX.hold(false);
   if (S.call) endCall('', false, true);
   if (GC.on) gcEnd();   // 退出登录：人先离开语音，别把房间卡住
@@ -5195,7 +5264,13 @@ function teardown(opts) {
     try { if (String(url).startsWith('blob:')) URL.revokeObjectURL(url); if (m._pu) URL.revokeObjectURL(m._pu); } catch (e) {}
   });
   document.body.classList.remove('chat-open');
-  try { exitMulti(); closeGrpInfo(); closeSearch(); closePick(); const g1 = $('gi-members'), g2 = $('gi-files'), g3 = $('gi-requests'), cs = $('cs-list'); if (g1) g1.innerHTML = ''; if (g2) g2.innerHTML = ''; if (g3) g3.innerHTML = ''; if (cs) cs.innerHTML = ''; } catch (e) {}
+  try { if (SPK.ctx) { SPK.ctx.close().catch(() => {}); SPK.ctx = null; } } catch (e) {}
+  try { Object.keys(IMGBAD).forEach(k => delete IMGBAD[k]); } catch (e) {}
+  try { if (S._grpStarterDismissed) S._grpStarterDismissed.clear(); } catch (e) {}
+  try { if (typeof cancelledOutIds !== 'undefined') cancelledOutIds.clear(); } catch (e) {}
+  try { if (typeof storagePathOwners !== 'undefined') { storagePathOwners.forEach((v, k) => { if (v !== 'pending') storagePathOwners.delete(k); }); } } catch (e) {}
+  IDB.bad = false;
+  try { exitMulti(); closeGrpInfo(); closeSearch(); closePick(); const cm = $('chat-messages'), g1 = $('gi-members'), g2 = $('gi-files'), g3 = $('gi-requests'), cs = $('cs-list'); if (cm) cm.innerHTML = ''; if (g1) g1.innerHTML = ''; if (g2) g2.innerHTML = ''; if (g3) g3.innerHTML = ''; if (cs) cs.innerHTML = ''; } catch (e) {}
   S.bootInited = false; convsReady = false; convsHydrated = false; try { paintMeBgPreview(''); } catch (e) {} selfConvMade = false; ensureSelfConv._busy = null; S._authExpired = false; S._listErr = false; S._chatLoading = false; S._outSaveErr = false; bgFetched = false; _whereLiveQ = []; _whereBag = []; _whereTdt = null; linkWait = ''; clr = {}; clrUid = null; pvh = null; pvhUid = null; stAt = 0; rmkAt = 0; rmkLoading = null; kickAt = 0; myCoverAt = 0; editWatchAt = 0; clearTimeout(saveT); saveT = 0; clearTimeout(S.callHideT); S.callHideT = 0; pvAsked.clear(); pendingMentions = []; S.pendingIce = {}; Object.keys(prLast).forEach(k => delete prLast[k]); Object.keys(prAt).forEach(k => delete prAt[k]); window.__chatterManualVeil = false; try { const _pv = $('priv-veil'); if (_pv) { _pv.classList.remove('on'); _pv.setAttribute('aria-hidden', 'true'); } window.__chatterPaintPriv && window.__chatterPaintPriv(); } catch (e) {}
   S.me = null; S.uid = null; S.token = null;
   if (typeof resetNativeNotifState === 'function') resetNativeNotifState();
@@ -6914,9 +6989,11 @@ function momentReactHTML(id, isMine) {
 function momentCardHTML(m, i) {
   const imgs = Array.isArray(m.images) ? m.images.filter(Boolean) : [];
   const cls = imgs.length === 1 ? ' one' : imgs.length === 2 ? ' two' : '';
-  const grid = imgs.length ? '<div class="mo-imgs' + cls + '">' + imgs.map(function (u) { const _s = String(u || ''); const _d = /#w=(\d+)&h=(\d+)/.exec(_s); let _at = ''; if (_d) { const _W = +_d[1], _H = +_d[2]; const _k = Math.min(1, 420 / _W, 420 / _H); _at = ' width="' + Math.round(_W * _k) + '" height="' + Math.round(_H * _k) + '"'; } const _t = /[#&]t=1(&|$)/.test(_s); return '<img src="' + esc(_t ? disp(_s.split('#')[0]) + '.t' : disp(_s)) + '" data-url="' + esc(disp(_s)) + '" alt="" loading="lazy"' + _at + '>'; }).join('') + '</div>' : '';
+  const grid = imgs.length ? '<div class="mo-imgs' + cls + '">' + imgs.map(function (u) { const _s = String(u || ''); const _d = /#w=(\d+)&h=(\d+)/.exec(_s); let _at = ''; if (_d) { const _W = +_d[1], _H = +_d[2]; const _k = Math.min(1, 420 / _W, 420 / _H); _at = ' width="' + Math.round(_W * _k) + '" height="' + Math.round(_H * _k) + '"'; } const _t = /[#&]t=1(&|$)/.test(_s); return '<img src="' + esc(_t ? disp(_s.split('#')[0]) + '.t' : disp(_s)) + '" data-url="' + esc(disp(_s)) + '" alt="" loading="lazy" decoding="async"' + _at + '>'; }).join('') + '</div>' : '';
   const _cov = (typeof m.cover === 'string' && m.cover.indexOf(SUPABASE_URL + '/storage/v1/object/public/chat-media/') === 0) ? m.cover : '';
-  const vid = (typeof m.video === 'string' && m.video) ? '<div class="mo-video"><video src="' + esc(disp(m.video)) + '"' + (_cov ? ' poster="' + esc(disp(_cov)) + '"' : '') + ' controls preload="metadata" playsinline webkit-playsinline></video></div>' : '';
+  const vid = (typeof m.video === 'string' && m.video) ? (_cov
+    ? '<div class="mo-video mo-video-lazy" data-vsrc="' + esc(disp(m.video)) + '" data-vposter="' + esc(disp(_cov)) + '"><img class="mo-vposter" src="' + esc(disp(_cov)) + '" alt="" loading="lazy" decoding="async"><span class="vplay" aria-label="播放视频"></span></div>'
+    : '<div class="mo-video"><video src="' + esc(disp(m.video)) + '" controls preload="metadata" playsinline webkit-playsinline></video></div>') : '';
   return '<div class="moment" data-id="' + esc(m.id) + '" style="animation-delay:' + (Math.min(i, 6) * 28) + 'ms">' +
     '<div class="mo-head">' + avatarHTML(nickOf(m.author_acc), avatarOf(m.author_acc), false, m.author_acc) +
       '<div class="mo-meta"><div class="mo-name">' + esc(peerName(m.author_acc)) + '</div><div class="mo-time">' + fmtMomentTime(m.created_at) + '</div>' +
@@ -7626,7 +7703,7 @@ function exitMulti() {
 function multiDel() {
   const n = selSet.size; if (!n) return;
   selSet.forEach(function (id) {
-    hidden.add(id); removePending(id);
+    hidden.add(id); removePending(id, { cancelled: true, revoke: true });
     const el = msgElOf(id); if (el) { el.remove(); if (typeof _groupMsgsFn === 'function') try { _groupMsgsFn(); } catch (e) {} }
   });
   saveHidden(); saveOutQueue(); exitMulti();
@@ -8625,18 +8702,7 @@ function togglePin(k) {
   } catch (e) {}
   toast(on ? '已置顶' : '已取消置顶');
 }
-let dbSyncCh = null;
-function startDbSync() {
-  if (!sb || dbSyncCh) return;
-  const generation = accountGeneration;
-  try {
-    dbSyncCh = sb.channel('db-sync')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles', filter: 'account_id=eq.' + ME() }, function (x) { if (generation === accountGeneration) onProfileChange(x.new); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'conversations', filter: 'owner_acc=eq.' + ME() }, function (x) { if (generation === accountGeneration) onConvChange(x.new); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'user_mutes', filter: 'owner_acc=eq.' + ME() }, function () { if (generation === accountGeneration) syncMutes(); })
-      .subscribe();
-  } catch (e) { logErr('dbsync', e); }
-}
+/* profiles / conversations / user_mutes realtime listeners merged into S.chDb */
 function onProfileChange(row) {
   if (!row || !row.account_id) return;
   const acc = row.account_id;
@@ -8648,33 +8714,6 @@ function onProfileChange(row) {
   }
   if (S.conv && row.bubble_color) chatRender(S.stick);
   sched('list'); sched('contacts'); sched('title'); sched('me');
-}
-function onConvChange(row) {
-  if (!row || !row.conv_key) return;
-  try {
-    const c = convOf(row.conv_key);
-    let pinChanged = false;
-    if (c) {
-      const incomingTs = Date.parse(row.last_ts || 0) || 0;
-      const curTs = Date.parse(c.last_ts || 0) || 0;
-      if (readingChat(row.conv_key)) {
-        if (typeof row.unread === 'number' && row.unread > 0) markReadSoon(row.conv_key);
-        c.unread = 0;
-      } else if (typeof row.unread === 'number') {
-        c.unread = clampReadUnread(row.conv_key, row.last_ts || c.last_ts, row.last_read_ts || c.last_read_ts, row.unread);
-      }
-      if (!curTs || incomingTs >= curTs) {
-        if (row.last_body != null) c.last_body = row.last_body;
-        if (row.last_ts) c.last_ts = row.last_ts;
-      }
-      if (row.pinned_at !== undefined && c.pinned_at !== row.pinned_at) {
-        c.pinned_at = row.pinned_at;
-        pinChanged = true;
-      }
-    }
-    sched('list');
-    if (pinChanged) syncPins();
-  } catch (e) {}
 }
 const USER_DATA_PREFIX_RE = /^ch2(?:outq:|dr:|del:|pvh:|eds:|rd:|mfav:|muLike:|mute:|muteOk:|whereFav:|ws:|nstate:)/;
 const DEVICE_PREF_RE = /^ch2(?:theme|font|vs|sfx|imgq|lib4:|lastV|ice|updTry|dev|imgSession|imgDrop:|transConsent|p2Mock)/;
@@ -11750,6 +11789,9 @@ function bindUI() {
   if ($('chat-jump-bottom')) $('chat-jump-bottom').onclick = () => {
     const b = $('chat-messages'); if (b) b.scrollTo({ top: b.scrollHeight, behavior: 'smooth' });
     S._newBelow = 0; $('chat-jump-bottom').classList.remove('show');
+    if (!S._unreadSnap && (S.renderLimit || 200) > 320) {
+      setTimeout(() => { if (S.conv && S.stick && !S._unreadSnap && (S.renderLimit || 200) > 320) { S.renderLimit = 200; chatRender(true); } }, 380);
+    }
   };
   if ($('chat-jump-unread')) $('chat-jump-unread').onclick = () => {
     const sep = $('unread-sep'); if (sep) sep.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -12153,6 +12195,18 @@ $('ie-panel-stk').addEventListener('click', function (e) {
   }, true);
   $('moment-list').onclick = function (e) {
     const card = e.target.closest('.moment'); if (!card) return;
+    const lv = e.target.closest('.mo-video-lazy');
+    if (lv && !lv.classList.contains('playing') && lv.dataset.vsrc) {
+      const v = document.createElement('video');
+      v.src = lv.dataset.vsrc;
+      if (lv.dataset.vposter) v.poster = lv.dataset.vposter;
+      v.controls = true; v.playsInline = true; v.setAttribute('webkit-playsinline', '');
+      lv.classList.add('playing');
+      lv.textContent = '';
+      lv.appendChild(v);
+      try { const pr = v.play(); if (pr && pr.catch) pr.catch(() => {}); } catch (x) {}
+      return;
+    }
     const id = card.dataset.id;
     const lk = e.target.closest('.mo-liker, .mo-cauthor'); if (lk && lk.dataset.acc) { openProfile(lk.dataset.acc); return; }
     if (e.target.closest('.mo-fwd')) {
@@ -12581,9 +12635,6 @@ try {
       }, { passive: true });
       box.addEventListener('touchcancel', resetSwp, { passive: true });
 
-      if (typeof MutationObserver === 'function') {
-        new MutationObserver(groupMsgs).observe(box, { childList: true });
-      }
       groupMsgs();
     }
     const lb = $('lightbox');
@@ -12986,6 +13037,22 @@ function verReasonLabel(reason) {
 }
 let verBarDismissedV = '', verResumeT = 0, verStagedV = '', verLastErr = '';
 const UPD_NOTES = [
+  {
+    v: '20261213f',
+    date: '2026-12-13',
+    focus: '全面减负与长时稳定优化：更省内存、省流量、开屏更快、后台更省电',
+    added: [],
+    improved: [
+      '动态视频改为点击播放再加载、好友封面不再后台批量预下，大幅减少无谓流量与内存占用',
+      '本地音乐库升级为列表与音频分离存储，打开音乐页不再把整首歌一口气读进内存',
+      '聊天长记录、头像和资料缓存增加自动封顶与回底裁剪，久聊翻页更流畅',
+      '启动与更新脚本加载更快，合并重复实时连接并降低后台静默轮询频率，更省电省流量'
+    ],
+    fixed: [
+      '修复本地缓存写满时可能影响草稿与撤回记录保存的问题，现会自动清理可重建缓存腾出空间',
+      '修复本地数据库偶发异常后一直停用以及切账号或挂断通话后部分内存与音频上下文未及时释放的问题'
+    ]
+  },
   {
     v: '20261213e',
     date: '2026-12-13',

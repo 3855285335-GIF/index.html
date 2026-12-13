@@ -107,10 +107,28 @@ function openLocalDb() {
   localDbUid = uid;
   const p = new Promise((res, rej) => {
     try {
-      const req = indexedDB.open('ch2muLocal:' + uid, 1);
-      req.onupgradeneeded = () => { const db = req.result; if (!db.objectStoreNames.contains('tracks')) db.createObjectStore('tracks', { keyPath: 'id' }); };
+      const req = indexedDB.open('ch2muLocal:' + uid, 2);
+      req.onupgradeneeded = () => {
+        const db = req.result, tx = req.transaction;
+        if (!db.objectStoreNames.contains('tracks')) db.createObjectStore('tracks', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('tracks_meta')) {
+          const metaStore = db.createObjectStore('tracks_meta', { keyPath: 'id' });
+          if (tx && db.objectStoreNames.contains('tracks')) {
+            const curReq = tx.objectStore('tracks').openCursor();
+            curReq.onsuccess = () => {
+              const c = curReq.result;
+              if (!c) return;
+              const x = c.value;
+              if (x && x.id) metaStore.put({ id: x.id, t: x.t, a: x.a || '本地音乐', d: x.d || 0, size: x.size || 0, addedAt: x.addedAt || 0 });
+              c.continue();
+            };
+          }
+        }
+      };
       req.onsuccess = () => {
         const db = req.result;
+        db.onversionchange = () => { try { db.close(); } catch (e) {} if (localDb === db) localDb = null; };
+        db.onclose = () => { if (localDb === db) localDb = null; };
         if (myAcct !== acct || (B.uid() || 'guest') !== uid) { try { db.close(); } catch (e) {} if (localDbP === p) localDbP = null; rej(new Error('账号已切换')); return; }
         localDb = db; if (localDbP === p) localDbP = null; res(db);
       };
@@ -127,7 +145,8 @@ async function localList() {
   try {
     const db = await openLocalDb();
     const rows = await new Promise((res, rej) => {
-      const tx = db.transaction('tracks', 'readonly'), req = tx.objectStore('tracks').getAll();
+      const storeName = db.objectStoreNames.contains('tracks_meta') ? 'tracks_meta' : 'tracks';
+      const tx = db.transaction(storeName, 'readonly'), req = tx.objectStore(storeName).getAll();
       req.onsuccess = () => res(req.result || []); req.onerror = () => rej(req.error);
     });
     if (myAcct !== acct) return M.local;
@@ -168,8 +187,10 @@ async function localPutFiles(fileList) {
       if (myAcct !== acct) return;
       const rec = { id: 'loc:' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7), t, a, d, size: f.size || 0, mime: f.type || 'audio/mpeg', addedAt: Date.now() + added, blob: f };
       await new Promise((res, rej) => {
-        const tx = db.transaction('tracks', 'readwrite');
+        const stores = db.objectStoreNames.contains('tracks_meta') ? ['tracks', 'tracks_meta'] : ['tracks'];
+        const tx = db.transaction(stores, 'readwrite');
         tx.objectStore('tracks').put(rec);
+        if (stores.length > 1) tx.objectStore('tracks_meta').put({ id: rec.id, t: rec.t, a: rec.a, d: rec.d, size: rec.size, addedAt: rec.addedAt });
         tx.oncomplete = res; tx.onerror = () => rej(tx.error);
       });
       added++;
@@ -195,8 +216,10 @@ async function localDel(id) {
     const db = await openLocalDb();
     if (myAcct !== acct) return;
     await new Promise((res, rej) => {
-      const tx = db.transaction('tracks', 'readwrite');
+      const stores = db.objectStoreNames.contains('tracks_meta') ? ['tracks', 'tracks_meta'] : ['tracks'];
+      const tx = db.transaction(stores, 'readwrite');
       tx.objectStore('tracks').delete(id);
+      if (stores.length > 1) tx.objectStore('tracks_meta').delete(id);
       tx.oncomplete = res; tx.onerror = () => rej(tx.error);
     });
     if (myAcct !== acct) return;

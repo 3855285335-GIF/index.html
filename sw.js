@@ -3,7 +3,7 @@
    2) 加速打开：带版本号的程序文件（app.js?v=…）和依赖库存在手机里，第二次打开不用再下载；
       页面本身先联网取，2.5 秒取不到才用手机里存的（所以新版本照样第一次打开就生效，网不好时也能秒开）；
    3) 聊天和朋友圈的图片存在手机里（最多 300 张），看过的图再打开不用重新下载。 */
-const SW_BUILD = '8.6.23';
+const SW_BUILD = '8.6.24';
 const SHELL = 'chatter-shell-v1', IMG_MAX = 300;
 const IMG_PREFIX = 'https://uaoiqbxptnbrvkzjwguc.supabase.co/storage/v1/object/public/chat-media/';
 
@@ -21,7 +21,9 @@ self.addEventListener('install', e => e.waitUntil((async () => {
   finally { clearTimeout(timer); }
   await self.skipWaiting();
 })()));
+const manifestCache = new Map();
 self.addEventListener('activate', e => e.waitUntil((async () => {
+  manifestCache.clear();
   try { const ks = await caches.keys(); await Promise.all(ks.filter(k => (/^chatter-shell-/.test(k) && k !== SHELL) || /^chatter-img-v\d+$/.test(k)).map(k => caches.delete(k))); } catch (x) {}   // 只清旧版本留下的缓存
   await self.clients.claim();
 })()));
@@ -255,8 +257,12 @@ async function lookupManifestEntry(c, href) {
       const rk = rootKeys[idx];
       if (!rk) continue;
       const res = await c.match(rk);
-      if (!res) continue;
-      const mf = parseReleaseManifest(await res.clone().text());
+      if (!res) { manifestCache.delete(rk); continue; }
+      let mf = manifestCache.get(rk);
+      if (!mf) {
+        mf = parseReleaseManifest(await res.clone().text());
+        if (mf && mf.v && mf.files) manifestCache.set(rk, mf);
+      }
       if (!mf || !mf.v || !mf.files) continue;
       if (idx === 0) {
         out.activeVer = mf.v;
@@ -436,6 +442,7 @@ function cacheHtmlAtomically(cacheP, key, htmlRes, baseHref, extraKeys) {
         const sc = self.registration && self.registration.scope;
         if (sc && seenKeys.has(sc) && !seenKeys.has(sc + 'index.html')) await c.delete(sc + 'index.html');
       } catch (e) {}
+      manifestCache.clear();
       await pruneUnreferencedVersioned(c, fetched);
       if (nextVer && (!curVer || verCmp(nextVer, curVer) > 0)) {
         try {
